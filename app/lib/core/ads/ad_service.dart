@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../config/ad_config.dart';
+import 'ads_log.dart';
 
 /// UMP gizlilik seçenekleri gereksinim durumu.
 enum AdConsentPrivacyStatus {
@@ -106,18 +107,6 @@ abstract interface class AdService {
   Future<bool> showRewarded();
 }
 
-void _adLog(String message) {
-  debugPrint('[ADS] $message');
-}
-
-String _maskAdId(String id) {
-  final trimmed = id.trim();
-  if (trimmed.isEmpty) return 'empty';
-  final tail =
-      trimmed.length >= 4 ? trimmed.substring(trimmed.length - 4) : trimmed;
-  return 'len=${trimmed.length},tail=***$tail';
-}
-
 /// Gerçek `google_mobile_ads` ve UMP implementasyonu.
 class GoogleMobileAdsService implements AdService {
   static const Duration _umpTimeout = Duration(seconds: 8);
@@ -184,7 +173,7 @@ class GoogleMobileAdsService implements AdService {
     final adapters = status.adapterStatuses.entries
         .map((e) => '${e.key}:${e.value.state.name}')
         .join(', ');
-    _adLog('MobileAds.initialize done adapters=[$adapters]');
+    adsLog('MobileAds.initialize done adapters=[$adapters]');
   }
 
   @override
@@ -245,13 +234,13 @@ class GoogleMobileAdsService implements AdService {
   @override
   Future<AdConsentState> initialize() async {
     final enabled = _isAdsEnabled();
-    _adLog(
+    adsLog(
       'initialize start isRelease=$kReleaseMode isAdsEnabled=$enabled '
-      'bannerId=(${_maskAdId(AdConfig.bannerAdUnitId)}) '
-      'rewardedId=(${_maskAdId(AdConfig.rewardedAdUnitId)})',
+      'bannerId=(${maskAdUnitId(AdConfig.bannerAdUnitId)}) '
+      'rewardedId=(${maskAdUnitId(AdConfig.rewardedAdUnitId)})',
     );
     if (!enabled) {
-      _adLog('initialize skipped: isAdsEnabled=false');
+      adsLog('initialize skipped: isAdsEnabled=false');
       return const AdConsentState();
     }
 
@@ -274,7 +263,7 @@ class GoogleMobileAdsService implements AdService {
         ),
       );
     } catch (e) {
-      _adLog('RequestConfiguration update warning: $e');
+      adsLog('RequestConfiguration update warning: $e');
     }
 
     // 2. UMP Onay akışı (Hata/timeout durumunda canRequestAds ASLA true zorlanmaz;
@@ -286,7 +275,7 @@ class GoogleMobileAdsService implements AdService {
 
       await _loadAndShowConsentFormIfRequired().timeout(_umpTimeout);
     } catch (e) {
-      _adLog('UMP update/form warning (checking cached canRequestAds): $e');
+      adsLog('UMP update/form warning (checking cached canRequestAds): $e');
     }
 
     try {
@@ -294,9 +283,9 @@ class GoogleMobileAdsService implements AdService {
       final rawPrivacyStatus =
           await _getPrivacyOptionsStatus().timeout(_umpTimeout);
       privacyStatus = _mapPrivacyStatus(rawPrivacyStatus);
-      _adLog('UMP done canRequestAds=$canRequest privacyStatus=$privacyStatus');
+      adsLog('UMP done canRequestAds=$canRequest privacyStatus=$privacyStatus');
     } catch (e) {
-      _adLog('UMP status query failed (canRequestAds=false): $e');
+      adsLog('UMP status query failed (canRequestAds=false): $e');
       canRequest = false;
     }
 
@@ -307,13 +296,13 @@ class GoogleMobileAdsService implements AdService {
         sdkInitialized = true;
         _sdkReady = true;
       } catch (e) {
-        _adLog('MobileAds.initialize failed: $e');
+        adsLog('MobileAds.initialize failed: $e');
       }
     } else {
-      _adLog('MobileAds.initialize skipped: canRequestAds=false');
+      adsLog('MobileAds.initialize skipped: canRequestAds=false');
     }
 
-    _adLog(
+    adsLog(
       'initialize end isConsentChecked=true canRequestAds=$canRequest '
       'isSdkInitialized=$sdkInitialized privacyStatus=$privacyStatus',
     );
@@ -343,9 +332,9 @@ class GoogleMobileAdsService implements AdService {
   @override
   Future<void> loadBanner({required String adUnitId, required int width}) async {
     if (!_isAdsEnabled() || !_sdkReady || adUnitId.isEmpty || width <= 0) {
-      _adLog(
+      adsLog(
         'loadBanner skipped: enabled=${_isAdsEnabled()} sdkReady=$_sdkReady '
-        'id=(${_maskAdId(adUnitId)}) width=$width',
+        'id=(${maskAdUnitId(adUnitId)}) width=$width',
       );
       return;
     }
@@ -378,7 +367,7 @@ class GoogleMobileAdsService implements AdService {
         listener: BannerAdListener(
           onAdLoaded: (ad) {
             final loaded = ad as BannerAd;
-            _adLog(
+            adsDebugLog(
               'banner onAdLoaded (${loaded.size.width}x${loaded.size.height})',
             );
             _isBannerLoading = false;
@@ -386,7 +375,7 @@ class GoogleMobileAdsService implements AdService {
             _isBannerLoaded.value = true;
           },
           onAdFailedToLoad: (ad, error) {
-            _adLog(
+            adsLog(
               'banner onAdFailedToLoad code=${error.code} '
               'domain=${error.domain} msg=${error.message}',
             );
@@ -400,7 +389,7 @@ class GoogleMobileAdsService implements AdService {
       _bannerAd = banner;
       await banner.load();
     } catch (e) {
-      _adLog('banner load exception: $e');
+      adsLog('banner load exception: $e');
       _isBannerLoading = false;
       _bannerAd = null;
       _isBannerLoaded.value = false;
@@ -431,9 +420,9 @@ class GoogleMobileAdsService implements AdService {
   @override
   Future<void> loadInMatchBanner({required String adUnitId}) async {
     if (!_isAdsEnabled() || !_sdkReady || adUnitId.isEmpty) {
-      _adLog(
+      adsLog(
         'loadInMatchBanner skipped: enabled=${_isAdsEnabled()} '
-        'sdkReady=$_sdkReady id=(${_maskAdId(adUnitId)})',
+        'sdkReady=$_sdkReady id=(${maskAdUnitId(adUnitId)})',
       );
       return;
     }
@@ -454,13 +443,13 @@ class GoogleMobileAdsService implements AdService {
         request: const AdRequest(),
         listener: BannerAdListener(
           onAdLoaded: (ad) {
-            _adLog('inMatchBanner onAdLoaded');
+            adsDebugLog('inMatchBanner onAdLoaded');
             _isInMatchBannerLoading = false;
             _inMatchBannerAd = ad as BannerAd;
             _isInMatchBannerLoaded.value = true;
           },
           onAdFailedToLoad: (ad, error) {
-            _adLog(
+            adsLog(
               'inMatchBanner onAdFailedToLoad code=${error.code} '
               'domain=${error.domain} msg=${error.message}',
             );
@@ -474,7 +463,7 @@ class GoogleMobileAdsService implements AdService {
       _inMatchBannerAd = banner;
       await banner.load();
     } catch (e) {
-      _adLog('inMatchBanner load exception: $e');
+      adsLog('inMatchBanner load exception: $e');
       _isInMatchBannerLoading = false;
       _inMatchBannerAd = null;
       _isInMatchBannerLoaded.value = false;
@@ -503,24 +492,30 @@ class GoogleMobileAdsService implements AdService {
 
   @override
   Future<void> preloadRewarded({required String adUnitId}) async {
-    if (!_isAdsEnabled() || !_sdkReady || adUnitId.isEmpty) {
-      _adLog(
-        'preloadRewarded skipped: enabled=${_isAdsEnabled()} '
-        'sdkReady=$_sdkReady id=(${_maskAdId(adUnitId)})',
-      );
+    if (!_isAdsEnabled()) {
+      adsLog('rewarded load skipped reason=disabled unit=${maskAdUnitId(adUnitId)}');
+      return;
+    }
+    if (!_sdkReady) {
+      adsLog('rewarded load skipped reason=sdkNotReady unit=${maskAdUnitId(adUnitId)}');
+      return;
+    }
+    if (adUnitId.isEmpty) {
+      adsLog('rewarded load skipped reason=emptyUnit unit=empty');
       return;
     }
     _lastRewardedAdUnitId = adUnitId;
     if (_rewardedAd != null) {
       _rewardedStatus.value = AdRewardedLoadStatus.ready;
+      adsLog('rewarded load skipped reason=alreadyReady unit=${maskAdUnitId(adUnitId)}');
       return;
     }
     if (_isRewardedLoading) {
-      _adLog('preloadRewarded skipped: alreadyLoading');
+      adsLog('rewarded load skipped reason=alreadyLoading unit=${maskAdUnitId(adUnitId)}');
       return;
     }
 
-    _adLog('preloadRewarded start id=(${_maskAdId(adUnitId)})');
+    adsLog('rewarded load requested unit=${maskAdUnitId(adUnitId)}');
     _retryTimer?.cancel();
     _isRewardedLoading = true;
     _rewardedStatus.value = AdRewardedLoadStatus.loading;
@@ -529,7 +524,7 @@ class GoogleMobileAdsService implements AdService {
     Timer? timeoutTimer;
     timeoutTimer = Timer(_rewardedLoadTimeout, () {
       if (!completer.isCompleted) {
-        _adLog('rewarded load timeout (10s)');
+        adsLog('rewarded load timeout (${_rewardedLoadTimeout.inSeconds}s)');
         _isRewardedLoading = false;
         _rewardedStatus.value = AdRewardedLoadStatus.failed;
         _scheduleRewardedRetry();
@@ -543,7 +538,7 @@ class GoogleMobileAdsService implements AdService {
         request: const AdRequest(),
         rewardedAdLoadCallback: RewardedAdLoadCallback(
           onAdLoaded: (ad) {
-            _adLog('rewarded onAdLoaded');
+            adsLog('rewarded loaded unit=${maskAdUnitId(adUnitId)}');
             timeoutTimer?.cancel();
             _isRewardedLoading = false;
             _retryAttempt = 0;
@@ -552,9 +547,10 @@ class GoogleMobileAdsService implements AdService {
             if (!completer.isCompleted) completer.complete();
           },
           onAdFailedToLoad: (error) {
-            _adLog(
-              'rewarded onAdFailedToLoad code=${error.code} '
-              'domain=${error.domain} msg=${error.message}',
+            adsLog(
+              'rewarded load failed code=${error.code} '
+              'domain=${error.domain} msg=${error.message} '
+              'unit=${maskAdUnitId(adUnitId)}',
             );
             timeoutTimer?.cancel();
             _isRewardedLoading = false;
@@ -566,7 +562,7 @@ class GoogleMobileAdsService implements AdService {
         ),
       );
     } catch (e) {
-      _adLog('rewarded load exception: $e');
+      adsLog('rewarded load exception: $e');
       timeoutTimer.cancel();
       _isRewardedLoading = false;
       _rewardedAd = null;
@@ -595,6 +591,10 @@ class GoogleMobileAdsService implements AdService {
   Future<bool> showRewarded() async {
     final ad = _rewardedAd;
     if (ad == null) {
+      adsLog(
+        'rewarded show skipped reason=notLoaded '
+        'unit=${maskAdUnitId(_lastRewardedAdUnitId ?? '')}',
+      );
       return false;
     }
 
@@ -614,6 +614,11 @@ class GoogleMobileAdsService implements AdService {
         }
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
+        adsLog(
+          'rewarded show failed code=${error.code} '
+          'domain=${error.domain} msg=${error.message} '
+          'unit=${maskAdUnitId(_lastRewardedAdUnitId ?? '')}',
+        );
         ad.dispose();
         if (!completer.isCompleted) completer.complete(false);
         final unitId = _lastRewardedAdUnitId;

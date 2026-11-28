@@ -13,6 +13,7 @@ import '../strings/app_strings.dart';
 import 'ad_rewards_api_client.dart';
 import 'ad_rewards_state.dart';
 import 'ad_service.dart';
+import 'ads_log.dart';
 import 'pending_ad_claim_store.dart';
 
 /// Testlerde override edilebilen reklam servisi sağlayıcısı.
@@ -50,12 +51,12 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
   /// Kill-switch kapalıysa (devre dışıysa) UMP veya SDK'yı hiç çağırmaz.
   Future<void> initialize({bool force = false}) async {
     if (!_isAdsEnabled) {
-      debugPrint('[ADS] AdConsentNotifier.initialize skipped: isAdsEnabled=false');
+      adsLog('AdConsentNotifier.initialize skipped: isAdsEnabled=false');
       return;
     }
     if (_isInitializing || state.isSdkInitialized) {
-      debugPrint(
-        '[ADS] AdConsentNotifier.initialize skipped: '
+      adsLog(
+        'AdConsentNotifier.initialize skipped: '
         'isInitializing=$_isInitializing isSdkInitialized=${state.isSdkInitialized}',
       );
       return;
@@ -64,7 +65,7 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
     if (!force &&
         _lastAttemptAt != null &&
         now.difference(_lastAttemptAt!) < _retryCooldown) {
-      debugPrint('[ADS] AdConsentNotifier.initialize skipped: retry cooldown');
+      adsLog('AdConsentNotifier.initialize skipped: retry cooldown');
       return;
     }
 
@@ -75,13 +76,13 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
       final result = await service.initialize();
       state = result;
       if (result.isSdkInitialized && AdConfig.rewardedAdUnitId.isNotEmpty) {
-        debugPrint('[ADS] AdConsentNotifier triggering preloadRewarded');
+        adsLog('AdConsentNotifier triggering preloadRewarded');
         unawaited(
           service.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId),
         );
       } else {
-        debugPrint(
-          '[ADS] AdConsentNotifier preloadRewarded skipped: '
+        adsLog(
+          'AdConsentNotifier preloadRewarded skipped: '
           'isSdkInitialized=${result.isSdkInitialized} '
           'rewardedIdEmpty=${AdConfig.rewardedAdUnitId.isEmpty}',
         );
@@ -144,43 +145,45 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
   Future<void> preloadIfReady() async {
     if (!_isAdsEnabled) {
-      debugPrint('[ADS] preloadIfReady skipped: isAdsEnabled=false');
+      adsLog('rewarded load skipped reason=disabled');
       return;
     }
     final network = ref.read(networkStatusProvider).status;
     if (network == NetworkStatus.offline) {
-      debugPrint('[ADS] preloadIfReady skipped: network offline');
+      adsLog('rewarded load skipped reason=offline');
       return;
     }
     final consent = ref.read(adConsentProvider);
-    if (!consent.isSdkInitialized || !consent.canRequestAds) {
-      debugPrint(
-        '[ADS] preloadIfReady skipped: '
-        'isSdkInitialized=${consent.isSdkInitialized} '
-        'canRequestAds=${consent.canRequestAds}',
-      );
+    if (!consent.isSdkInitialized) {
+      adsLog('rewarded load skipped reason=sdkNotInitialized');
+      return;
+    }
+    if (!consent.canRequestAds) {
+      adsLog('rewarded load skipped reason=consent');
       return;
     }
 
     final service = ref.read(adServiceProvider);
     final status = service.rewardedStatusListenable.value;
-    debugPrint('[ADS] preloadIfReady currentStatus=$status');
 
     if (status == AdRewardedLoadStatus.idle ||
         status == AdRewardedLoadStatus.failed) {
-      debugPrint('[ADS] preloadIfReady executing preloadRewarded...');
       await service.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId);
+    } else {
+      adsLog('rewarded load skipped reason=status_${status.name}');
     }
   }
 
   Future<RewardedClaimOutcome> watchAndClaim(String type) async {
     if (state.isClaiming) {
+      adsLog('rewarded show skipped reason=claiming');
       return const RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.notReady,
         message: AppStrings.adRewardLoading,
       );
     }
     if (!_isAdsEnabled) {
+      adsLog('rewarded show skipped reason=disabled');
       return const RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.error,
         message: AppStrings.adRewardDisabledError,
@@ -189,7 +192,10 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
     final service = ref.read(adServiceProvider);
     if (service.rewardedStatusListenable.value != AdRewardedLoadStatus.ready) {
-      debugPrint('[ADS] watchAndClaim: not ready, triggering preloadIfReady');
+      adsLog(
+        'rewarded show skipped reason=notReady '
+        'status=${service.rewardedStatusListenable.value.name}',
+      );
       unawaited(preloadIfReady());
       return const RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.notReady,
