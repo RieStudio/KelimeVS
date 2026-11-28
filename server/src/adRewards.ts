@@ -40,8 +40,8 @@ export function getAdRewardCoinsAmount(env: AdRewardsEnv): number {
 }
 
 export function getAdRewardCoinsDailyCap(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_COINS_DAILY_CAP ?? '3', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 3;
+  const parsed = parseInt(env.AD_REWARD_COINS_DAILY_CAP ?? '10', 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
 }
 
 export function getAdRewardMinIntervalSeconds(env: AdRewardsEnv): number {

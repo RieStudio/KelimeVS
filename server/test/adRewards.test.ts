@@ -107,7 +107,7 @@ function createTestEnv(overrides: Partial<Env> = {}): Env {
     AD_REWARD_ENERGY_AMOUNT: '1',
     AD_REWARD_ENERGY_DAILY_CAP: '3',
     AD_REWARD_COINS_AMOUNT: '15',
-    AD_REWARD_COINS_DAILY_CAP: '3',
+    AD_REWARD_COINS_DAILY_CAP: '10',
     AD_REWARD_MIN_INTERVAL_SECONDS: '60',
     ...overrides,
   } as unknown as Env;
@@ -135,7 +135,7 @@ describe('Ad Rewards DO & HTTP API', () => {
       expect(res.granted).toBe(true);
       expect(res.energy.current).toBe(3);
       expect(res.remainingToday.energy).toBe(2);
-      expect(res.remainingToday.coins).toBe(3);
+      expect(res.remainingToday.coins).toBe(10);
       expect(res.nextClaimAtMs).toBe(nowMs + 60_000);
     }
   });
@@ -178,7 +178,7 @@ describe('Ad Rewards DO & HTTP API', () => {
     if (res.ok) {
       expect(res.granted).toBe(true);
       expect(res.coins).toBe(before.coins + 15);
-      expect(res.remainingToday.coins).toBe(2);
+      expect(res.remainingToday.coins).toBe(9);
     }
 
     const dailyCoinsRows = db.prepare('SELECT * FROM daily_coins').all();
@@ -213,7 +213,7 @@ describe('Ad Rewards DO & HTTP API', () => {
       expect(second.granted).toBe(false);
       expect(second.alreadyProcessed).toBe(true);
       expect(second.coins).toBe(first.coins);
-      expect(second.remainingToday.coins).toBe(2);
+      expect(second.remainingToday.coins).toBe(9);
     }
   });
 
@@ -374,7 +374,7 @@ describe('Ad Rewards DO & HTTP API', () => {
       adRewards?: { enabled: boolean; coins: { remaining: number; cap: number } };
     };
     expect(meJson.adRewards?.enabled).toBe(true);
-    expect(meJson.adRewards?.coins).toEqual({ remaining: 3, cap: 3 });
+    expect(meJson.adRewards?.coins).toEqual({ remaining: 10, cap: 10 });
 
     const badTypeRes = await worker.fetch(
       new Request('https://api.riestudio.com.tr/ads/reward', {
