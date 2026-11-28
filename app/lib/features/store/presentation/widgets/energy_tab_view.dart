@@ -2,8 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/ads/ad_providers.dart';
+import '../../../../core/ads/ad_service.dart';
+import '../../../../core/ads/widgets/rewarded_ad_button.dart';
+import '../../../../core/config/ad_config.dart';
 import '../../../../core/network/network_guard.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -12,6 +17,7 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_pressable.dart';
 import '../../../../core/widgets/coin_icon.dart';
 import '../../../../core/widgets/energy_icon.dart';
+import '../../../profile/application/profile_notifier.dart';
 import '../../../profile/domain/energy_state.dart';
 import '../../application/store_notifier.dart';
 import '../../data/store_api_client.dart';
@@ -38,6 +44,7 @@ class EnergyTabView extends ConsumerStatefulWidget {
 class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
   Timer? _ticker;
   late int _serverClockOffset;
+  bool _forceEnergyFull = false;
 
   @override
   void initState() {
@@ -109,7 +116,8 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
   }
 
   Future<void> _handlePurchase(String packId, int cost) async {
-    if (widget.energy.isFull) {
+    final activeEnergy = _resolveActiveEnergy(ref.read(profileProvider));
+    if (activeEnergy.isFull) {
       _showSnackBar(AppStrings.energyAlreadyFull);
       return;
     }
@@ -138,14 +146,49 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     }
   }
 
+  EnergyState _resolveActiveEnergy(ProfileState profile) {
+    final baseEnergy = profile.energy ?? widget.energy;
+    return _forceEnergyFull
+        ? baseEnergy.copyWith(
+            current: baseEnergy.max,
+            clearNextEnergyAtMs: true,
+          )
+        : baseEnergy;
+  }
+
+  Future<void> _handleWatchRewardedAd() async {
+    if (!ensureNetworkConnected(context, ref)) return;
+    final outcome = await ref
+        .read(adRewardControllerProvider.notifier)
+        .watchAndClaim('energy');
+    if (!mounted) return;
+    if (outcome.status == RewardedClaimOutcomeStatus.granted) {
+      HapticFeedback.lightImpact();
+      _showSnackBar(outcome.message);
+    } else if (outcome.status == RewardedClaimOutcomeStatus.energyFull) {
+      // Sunucu 409 energy_full döndüyse kullanıcıya hata göstermeden butonu pasife çek.
+      setState(() => _forceEnergyFull = true);
+    } else {
+      _showSnackBar(outcome.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = widget.energy.current;
-    final max = widget.energy.max;
-    final isFull = widget.energy.isFull;
+    final profile = ref.watch(profileProvider);
+    final activeEnergy = _resolveActiveEnergy(profile);
+    final current = activeEnergy.current;
+    final max = activeEnergy.max;
+    final isFull = activeEnergy.isFull;
     final countdownStr = _formatRemainingCountdown(
-      widget.energy.nextEnergyAtMs,
+      activeEnergy.nextEnergyAtMs,
     );
+    final adRewards = profile.adRewards;
+    final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled;
+    final isOnline =
+        ref.watch(networkStatusProvider).status != NetworkStatus.offline;
+    final adService = ref.watch(adServiceProvider);
+    final isClaiming = ref.watch(adRewardControllerProvider).isClaiming;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(
@@ -246,7 +289,102 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
             ),
           ),
 
-          const SizedBox(height: AppDimens.space24),
+          const SizedBox(height: AppDimens.space20),
+
+          if (showAdButton) ...[
+            if (isFull)
+              Container(
+                key: const Key('energy_tab_ad_full_button'),
+                height: AppDimens.secondaryButtonHeight,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimens.space16,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: AppDimens.borderRadiusButton,
+                  border: Border.all(
+                    color: AppColors.muted,
+                    width: AppDimens.borderThin,
+                  ),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    EnergyIcon(size: 20, opacity: 0.45),
+                    SizedBox(width: AppDimens.space8),
+                    Text(
+                      AppStrings.energyFullButton,
+                      style: TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ValueListenableBuilder<AdRewardedLoadStatus>(
+                valueListenable: adService.rewardedStatusListenable,
+                builder: (context, loadStatus, _) {
+                  return RewardedAdActionButton(
+                    buttonKey: const Key('energy_tab_watch_ad_button'),
+                    label: AppStrings.adWatchForEnergy(adRewards.energyAmount),
+                    remaining: adRewards.energy.remaining,
+                    cap: adRewards.energy.cap,
+                    nextClaimAtMs: adRewards.nextClaimAtMs,
+                    serverNowMs: widget.serverNowMs ?? profile.serverNowMs,
+                    isOnline: isOnline,
+                    loadStatus: loadStatus,
+                    isClaiming: isClaiming,
+                    onPressed: _handleWatchRewardedAd,
+                    onNotReadyTap: () {
+                      final consent = ref.read(adConsentProvider);
+                      if (!consent.isSdkInitialized) {
+                        unawaited(
+                          ref.read(adConsentProvider.notifier).initialize(),
+                        );
+                      } else {
+                        unawaited(
+                          ref
+                              .read(adRewardControllerProvider.notifier)
+                              .preloadIfReady(),
+                        );
+                        final status = adService.rewardedStatusListenable.value;
+                        if (AdConfig.isAdsEnabled &&
+                            AdConfig.rewardedAdUnitId.isNotEmpty &&
+                            status != AdRewardedLoadStatus.loading &&
+                            status != AdRewardedLoadStatus.ready) {
+                          unawaited(
+                            adService.preloadRewarded(
+                              adUnitId: AdConfig.rewardedAdUnitId,
+                            ),
+                          );
+                        }
+                      }
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Reklam hazırlanıyor, lütfen bekleyin...',
+                              style: TextStyle(
+                                fontFamily: AppTextStyles.fontNunito,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            backgroundColor: AppColors.ink,
+                            behavior: SnackBarBehavior.floating,
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                    },
+                  );
+                },
+              ),
+            const SizedBox(height: AppDimens.space20),
+          ],
 
           // 2. Enerji Paketleri Bölüm Başlığı
           const Text(
@@ -263,7 +401,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
           const SizedBox(height: AppDimens.space12),
 
           // Paket Kartları
-          ...widget.energy.packs.map((pack) {
+          ...activeEnergy.packs.map((pack) {
             final isPackFullType = pack.id == 'full';
             final title = isPackFullType
                 ? AppStrings.energyPackFullTitle

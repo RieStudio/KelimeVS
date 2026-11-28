@@ -730,15 +730,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(bottomNavIndexProvider), 0);
 
-      // 2. Enerji bölümüne dokun (Paylaşılan Enerji Paneli açılmalı)
+      // 2. Enerji bölümüne dokun (Mağaza sekmesine ve Enerji alt sekmesine geçmeli)
       await tester.tap(find.byKey(const Key('energy_pill_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Enerji'), findsOneWidget);
-      expect(find.byKey(const Key('energy_sheet_buy_button')), findsOneWidget);
-      // Paneli kapat
-      await tester.tap(find.byKey(const Key('energy_sheet_cancel_button')));
-      await tester.pumpAndSettle();
-      expect(container.read(bottomNavIndexProvider), 0);
+      expect(container.read(bottomNavIndexProvider), 2);
+      expect(container.read(storeNotifierProvider).selectedTab, StoreTab.energy);
     },
   );
 

@@ -2,13 +2,53 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:app/core/ads/ad_providers.dart';
+import 'package:app/core/ads/ad_rewards_api_client.dart';
+import 'package:app/core/ads/ad_rewards_state.dart';
+import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/ads/pending_ad_claim_store.dart';
+import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/app_pressable.dart';
+import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/domain/energy_state.dart';
 import 'package:app/features/store/application/store_notifier.dart';
 import 'package:app/features/store/data/store_api_client.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
 import 'package:app/features/store/presentation/widgets/energy_tab_view.dart';
+
+class _TestProfileNotifier extends ProfileNotifier {
+  final ProfileState initialState;
+  _TestProfileNotifier(this.initialState);
+
+  @override
+  ProfileState build() => initialState;
+}
+
+class _TestNetworkNotifier extends NetworkStatusNotifier {
+  @override
+  NetworkState build() => const NetworkState(status: NetworkStatus.online);
+}
+
+class _EnergyFullAdRewardsApiClient implements AdRewardsApiClient {
+  @override
+  Future<AdRewardClaimResult> claimReward({
+    required String type,
+    required String claimId,
+  }) async {
+    return const AdRewardClaimEnergyFull();
+  }
+}
+
+class _InMemoryPendingClaimStore implements PendingAdClaimStore {
+  PendingAdClaim? _claim;
+  @override
+  Future<void> clear() async => _claim = null;
+  @override
+  Future<PendingAdClaim?> load() async => _claim;
+  @override
+  Future<void> save(PendingAdClaim claim) async => _claim = claim;
+}
 
 class _MockStoreNotifier extends StoreNotifier {
   @override
@@ -359,6 +399,204 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(buyOneContainer).dy, closeTo(initialTop, 0.01));
+    });
+
+    testWidgets(
+        'enerji dolu değilken (current < max) ve hak varken aktif ödüllü reklam butonu gösterir',
+        (tester) async {
+      const energy = EnergyState(
+        enabled: true,
+        current: 3,
+        max: 5,
+        packs: [EnergyPack(id: 'one', cost: 20, energy: 1)],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adServiceProvider.overrideWithValue(FakeAdService()),
+            networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  coins: 100,
+                  energy: energy,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 2, cap: 3),
+                    coins: AdRewardQuota(remaining: 10, cap: 10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: EnergyTabView(
+                energy: energy,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
+      expect(find.text('Reklam İzle · +1 Enerji'), findsOneWidget);
+      expect(find.text('Bugün kalan: 2/3'), findsOneWidget);
+      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsNothing);
+    });
+
+    testWidgets(
+        'enerji doluyken (current == max) reklam alanı pasif "Enerjin dolu" gösterir',
+        (tester) async {
+      const energy = EnergyState(
+        enabled: true,
+        current: 5,
+        max: 5,
+        packs: [EnergyPack(id: 'one', cost: 20, energy: 1)],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adServiceProvider.overrideWithValue(FakeAdService()),
+            networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  coins: 100,
+                  energy: energy,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 3, cap: 3),
+                    coins: AdRewardQuota(remaining: 10, cap: 10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: EnergyTabView(
+                energy: energy,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsOneWidget);
+      expect(find.text(AppStrings.energyFullButton), findsNWidgets(2));
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
+    });
+
+    testWidgets(
+        'günlük enerji reklamı hakkı bittiğinde "Yarın tekrar" ve 0/3 gösterir',
+        (tester) async {
+      const energy = EnergyState(
+        enabled: true,
+        current: 2,
+        max: 5,
+        packs: [EnergyPack(id: 'one', cost: 20, energy: 1)],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adServiceProvider.overrideWithValue(FakeAdService()),
+            networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  coins: 100,
+                  energy: energy,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 0, cap: 3),
+                    coins: AdRewardQuota(remaining: 10, cap: 10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: EnergyTabView(
+                energy: energy,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
+      expect(find.text('Yarın tekrar'), findsOneWidget);
+      expect(find.text('Bugün kalan: 0/3'), findsOneWidget);
+    });
+
+    testWidgets(
+        '409 energy_full dönüşünde hata göstermeden buton pasife ("Enerjin dolu") döner',
+        (tester) async {
+      const energy = EnergyState(
+        enabled: true,
+        current: 4,
+        max: 5,
+        packs: [EnergyPack(id: 'one', cost: 20, energy: 1)],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adServiceProvider.overrideWithValue(FakeAdService()),
+            adRewardsApiClientProvider
+                .overrideWithValue(_EnergyFullAdRewardsApiClient()),
+            pendingAdClaimStoreProvider
+                .overrideWithValue(_InMemoryPendingClaimStore()),
+            networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  coins: 100,
+                  energy: energy,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 3, cap: 3),
+                    coins: AdRewardQuota(remaining: 10, cap: 10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: EnergyTabView(
+                energy: energy,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('energy_tab_watch_ad_button')));
+      await tester.pumpAndSettle();
+
+      // Hata SnackBar'ı gösterilmemeli
+      expect(find.text('Enerjin zaten dolu.'), findsNothing);
+      // Buton pasife dönmeli
+      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsOneWidget);
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
     });
   });
 }
