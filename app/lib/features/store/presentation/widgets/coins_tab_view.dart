@@ -98,6 +98,24 @@ class CoinsTabView extends StatelessWidget {
                   loadStatus: loadStatus,
                   isClaiming: isClaiming,
                   onPressed: () => _handleWatchCoinsAd(context, ref),
+                  onLimitReachedTap: () {
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            AppStrings.adRewardCoinsLimitToast,
+                            style: TextStyle(
+                              fontFamily: AppTextStyles.fontNunito,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          backgroundColor: AppColors.ink,
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                  },
                   onNotReadyTap: () {
                     final consent = ref.read(adConsentProvider);
                     if (!consent.isSdkInitialized) {

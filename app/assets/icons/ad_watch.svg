@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <!-- stand -->
+  <path d="M24 55 H40" stroke="#1F4A2E" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 47 V54" stroke="#1F4A2E" stroke-width="4" stroke-linecap="round"/>
+  <!-- screen -->
+  <rect x="7" y="12" width="50" height="36" rx="10" fill="#FFFFFF" stroke="#1F4A2E" stroke-width="4"/>
+  <path d="M13 20 Q13 17 16.5 17 H22" stroke="#C6F3D3" stroke-width="3" stroke-linecap="round"/>
+  <!-- play triangle -->
+  <path d="M26.5 22.5 L26.5 38.5 Q26.5 40.6 28.4 39.6 L42.2 31.6 Q44 30.5 42.2 29.4 L28.4 21.4 Q26.5 20.4 26.5 22.5 Z" fill="#F6C945" stroke="#1F4A2E" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M29.6 25.5 L29.6 33" stroke="#FFF3B8" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- sparkle -->
+  <path d="M53 2.5 L55 8 L60.5 10 L55 12 L53 17.5 L51 12 L45.5 10 L51 8 Z" fill="#F6C945" stroke="#1F4A2E" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

@@ -507,12 +507,12 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('Reklam İzle · +1 Enerji'), findsOneWidget);
-      expect(find.text('2/3'), findsOneWidget);
-      expect(find.text('0/3'), findsOneWidget);
-      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
+      expect(find.text('Reklam İzle +15 Jeton'), findsOneWidget);
+      expect(find.text('2/3'), findsNothing);
+      expect(find.text('0/3'), findsNothing);
+      expect(find.text('3/3'), findsNothing);
       expect(find.textContaining('Bugün kalan:'), findsNothing);
-      expect(find.text(AppStrings.adRewardLimitReached), findsOneWidget);
       expect(find.text(AppStrings.adRewardLoading), findsOneWidget);
     });
 
@@ -549,8 +549,43 @@ void main() {
       expect(find.byKey(const Key('coins_tab_ad_reward_card')), findsNothing);
       expect(find.text('Ücretsiz Jeton'), findsNothing);
       expect(find.byKey(const Key('coins_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklam İzle · +15 Jeton'), findsOneWidget);
-      expect(find.text('7/10'), findsOneWidget);
+      expect(find.text('Reklam İzle +15 Jeton'), findsOneWidget);
+      expect(find.text('7/10'), findsNothing);
+    });
+
+    testWidgets(
+        'CoinsTabView limit dolduğunda dokunulabilir ve limit toast mesajı gösterir',
+        (tester) async {
+      final fakeAd = FakeAdService();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            adServiceProvider.overrideWithValue(fakeAd),
+            networkStatusProvider
+                .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
+            profileProvider.overrideWith(
+              () => _FakeProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 10, cap: 10),
+                    coins: AdRewardQuota(remaining: 0, cap: 10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: CoinsTabView()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('coins_tab_watch_ad_button')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.adRewardCoinsLimitToast), findsOneWidget);
     });
 
     testWidgets(

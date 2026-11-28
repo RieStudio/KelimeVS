@@ -731,10 +731,13 @@ abstract final class AppStrings {
   static const String privacyPolicyConsentSuffix = "'nı kabul etmiş olursun.";
   static const String thirdPartyLicenses = 'Üçüncü Taraf Lisansları';
   static const String adPrivacyOptions = 'Reklam Gizliliği Seçenekleri';
-  static String adWatchForEnergy(int amount) => 'Reklam İzle · +$amount Enerji';
-  static String adWatchForCoins(int amount) => 'Reklam İzle · +$amount Jeton';
+  static String adWatchForEnergy(int amount) => 'Reklam İzle +$amount Enerji';
+  static String adWatchForCoins(int amount) => 'Reklam İzle +$amount Jeton';
+  static const String adRewardCoinsLimitToast =
+      'Bugünkü ücretsiz jeton hakkın doldu. Yarın tekrar gel!';
+  static const String adRewardEnergyLimitToast =
+      'Bugünkü ücretsiz enerji hakkın doldu. Yarın tekrar gel!';
   static const String adRewardLoading = 'Reklam yükleniyor...';
-  static const String adRewardLimitReached = 'Yarın tekrar';
   static String adRewardCooldown(int seconds) => 'Bekle: $seconds sn';
   static const String adRewardNotReady =
       'Reklam şu an hazır değil, lütfen biraz sonra tekrar dene.';

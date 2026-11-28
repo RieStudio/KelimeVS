@@ -444,8 +444,8 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklam İzle · +1 Enerji'), findsOneWidget);
-      expect(find.text('2/10'), findsOneWidget);
+      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
+      expect(find.text('2/10'), findsNothing);
       expect(find.textContaining('Bugün kalan:'), findsNothing);
     });
 
@@ -492,12 +492,12 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
-      expect(find.text('Reklam İzle · +1 Enerji'), findsNothing);
+      expect(find.text('Reklam İzle +1 Enerji'), findsNothing);
       expect(find.text(AppStrings.energyFullButton), findsOneWidget);
     });
 
     testWidgets(
-        'günlük enerji reklamı hakkı bittiğinde "Yarın tekrar" ve 0/10 gösterir',
+        'günlük enerji reklamı hakkı bittiğinde buton soluk/dokunulabilir kalır ve dokununca limit mesajı gösterir',
         (tester) async {
       const energy = EnergyState(
         enabled: true,
@@ -539,8 +539,12 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Yarın tekrar'), findsOneWidget);
-      expect(find.text('0/10'), findsOneWidget);
+      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
+      expect(find.text('0/10'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('energy_tab_watch_ad_button')));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.adRewardEnergyLimitToast), findsOneWidget);
     });
 
     testWidgets(

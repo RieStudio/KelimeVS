@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../strings/app_strings.dart';
 import '../../theme/app_colors.dart';
@@ -23,6 +24,7 @@ class RewardedAdActionButton extends StatefulWidget {
   final bool isClaiming;
   final VoidCallback? onPressed;
   final VoidCallback? onNotReadyTap;
+  final VoidCallback? onLimitReachedTap;
   final Key? buttonKey;
   final bool enableCooldownTicker;
 
@@ -38,6 +40,7 @@ class RewardedAdActionButton extends StatefulWidget {
     this.isClaiming = false,
     this.onPressed,
     this.onNotReadyTap,
+    this.onLimitReachedTap,
     this.buttonKey,
     this.enableCooldownTicker = true,
   });
@@ -102,6 +105,12 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
     super.dispose();
   }
 
+  static const String _adWatchAssetPath = 'assets/icons/ad_watch.svg';
+  static const double _buttonHeight = 42.0;
+  static const double _iconSize = 26.0;
+  static final BorderRadius _buttonRadius =
+      BorderRadius.circular(AppDimens.radiusButton + 4);
+
   @override
   Widget build(BuildContext context) {
     final limitReached = widget.remaining <= 0;
@@ -112,10 +121,11 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
     final isReady = widget.loadStatus == AdRewardedLoadStatus.ready;
     final isInteractive =
         widget.isOnline && !limitReached && !inCooldown && !isLoading;
+    final canTap = isInteractive || (widget.isOnline && limitReached);
 
     String displayText;
     if (limitReached) {
-      displayText = AppStrings.adRewardLimitReached;
+      displayText = widget.label;
     } else if (inCooldown) {
       displayText = AppStrings.adRewardCooldown(cooldownSec);
     } else if (isLoading) {
@@ -124,29 +134,37 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
       displayText = widget.label;
     }
 
-    final bgColor = isInteractive && isReady ? AppColors.mint : AppColors.card;
-    final fgColor = isInteractive ? AppColors.ink : AppColors.muted;
-    final borderColor = isInteractive ? AppColors.ink : AppColors.muted;
-    final safeRemaining = math.max(0, widget.remaining);
-    final safeCap = math.max(0, widget.cap);
+    final useYellowFill = (isInteractive && isReady) || limitReached;
+    final bgColor = useYellowFill ? AppColors.coin : AppColors.card;
+    final fgColor = (isInteractive || limitReached)
+        ? AppColors.ink
+        : AppColors.muted;
+    final borderColor = (isInteractive || limitReached)
+        ? AppColors.ink
+        : AppColors.muted;
 
-    return Center(
+    VoidCallback? handleTap;
+    if (limitReached && widget.isOnline) {
+      handleTap = widget.onLimitReachedTap;
+    } else if (isInteractive) {
+      handleTap = isReady ? widget.onPressed : widget.onNotReadyTap;
+    }
+
+    final buttonWidget = Center(
       child: AppPressable(
         key: widget.buttonKey,
-        onTap: isInteractive
-            ? (isReady ? widget.onPressed : widget.onNotReadyTap)
-            : null,
+        onTap: handleTap,
         builder: (context, isPressed) => Container(
-          height: AppDimens.secondaryButtonHeight,
-          padding: const EdgeInsets.symmetric(horizontal: AppDimens.space16),
+          height: _buttonHeight,
+          padding: const EdgeInsets.symmetric(horizontal: AppDimens.space12),
           decoration: BoxDecoration(
             color: bgColor,
-            borderRadius: AppDimens.borderRadiusButton,
+            borderRadius: _buttonRadius,
             border: Border.all(
               color: borderColor,
               width: AppDimens.borderThin,
             ),
-            boxShadow: isInteractive && isReady && !isPressed
+            boxShadow: canTap && (isReady || limitReached) && !isPressed
                 ? AppDimens.shadowSecondaryButton
                 : null,
           ),
@@ -166,16 +184,18 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
               else if (isLoading)
                 Icon(
                   Icons.hourglass_top_rounded,
-                  size: 20,
+                  size: 18,
                   color: fgColor,
                 )
               else
-                Icon(
-                  Icons.play_circle_outline_rounded,
-                  size: 20,
-                  color: fgColor,
+                SvgPicture.asset(
+                  _adWatchAssetPath,
+                  width: _iconSize,
+                  height: _iconSize,
+                  fit: BoxFit.contain,
+                  clipBehavior: Clip.none,
                 ),
-              const SizedBox(width: AppDimens.space8),
+              const SizedBox(width: AppDimens.space6),
               Flexible(
                 child: Text(
                   displayText,
@@ -184,28 +204,8 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
                   style: TextStyle(
                     fontFamily: AppTextStyles.fontNunito,
                     fontWeight: FontWeight.w800,
-                    fontSize: 15,
+                    fontSize: 14,
                     color: fgColor,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppDimens.space8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isInteractive && isReady
-                      ? AppColors.ink.withValues(alpha: 0.12)
-                      : AppColors.muted.withValues(alpha: 0.14),
-                  borderRadius: AppDimens.borderRadiusFull,
-                ),
-                child: Text(
-                  '$safeRemaining/$safeCap',
-                  style: TextStyle(
-                    fontFamily: AppTextStyles.fontNunito,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                    color: fgColor,
-                    height: 1.1,
                   ),
                 ),
               ),
@@ -214,5 +214,14 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
         ),
       ),
     );
+
+    if (limitReached) {
+      return Opacity(
+        opacity: 0.58,
+        child: buttonWidget,
+      );
+    }
+
+    return buttonWidget;
   }
 }

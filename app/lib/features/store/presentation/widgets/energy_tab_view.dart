@@ -305,6 +305,8 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                   loadStatus: loadStatus,
                   isClaiming: isClaiming,
                   onPressed: _handleWatchRewardedAd,
+                  onLimitReachedTap: () =>
+                      _showSnackBar(AppStrings.adRewardEnergyLimitToast),
                   onNotReadyTap: () {
                     final consent = ref.read(adConsentProvider);
                     if (!consent.isSdkInitialized) {
