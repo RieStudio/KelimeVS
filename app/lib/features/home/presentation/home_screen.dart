@@ -142,7 +142,10 @@ class HomeScreen extends ConsumerWidget {
                             : null,
                         energyMax: profile.energy?.max ?? 5,
                         onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
-                        onEnergyTap: () => _openStoreTab(ref, StoreTab.energy),
+                        onEnergyTap: (profile.energy != null &&
+                                profile.energy!.enabled)
+                            ? () => _showEnergyPanel(context, profile)
+                            : null,
                       ),
 
                       const SizedBox(width: AppDimens.space8),
@@ -351,5 +354,20 @@ class HomeScreen extends ConsumerWidget {
   void _openStoreTab(WidgetRef ref, StoreTab tab) {
     ref.read(bottomNavIndexProvider.notifier).setIndex(2);
     ref.read(storeNotifierProvider.notifier).setTab(tab);
+  }
+
+  void _showEnergyPanel(BuildContext context, ProfileState profile) {
+    final energy = profile.energy;
+    if (energy == null || !energy.enabled) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => EnergyPanelBottomSheet(
+        energy: energy,
+        userCoins: profile.coins,
+        serverNowMs: profile.serverNowMs,
+      ),
+    );
   }
 }

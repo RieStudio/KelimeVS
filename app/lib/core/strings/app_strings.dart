@@ -719,6 +719,10 @@ abstract final class AppStrings {
   static const String energyDisabled = 'Enerji sistemi şu anda aktif değil';
 
   static const String energyDepletedTitle = 'Enerjin bitti';
+  static String energyPanelSubtitle(int current, int max) =>
+      'Mevcut enerjin: $current/$max. Süre dolunca otomatik yenilenir.';
+  static String energyPanelFullSubtitle(int max) =>
+      'Enerjin dolu ($max/$max).';
 
   // Ayarlar Ekranı
   static const String settingsTitle = 'Ayarlar';

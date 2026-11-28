@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/ads/ad_service.dart';
 import '../core/ads/widgets/rewarded_ad_button.dart';
+import '../features/profile/domain/energy_state.dart';
+import '../features/store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 import '../core/icons/app_icons.dart';
 import '../core/strings/app_strings.dart';
 import '../core/theme/app_colors.dart';
@@ -1811,9 +1813,32 @@ class _AdsGallerySection extends StatelessWidget {
         RewardedAdActionButton(
           label: AppStrings.adWatchForCoins(15),
           remaining: 2,
-          cap: 3,
+          cap: 10,
           isOnline: false,
           loadStatus: AdRewardedLoadStatus.ready,
+        ),
+        const SizedBox(height: AppDimens.space12),
+        SecondaryButton(
+          text: 'Enerji Panelini Aç (Önizleme)',
+          onPressed: () {
+            showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: Colors.transparent,
+              builder: (_) => const EnergyPanelBottomSheet(
+                energy: EnergyState(
+                  enabled: true,
+                  current: 3,
+                  max: 5,
+                  packs: [
+                    EnergyPack(id: 'one', cost: 20, energy: 1),
+                    EnergyPack(id: 'full', cost: 80, energy: 5),
+                  ],
+                ),
+                userCoins: 100,
+              ),
+            );
+          },
         ),
       ],
     );

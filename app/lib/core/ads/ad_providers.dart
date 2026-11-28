@@ -111,6 +111,7 @@ enum RewardedClaimOutcomeStatus {
   granted,
   dismissed,
   notReady,
+  energyFull,
   error,
 }
 
@@ -325,8 +326,17 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
       case AdRewardClaimEnergyFull():
         await pendingStore.clear();
+        final currentEnergy = ref.read(profileProvider).energy;
+        if (currentEnergy != null && !currentEnergy.isFull) {
+          ref.read(profileProvider.notifier).updateEnergy(
+                currentEnergy.copyWith(
+                  current: currentEnergy.max,
+                  clearNextEnergyAtMs: true,
+                ),
+              );
+        }
         return const RewardedClaimOutcome(
-          status: RewardedClaimOutcomeStatus.error,
+          status: RewardedClaimOutcomeStatus.energyFull,
           message: AppStrings.adRewardEnergyFullError,
         );
 

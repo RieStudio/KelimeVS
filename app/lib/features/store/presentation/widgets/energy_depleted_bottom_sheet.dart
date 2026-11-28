@@ -24,14 +24,33 @@ import '../../../profile/domain/energy_state.dart';
 import '../../application/store_notifier.dart';
 import '../../data/store_api_client.dart';
 
-/// DESIGN.md 9b: Enerjin Bitti Sayfası (BottomSheet)
-/// Enerji 0 iken "Hızlı Maç"a basıldığında veya maç kuyruğunda enerji bittiğinde açılır.
-/// - Başlık: "Enerjin bitti" (Fredoka 24/700)
-/// - Canlı geri sayım: "Sonraki enerji: mm:ss" (dolgu rengisiz şeffaf kart)
-/// - 2 buton:
-///   1. "1 Enerji · 20 Jeton" (ana)
-///   2. "Vazgeç" (metin butonu)
-class EnergyDepletedBottomSheet extends ConsumerStatefulWidget {
+/// DESIGN.md 9b: Paylaşılan Enerji Paneli (BottomSheet)
+/// - Enerji 0 iken ("Enerjin bitti") veya üst bardaki enerji göstergesine
+///   dokunulduğunda ("Enerji") açılır.
+/// - Enerji dolu olmadığı sürece (`current < max`) ödüllü reklam butonu ve
+///   jetonla enerji alma seçeneği sunar.
+class EnergyPanelBottomSheet extends ConsumerStatefulWidget {
+  final EnergyState energy;
+  final int userCoins;
+  final int? serverNowMs;
+  final VoidCallback? onEnergyPurchased;
+
+  const EnergyPanelBottomSheet({
+    super.key,
+    required this.energy,
+    required this.userCoins,
+    this.serverNowMs,
+    this.onEnergyPurchased,
+  });
+
+  @override
+  ConsumerState<EnergyPanelBottomSheet> createState() =>
+      _EnergyPanelBottomSheetState();
+}
+
+/// Geriye dönük uyumluluk için `EnergyDepletedBottomSheet` paylaşılan
+/// [EnergyPanelBottomSheet] bileşenini sarmalar.
+class EnergyDepletedBottomSheet extends StatelessWidget {
   final EnergyState energy;
   final int userCoins;
   final int? serverNowMs;
@@ -46,15 +65,22 @@ class EnergyDepletedBottomSheet extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<EnergyDepletedBottomSheet> createState() =>
-      _EnergyDepletedBottomSheetState();
+  Widget build(BuildContext context) {
+    return EnergyPanelBottomSheet(
+      energy: energy,
+      userCoins: userCoins,
+      serverNowMs: serverNowMs,
+      onEnergyPurchased: onEnergyPurchased,
+    );
+  }
 }
 
-class _EnergyDepletedBottomSheetState
-    extends ConsumerState<EnergyDepletedBottomSheet> {
+class _EnergyPanelBottomSheetState
+    extends ConsumerState<EnergyPanelBottomSheet> {
   Timer? _ticker;
   late int _serverClockOffset;
   bool _isPurchasing = false;
+  bool _forceEnergyFull = false;
 
   @override
   void initState() {
@@ -176,6 +202,9 @@ class _EnergyDepletedBottomSheetState
         );
       Navigator.of(context).pop();
       widget.onEnergyPurchased?.call();
+    } else if (outcome.status == RewardedClaimOutcomeStatus.energyFull) {
+      // Sunucu 409 energy_full döndüyse kullanıcıya hata göstermeden butonu pasife çek.
+      setState(() => _forceEnergyFull = true);
     } else {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -198,14 +227,24 @@ class _EnergyDepletedBottomSheetState
 
   @override
   Widget build(BuildContext context) {
-    final packOne = widget.energy.packs.firstWhere(
+    final profile = ref.watch(profileProvider);
+    final baseEnergy = profile.energy ?? widget.energy;
+    final activeEnergy = _forceEnergyFull
+        ? baseEnergy.copyWith(
+            current: baseEnergy.max,
+            clearNextEnergyAtMs: true,
+          )
+        : baseEnergy;
+    final isDepleted = activeEnergy.current <= 0;
+    final isFull = activeEnergy.isFull;
+
+    final packOne = activeEnergy.packs.firstWhere(
       (p) => p.id == 'one',
       orElse: () => const EnergyPack(id: 'one', cost: 20, energy: 1),
     );
     final countdownStr = _formatRemainingCountdown(
-      widget.energy.nextEnergyAtMs,
+      activeEnergy.nextEnergyAtMs,
     );
-    final profile = ref.watch(profileProvider);
     final adRewards = profile.adRewards;
     final isOnline =
         ref.watch(networkStatusProvider).status != NetworkStatus.offline;
@@ -231,10 +270,12 @@ class _EnergyDepletedBottomSheetState
             // Üst Çubuk: Başlık ve Kapat Butonu
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    AppStrings.energyDepletedTitle,
-                    style: TextStyle(
+                    isDepleted
+                        ? AppStrings.energyDepletedTitle
+                        : AppStrings.energyTitle,
+                    style: const TextStyle(
                       fontFamily: AppTextStyles.fontFredoka,
                       fontWeight: FontWeight.w700,
                       fontSize: 24,
@@ -257,8 +298,26 @@ class _EnergyDepletedBottomSheetState
               child: EnergyIcon(size: 64),
             ),
 
+            if (!isDepleted) ...[
+              const SizedBox(height: AppDimens.space12),
+              Text(
+                isFull
+                    ? AppStrings.energyPanelFullSubtitle(activeEnergy.max)
+                    : AppStrings.energyPanelSubtitle(
+                        activeEnergy.current,
+                        activeEnergy.max,
+                      ),
+                textAlign: TextAlign.center,
+                style: AppTextStyles.secondaryText.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+
             // Canlı Geri Sayım Kartı (şeffaf zemin)
-            if (countdownStr.isNotEmpty) ...[
+            if (!isFull && countdownStr.isNotEmpty) ...[
               const SizedBox(height: AppDimens.space16),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -295,7 +354,40 @@ class _EnergyDepletedBottomSheetState
             const SizedBox(height: AppDimens.space20),
 
             if (showAdButton) ...[
-              ValueListenableBuilder<AdRewardedLoadStatus>(
+              if (isFull)
+                Container(
+                  key: const Key('energy_sheet_ad_full_button'),
+                  height: AppDimens.secondaryButtonHeight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.space16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: AppDimens.borderRadiusButton,
+                    border: Border.all(
+                      color: AppColors.muted,
+                      width: AppDimens.borderThin,
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      EnergyIcon(size: 20, opacity: 0.45),
+                      SizedBox(width: AppDimens.space8),
+                      Text(
+                        AppStrings.energyFullButton,
+                        style: TextStyle(
+                          fontFamily: AppTextStyles.fontNunito,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                ValueListenableBuilder<AdRewardedLoadStatus>(
                 valueListenable: adService.rewardedStatusListenable,
                 builder: (context, loadStatus, _) {
                   return RewardedAdActionButton(
@@ -360,7 +452,7 @@ class _EnergyDepletedBottomSheetState
             PrimaryButton(
               key: const Key('energy_sheet_buy_button'),
               text: AppStrings.energyBuyPackAction(packOne.cost),
-              onPressed: _isPurchasing
+              onPressed: (isFull || _isPurchasing)
                   ? null
                   : () => _handleBuyOneEnergy(packOne.cost),
             ),
