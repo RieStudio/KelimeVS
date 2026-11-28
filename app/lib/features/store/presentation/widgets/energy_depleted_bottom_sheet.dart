@@ -208,7 +208,9 @@ class _EnergyDepletedBottomSheetState
     final isOnline =
         ref.watch(networkStatusProvider).status != NetworkStatus.offline;
     final adService = ref.watch(adServiceProvider);
-    final isClaiming = ref.watch(adRewardControllerProvider).isClaiming;
+    final rewardState = ref.watch(adRewardControllerProvider);
+    final isClaiming = rewardState.isClaiming;
+    final cooldownEndLocalMs = rewardState.cooldownEndLocalMs;
     final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled;
 
     return Container(
@@ -301,8 +303,7 @@ class _EnergyDepletedBottomSheetState
                     label: AppStrings.adWatchForEnergy(adRewards.energyAmount),
                     remaining: adRewards.energy.remaining,
                     cap: adRewards.energy.cap,
-                    nextClaimAtMs: adRewards.nextClaimAtMs,
-                    serverNowMs: widget.serverNowMs ?? profile.serverNowMs,
+                    cooldownEndLocalMs: cooldownEndLocalMs,
                     isOnline: isOnline,
                     loadStatus: loadStatus,
                     isClaiming: isClaiming,

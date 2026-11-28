@@ -627,5 +627,138 @@ void main() {
       expect(find.byKey(const Key('coins_tab_watch_ad_button')), findsNothing);
       expect(find.byKey(const Key('energy_sheet_watch_ad_button')), findsNothing);
     });
+
+    testWidgets(
+        'cooldown süresi tek kaynaktan okunur: sekme değişiminde sıfırlanmaz ve süre dolunca buton açılır',
+        (tester) async {
+      var fakeNowMs = 1_700_000_000_000;
+      const serverNowMs = 1_700_000_000_000;
+      final fakeAd = FakeAdService();
+      final api = _FakeAdRewardsApiClient(
+        AdRewardClaimSuccess(
+          type: 'coins',
+          granted: true,
+          alreadyProcessed: false,
+          coins: 115,
+          energy: const EnergyState(enabled: true, current: 3, max: 5),
+          remainingEnergy: 10,
+          remainingCoins: 9,
+          nextClaimAtMs: serverNowMs + 60_000,
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          adServiceProvider.overrideWithValue(fakeAd),
+          adRewardsApiClientProvider.overrideWithValue(api),
+          pendingAdClaimStoreProvider
+              .overrideWithValue(_InMemoryPendingStore()),
+          networkStatusProvider
+              .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
+          adRewardControllerProvider.overrideWith(
+            () => AdRewardController(nowMs: () => fakeNowMs),
+          ),
+          profileProvider.overrideWith(
+            () => _FakeProfileNotifier(
+              const ProfileState(
+                isLoaded: true,
+                coins: 100,
+                serverNowMs: serverNowMs,
+                energy: EnergyState(enabled: true, current: 3, max: 5),
+                adRewards: AdRewardsInfo(
+                  enabled: true,
+                  energy: AdRewardQuota(remaining: 10, cap: 10),
+                  coins: AdRewardQuota(remaining: 10, cap: 10),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final outcome = await container
+          .read(adRewardControllerProvider.notifier)
+          .watchAndClaim('coins');
+      expect(outcome.status, RewardedClaimOutcomeStatus.granted);
+
+      final cooldownEnd =
+          container.read(adRewardControllerProvider).cooldownEndLocalMs;
+      expect(cooldownEnd, fakeNowMs + 60_000);
+
+      // 15 saniye ileri sar -> kalan süre 45 sn olmalı
+      fakeNowMs += 15_000;
+
+      // Jeton sekmesindeki buton 45 sn gösterir
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: RewardedAdActionButton(
+                label: AppStrings.adWatchForCoins(15),
+                remaining: 9,
+                cap: 10,
+                cooldownEndLocalMs: cooldownEnd,
+                nowMs: () => fakeNowMs,
+                isOnline: true,
+                loadStatus: AdRewardedLoadStatus.ready,
+                enableCooldownTicker: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Bekle: 45 sn'), findsOneWidget);
+
+      // Enerji sekmesine geçildiğinde (yeni widget mount olsa da) yine 45 sn gösterir
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: RewardedAdActionButton(
+                label: AppStrings.adWatchForEnergy(1),
+                remaining: 10,
+                cap: 10,
+                cooldownEndLocalMs: cooldownEnd,
+                nowMs: () => fakeNowMs,
+                isOnline: true,
+                loadStatus: AdRewardedLoadStatus.ready,
+                enableCooldownTicker: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Bekle: 45 sn'), findsOneWidget);
+
+      // 45 saniye daha geçince (toplam 60 sn) cooldown biter ve buton normale döner
+      fakeNowMs += 45_000;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: RewardedAdActionButton(
+                label: AppStrings.adWatchForEnergy(1),
+                remaining: 10,
+                cap: 10,
+                cooldownEndLocalMs: cooldownEnd,
+                nowMs: () => fakeNowMs,
+                isOnline: true,
+                loadStatus: AdRewardedLoadStatus.ready,
+                enableCooldownTicker: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
+      expect(find.textContaining('Bekle:'), findsNothing);
+    });
   });
 }

@@ -72,8 +72,9 @@ class CoinsTabView extends StatelessWidget {
     final isOnline = ref != null &&
         ref.watch(networkStatusProvider).status != NetworkStatus.offline;
     final adService = ref?.watch(adServiceProvider);
-    final isClaiming =
-        ref != null && ref.watch(adRewardControllerProvider).isClaiming;
+    final rewardState = ref?.watch(adRewardControllerProvider);
+    final isClaiming = rewardState?.isClaiming ?? false;
+    final cooldownEndLocalMs = rewardState?.cooldownEndLocalMs;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(
@@ -92,8 +93,7 @@ class CoinsTabView extends StatelessWidget {
                   label: AppStrings.adWatchForCoins(adRewards.coinsAmount),
                   remaining: adRewards.coins.remaining,
                   cap: adRewards.coins.cap,
-                  nextClaimAtMs: adRewards.nextClaimAtMs,
-                  serverNowMs: profile.serverNowMs,
+                  cooldownEndLocalMs: cooldownEndLocalMs,
                   isOnline: isOnline,
                   loadStatus: loadStatus,
                   isClaiming: isClaiming,

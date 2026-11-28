@@ -447,6 +447,13 @@ void main() {
       expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
       expect(find.text('2/10'), findsNothing);
       expect(find.textContaining('Bugün kalan:'), findsNothing);
+
+      // Reklam butonu enerji kartının üstünde konumlanmalı
+      final adBtnTop = tester
+          .getTopLeft(find.byKey(const Key('energy_tab_watch_ad_button')))
+          .dy;
+      final energyCardTop = tester.getTopLeft(find.text('3 / 5')).dy;
+      expect(adBtnTop, lessThan(energyCardTop));
     });
 
     testWidgets(

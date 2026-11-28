@@ -17,8 +17,9 @@ class RewardedAdActionButton extends StatefulWidget {
   final String label;
   final int remaining;
   final int cap;
+  final int? cooldownEndLocalMs;
   final int? nextClaimAtMs;
-  final int? serverNowMs;
+  final int Function()? nowMs;
   final bool isOnline;
   final AdRewardedLoadStatus loadStatus;
   final bool isClaiming;
@@ -33,8 +34,9 @@ class RewardedAdActionButton extends StatefulWidget {
     required this.label,
     required this.remaining,
     required this.cap,
+    this.cooldownEndLocalMs,
     this.nextClaimAtMs,
-    this.serverNowMs,
+    this.nowMs,
     required this.isOnline,
     required this.loadStatus,
     this.isClaiming = false,
@@ -51,36 +53,29 @@ class RewardedAdActionButton extends StatefulWidget {
 
 class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
   Timer? _ticker;
-  late int _clockOffsetMs;
 
   @override
   void initState() {
     super.initState();
-    _syncClockOffset();
     _syncTicker();
   }
 
   @override
   void didUpdateWidget(covariant RewardedAdActionButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.serverNowMs != oldWidget.serverNowMs) {
-      _syncClockOffset();
-    }
-    if (widget.nextClaimAtMs != oldWidget.nextClaimAtMs) {
+    if (widget.cooldownEndLocalMs != oldWidget.cooldownEndLocalMs ||
+        widget.nextClaimAtMs != oldWidget.nextClaimAtMs) {
       _syncTicker();
     }
   }
 
-  void _syncClockOffset() {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    _clockOffsetMs = (widget.serverNowMs ?? now) - now;
-  }
+  int _currentNowMs() =>
+      widget.nowMs != null ? widget.nowMs!() : DateTime.now().millisecondsSinceEpoch;
 
   int _cooldownSeconds() {
-    final next = widget.nextClaimAtMs;
-    if (next == null) return 0;
-    final estNow = DateTime.now().millisecondsSinceEpoch + _clockOffsetMs;
-    final diffMs = math.max(0, next - estNow);
+    final targetMs = widget.cooldownEndLocalMs ?? widget.nextClaimAtMs;
+    if (targetMs == null) return 0;
+    final diffMs = math.max(0, targetMs - _currentNowMs());
     return (diffMs / 1000).ceil();
   }
 

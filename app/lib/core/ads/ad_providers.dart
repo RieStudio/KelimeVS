@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -129,20 +130,93 @@ class RewardedClaimOutcome {
 @immutable
 class AdRewardControllerState {
   final bool isClaiming;
-  const AdRewardControllerState({this.isClaiming = false});
+  final int? cooldownEndLocalMs;
+
+  const AdRewardControllerState({
+    this.isClaiming = false,
+    this.cooldownEndLocalMs,
+  });
+
+  AdRewardControllerState copyWith({
+    bool? isClaiming,
+    int? cooldownEndLocalMs,
+    bool clearCooldownEndLocalMs = false,
+  }) {
+    return AdRewardControllerState(
+      isClaiming: isClaiming ?? this.isClaiming,
+      cooldownEndLocalMs: clearCooldownEndLocalMs
+          ? null
+          : (cooldownEndLocalMs ?? this.cooldownEndLocalMs),
+    );
+  }
 }
 
 class AdRewardController extends Notifier<AdRewardControllerState> {
   bool _isRetryingPending = false;
   final bool Function()? isAdsEnabledOverride;
+  final int Function() _nowMs;
+  int? _serverClockOffsetMs;
+  int? _lastSyncedNextClaimAtMs;
 
-  AdRewardController({this.isAdsEnabledOverride});
+  AdRewardController({
+    this.isAdsEnabledOverride,
+    int Function()? nowMs,
+  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   bool get _isAdsEnabled =>
       isAdsEnabledOverride != null ? isAdsEnabledOverride!() : AdConfig.isAdsEnabled;
 
   @override
-  AdRewardControllerState build() => const AdRewardControllerState();
+  AdRewardControllerState build() {
+    ref.listen<ProfileState>(profileProvider, (_, next) {
+      _syncCooldownFromProfile(next);
+    });
+    final initialProfile = ref.read(profileProvider);
+    _lastSyncedNextClaimAtMs = initialProfile.adRewards.nextClaimAtMs;
+    return AdRewardControllerState(
+      cooldownEndLocalMs: _computeCooldownEndFromServer(
+        nextClaimAtMs: initialProfile.adRewards.nextClaimAtMs,
+        serverNowMs: initialProfile.serverNowMs,
+      ),
+    );
+  }
+
+  int? _computeCooldownEndFromServer({
+    required int? nextClaimAtMs,
+    required int? serverNowMs,
+  }) {
+    final now = _nowMs();
+    if (serverNowMs != null) {
+      _serverClockOffsetMs = serverNowMs - now;
+    }
+    if (nextClaimAtMs == null) return null;
+    final refServerNow = serverNowMs ?? (now + (_serverClockOffsetMs ?? 0));
+    final remainingMs = math.max(0, nextClaimAtMs - refServerNow);
+    return now + remainingMs;
+  }
+
+  void _syncCooldownFromProfile(ProfileState profile) {
+    final nextClaimAtMs = profile.adRewards.nextClaimAtMs;
+    if (nextClaimAtMs == null) {
+      _lastSyncedNextClaimAtMs = null;
+      if (state.cooldownEndLocalMs != null) {
+        state = state.copyWith(clearCooldownEndLocalMs: true);
+      }
+      return;
+    }
+    if (nextClaimAtMs != _lastSyncedNextClaimAtMs ||
+        (profile.serverNowMs != null && _serverClockOffsetMs == null)) {
+      _lastSyncedNextClaimAtMs = nextClaimAtMs;
+      final endLocalMs = _computeCooldownEndFromServer(
+        nextClaimAtMs: nextClaimAtMs,
+        serverNowMs: profile.serverNowMs,
+      );
+      state = state.copyWith(
+        cooldownEndLocalMs: endLocalMs,
+        clearCooldownEndLocalMs: endLocalMs == null,
+      );
+    }
+  }
 
   Future<void> preloadIfReady() async {
     if (!_isAdsEnabled) {
@@ -204,7 +278,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       );
     }
 
-    state = const AdRewardControllerState(isClaiming: true);
+    state = state.copyWith(isClaiming: true);
     try {
       final claimId = generateSecureAdClaimId();
       final earned = await service.showRewarded();
@@ -220,7 +294,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
         PendingAdClaim(
           type: type,
           claimId: claimId,
-          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          createdAtMs: _nowMs(),
         ),
       );
 
@@ -229,7 +303,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
           .claimReward(type: type, claimId: claimId);
       return await _handleClaimResult(result, type, pendingStore);
     } finally {
-      state = const AdRewardControllerState(isClaiming: false);
+      state = state.copyWith(isClaiming: false);
     }
   }
 
@@ -263,6 +337,15 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
         await ref.read(profileProvider.notifier).updateCoins(result.coins);
         ref.read(profileProvider.notifier).updateEnergy(result.energy);
         final currentInfo = ref.read(profileProvider).adRewards;
+        final endLocalMs = _computeCooldownEndFromServer(
+          nextClaimAtMs: result.nextClaimAtMs,
+          serverNowMs: null,
+        );
+        _lastSyncedNextClaimAtMs = result.nextClaimAtMs;
+        state = state.copyWith(
+          cooldownEndLocalMs: endLocalMs,
+          clearCooldownEndLocalMs: endLocalMs == null,
+        );
         ref.read(profileProvider.notifier).updateAdRewards(
               currentInfo.copyWith(
                 energy: AdRewardQuota(
@@ -290,6 +373,9 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
       case AdRewardClaimTooSoon(:final retryAfterSeconds, :final nextClaimAtMs):
         await pendingStore.clear();
+        final endLocalMs = _nowMs() + math.max(0, retryAfterSeconds) * 1000;
+        _lastSyncedNextClaimAtMs = nextClaimAtMs;
+        state = state.copyWith(cooldownEndLocalMs: endLocalMs);
         if (nextClaimAtMs != null) {
           final currentInfo = ref.read(profileProvider).adRewards;
           ref.read(profileProvider.notifier).updateAdRewards(

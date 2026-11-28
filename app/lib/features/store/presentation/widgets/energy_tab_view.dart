@@ -188,16 +188,81 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     final isOnline =
         ref.watch(networkStatusProvider).status != NetworkStatus.offline;
     final adService = ref.watch(adServiceProvider);
-    final isClaiming = ref.watch(adRewardControllerProvider).isClaiming;
+    final rewardState = ref.watch(adRewardControllerProvider);
+    final isClaiming = rewardState.isClaiming;
+    final cooldownEndLocalMs = rewardState.cooldownEndLocalMs;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimens.screenPaddingHorizontal,
-        vertical: AppDimens.space12,
+        vertical: AppDimens.space24,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (showAdButton && !isFull) ...[
+            ValueListenableBuilder<AdRewardedLoadStatus>(
+              valueListenable: adService.rewardedStatusListenable,
+              builder: (context, loadStatus, _) {
+                return RewardedAdActionButton(
+                  buttonKey: const Key('energy_tab_watch_ad_button'),
+                  label: AppStrings.adWatchForEnergy(adRewards.energyAmount),
+                  remaining: adRewards.energy.remaining,
+                  cap: adRewards.energy.cap,
+                  cooldownEndLocalMs: cooldownEndLocalMs,
+                  isOnline: isOnline,
+                  loadStatus: loadStatus,
+                  isClaiming: isClaiming,
+                  onPressed: _handleWatchRewardedAd,
+                  onLimitReachedTap: () =>
+                      _showSnackBar(AppStrings.adRewardEnergyLimitToast),
+                  onNotReadyTap: () {
+                    final consent = ref.read(adConsentProvider);
+                    if (!consent.isSdkInitialized) {
+                      unawaited(
+                        ref.read(adConsentProvider.notifier).initialize(),
+                      );
+                    } else {
+                      unawaited(
+                        ref
+                            .read(adRewardControllerProvider.notifier)
+                            .preloadIfReady(),
+                      );
+                      final status = adService.rewardedStatusListenable.value;
+                      if (AdConfig.isAdsEnabled &&
+                          AdConfig.rewardedAdUnitId.isNotEmpty &&
+                          status != AdRewardedLoadStatus.loading &&
+                          status != AdRewardedLoadStatus.ready) {
+                        unawaited(
+                          adService.preloadRewarded(
+                            adUnitId: AdConfig.rewardedAdUnitId,
+                          ),
+                        );
+                      }
+                    }
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Reklam hazırlanıyor, lütfen bekleyin...',
+                            style: TextStyle(
+                              fontFamily: AppTextStyles.fontNunito,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          backgroundColor: AppColors.ink,
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: AppDimens.space16),
+          ],
+
           // 1. Büyük Enerji Kartı
           Container(
             padding: const EdgeInsets.all(AppDimens.space20),
@@ -289,71 +354,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
             ),
           ),
 
-          if (showAdButton && !isFull) ...[
-            const SizedBox(height: AppDimens.space20),
-            ValueListenableBuilder<AdRewardedLoadStatus>(
-              valueListenable: adService.rewardedStatusListenable,
-              builder: (context, loadStatus, _) {
-                return RewardedAdActionButton(
-                  buttonKey: const Key('energy_tab_watch_ad_button'),
-                  label: AppStrings.adWatchForEnergy(adRewards.energyAmount),
-                  remaining: adRewards.energy.remaining,
-                  cap: adRewards.energy.cap,
-                  nextClaimAtMs: adRewards.nextClaimAtMs,
-                  serverNowMs: widget.serverNowMs ?? profile.serverNowMs,
-                  isOnline: isOnline,
-                  loadStatus: loadStatus,
-                  isClaiming: isClaiming,
-                  onPressed: _handleWatchRewardedAd,
-                  onLimitReachedTap: () =>
-                      _showSnackBar(AppStrings.adRewardEnergyLimitToast),
-                  onNotReadyTap: () {
-                    final consent = ref.read(adConsentProvider);
-                    if (!consent.isSdkInitialized) {
-                      unawaited(
-                        ref.read(adConsentProvider.notifier).initialize(),
-                      );
-                    } else {
-                      unawaited(
-                        ref
-                            .read(adRewardControllerProvider.notifier)
-                            .preloadIfReady(),
-                      );
-                      final status = adService.rewardedStatusListenable.value;
-                      if (AdConfig.isAdsEnabled &&
-                          AdConfig.rewardedAdUnitId.isNotEmpty &&
-                          status != AdRewardedLoadStatus.loading &&
-                          status != AdRewardedLoadStatus.ready) {
-                        unawaited(
-                          adService.preloadRewarded(
-                            adUnitId: AdConfig.rewardedAdUnitId,
-                          ),
-                        );
-                      }
-                    }
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Reklam hazırlanıyor, lütfen bekleyin...',
-                            style: TextStyle(
-                              fontFamily: AppTextStyles.fontNunito,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          backgroundColor: AppColors.ink,
-                          behavior: SnackBarBehavior.floating,
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                  },
-                );
-              },
-            ),
-            const SizedBox(height: AppDimens.space20),
-          ] else
-            const SizedBox(height: AppDimens.space24),
+          const SizedBox(height: AppDimens.space24),
 
           // 2. Enerji Paketleri Bölüm Başlığı
           const Text(
