@@ -105,7 +105,7 @@ function createTestEnv(overrides: Partial<Env> = {}): Env {
     ENERGY_REGEN_MINUTES: '20',
     AD_REWARDS_ENABLED: 'true',
     AD_REWARD_ENERGY_AMOUNT: '1',
-    AD_REWARD_ENERGY_DAILY_CAP: '3',
+    AD_REWARD_ENERGY_DAILY_CAP: '10',
     AD_REWARD_COINS_AMOUNT: '15',
     AD_REWARD_COINS_DAILY_CAP: '10',
     AD_REWARD_MIN_INTERVAL_SECONDS: '60',
@@ -134,7 +134,7 @@ describe('Ad Rewards DO & HTTP API', () => {
     if (res.ok) {
       expect(res.granted).toBe(true);
       expect(res.energy.current).toBe(3);
-      expect(res.remainingToday.energy).toBe(2);
+      expect(res.remainingToday.energy).toBe(9);
       expect(res.remainingToday.coins).toBe(10);
       expect(res.nextClaimAtMs).toBe(nowMs + 60_000);
     }
@@ -157,7 +157,7 @@ describe('Ad Rewards DO & HTTP API', () => {
     expect(res).toEqual({ ok: false, error: 'energy_full' });
 
     const me = await profile.getProfile('u1', 0, false, nowMs);
-    expect(me.adRewards?.energy.remaining).toBe(3);
+    expect(me.adRewards?.energy.remaining).toBe(10);
   });
 
   it('başarılı jeton ödülü verir; daily_coins ve istatistiklere dokunmaz', async () => {

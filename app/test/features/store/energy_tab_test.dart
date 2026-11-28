@@ -424,7 +424,7 @@ void main() {
                   energy: energy,
                   adRewards: AdRewardsInfo(
                     enabled: true,
-                    energy: AdRewardQuota(remaining: 2, cap: 3),
+                    energy: AdRewardQuota(remaining: 2, cap: 10),
                     coins: AdRewardQuota(remaining: 10, cap: 10),
                   ),
                 ),
@@ -445,12 +445,12 @@ void main() {
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
       expect(find.text('Reklam İzle · +1 Enerji'), findsOneWidget);
-      expect(find.text('Bugün kalan: 2/3'), findsOneWidget);
-      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsNothing);
+      expect(find.text('2/10'), findsOneWidget);
+      expect(find.textContaining('Bugün kalan:'), findsNothing);
     });
 
     testWidgets(
-        'enerji doluyken (current == max) reklam alanı pasif "Enerjin dolu" gösterir',
+        'enerji doluyken (current == max) reklam butonu gösterilmez',
         (tester) async {
       const energy = EnergyState(
         enabled: true,
@@ -472,7 +472,7 @@ void main() {
                   energy: energy,
                   adRewards: AdRewardsInfo(
                     enabled: true,
-                    energy: AdRewardQuota(remaining: 3, cap: 3),
+                    energy: AdRewardQuota(remaining: 10, cap: 10),
                     coins: AdRewardQuota(remaining: 10, cap: 10),
                   ),
                 ),
@@ -491,13 +491,13 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsOneWidget);
-      expect(find.text(AppStrings.energyFullButton), findsNWidgets(2));
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
+      expect(find.text('Reklam İzle · +1 Enerji'), findsNothing);
+      expect(find.text(AppStrings.energyFullButton), findsOneWidget);
     });
 
     testWidgets(
-        'günlük enerji reklamı hakkı bittiğinde "Yarın tekrar" ve 0/3 gösterir',
+        'günlük enerji reklamı hakkı bittiğinde "Yarın tekrar" ve 0/10 gösterir',
         (tester) async {
       const energy = EnergyState(
         enabled: true,
@@ -519,7 +519,7 @@ void main() {
                   energy: energy,
                   adRewards: AdRewardsInfo(
                     enabled: true,
-                    energy: AdRewardQuota(remaining: 0, cap: 3),
+                    energy: AdRewardQuota(remaining: 0, cap: 10),
                     coins: AdRewardQuota(remaining: 10, cap: 10),
                   ),
                 ),
@@ -540,11 +540,11 @@ void main() {
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
       expect(find.text('Yarın tekrar'), findsOneWidget);
-      expect(find.text('Bugün kalan: 0/3'), findsOneWidget);
+      expect(find.text('0/10'), findsOneWidget);
     });
 
     testWidgets(
-        '409 energy_full dönüşünde hata göstermeden buton pasife ("Enerjin dolu") döner',
+        '409 energy_full dönüşünde hata göstermeden reklam butonu gizlenir',
         (tester) async {
       const energy = EnergyState(
         enabled: true,
@@ -570,7 +570,7 @@ void main() {
                   energy: energy,
                   adRewards: AdRewardsInfo(
                     enabled: true,
-                    energy: AdRewardQuota(remaining: 3, cap: 3),
+                    energy: AdRewardQuota(remaining: 10, cap: 10),
                     coins: AdRewardQuota(remaining: 10, cap: 10),
                   ),
                 ),
@@ -594,8 +594,7 @@ void main() {
 
       // Hata SnackBar'ı gösterilmemeli
       expect(find.text('Enerjin zaten dolu.'), findsNothing);
-      // Buton pasife dönmeli
-      expect(find.byKey(const Key('energy_tab_ad_full_button')), findsOneWidget);
+      // Reklam butonu gizlenmeli
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
     });
   });

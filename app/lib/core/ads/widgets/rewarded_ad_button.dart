@@ -127,86 +127,92 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
     final bgColor = isInteractive && isReady ? AppColors.mint : AppColors.card;
     final fgColor = isInteractive ? AppColors.ink : AppColors.muted;
     final borderColor = isInteractive ? AppColors.ink : AppColors.muted;
+    final safeRemaining = math.max(0, widget.remaining);
+    final safeCap = math.max(0, widget.cap);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AppPressable(
-          key: widget.buttonKey,
-          onTap: isInteractive
-              ? (isReady ? widget.onPressed : widget.onNotReadyTap)
-              : null,
-          builder: (context, isPressed) => Container(
-            height: AppDimens.secondaryButtonHeight,
-            padding: const EdgeInsets.symmetric(horizontal: AppDimens.space16),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: AppDimens.borderRadiusButton,
-              border: Border.all(
-                color: borderColor,
-                width: AppDimens.borderThin,
-              ),
-              boxShadow: isInteractive && isReady && !isPressed
-                  ? AppDimens.shadowSecondaryButton
-                  : null,
+    return Center(
+      child: AppPressable(
+        key: widget.buttonKey,
+        onTap: isInteractive
+            ? (isReady ? widget.onPressed : widget.onNotReadyTap)
+            : null,
+        builder: (context, isPressed) => Container(
+          height: AppDimens.secondaryButtonHeight,
+          padding: const EdgeInsets.symmetric(horizontal: AppDimens.space16),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: AppDimens.borderRadiusButton,
+            border: Border.all(
+              color: borderColor,
+              width: AppDimens.borderThin,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (isLoading && widget.enableCooldownTicker)
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      valueColor: AlwaysStoppedAnimation<Color>(fgColor),
-                    ),
-                  )
-                else if (isLoading)
-                  Icon(
-                    Icons.hourglass_top_rounded,
-                    size: 20,
-                    color: fgColor,
-                  )
-                else
-                  Icon(
-                    Icons.play_circle_outline_rounded,
-                    size: 20,
-                    color: fgColor,
+            boxShadow: isInteractive && isReady && !isPressed
+                ? AppDimens.shadowSecondaryButton
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (isLoading && widget.enableCooldownTicker)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    valueColor: AlwaysStoppedAnimation<Color>(fgColor),
                   ),
-                const SizedBox(width: AppDimens.space8),
-                Flexible(
-                  child: Text(
-                    displayText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTextStyles.fontNunito,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      color: fgColor,
-                    ),
+                )
+              else if (isLoading)
+                Icon(
+                  Icons.hourglass_top_rounded,
+                  size: 20,
+                  color: fgColor,
+                )
+              else
+                Icon(
+                  Icons.play_circle_outline_rounded,
+                  size: 20,
+                  color: fgColor,
+                ),
+              const SizedBox(width: AppDimens.space8),
+              Flexible(
+                child: Text(
+                  displayText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTextStyles.fontNunito,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: fgColor,
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppDimens.space8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isInteractive && isReady
+                      ? AppColors.ink.withValues(alpha: 0.12)
+                      : AppColors.muted.withValues(alpha: 0.14),
+                  borderRadius: AppDimens.borderRadiusFull,
+                ),
+                child: Text(
+                  '$safeRemaining/$safeCap',
+                  style: TextStyle(
+                    fontFamily: AppTextStyles.fontNunito,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    color: fgColor,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: AppDimens.space6),
-        Text(
-          AppStrings.adRemainingToday(
-            math.max(0, widget.remaining),
-            math.max(0, widget.cap),
-          ),
-          textAlign: TextAlign.center,
-          style: AppTextStyles.secondaryText.copyWith(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: AppColors.muted,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

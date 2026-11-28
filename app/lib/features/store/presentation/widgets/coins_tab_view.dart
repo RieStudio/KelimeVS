@@ -17,7 +17,7 @@ import '../../../../core/widgets/coin_icon.dart';
 import '../../../profile/application/profile_notifier.dart';
 
 /// DESIGN.md 9a: Jeton Sekmesi Görünümü
-/// Ücretsiz jeton ödüllü reklam kartı (etkinken) ve altında "Jeton Paketleri Çok Yakında" kartı.
+/// Kompakt ödüllü reklam butonu (etkinken) ve altında "Jeton Paketleri Çok Yakında" kartı.
 class CoinsTabView extends StatelessWidget {
   const CoinsTabView({super.key});
 
@@ -84,96 +84,63 @@ class CoinsTabView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (showAdCard && adRewards != null && adService != null && profile != null) ...[
-            Container(
-              key: const Key('coins_tab_ad_reward_card'),
-              padding: const EdgeInsets.all(AppDimens.space20),
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: AppDimens.borderRadiusListCard,
-                border: Border.all(
-                  color: AppColors.ink,
-                  width: AppDimens.borderThin,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const CoinIcon(size: 36),
-                      const SizedBox(width: AppDimens.space12),
-                      Expanded(
-                        child: Text(
-                          AppStrings.adCoinsCardTitle,
-                          style: AppTextStyles.cardTitle.copyWith(
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppDimens.space16),
-                  ValueListenableBuilder<AdRewardedLoadStatus>(
-                    valueListenable: adService.rewardedStatusListenable,
-                    builder: (context, loadStatus, _) {
-                      return RewardedAdActionButton(
-                        buttonKey: const Key('coins_tab_watch_ad_button'),
-                        label: AppStrings.adWatchForCoins(adRewards.coinsAmount),
-                        remaining: adRewards.coins.remaining,
-                        cap: adRewards.coins.cap,
-                        nextClaimAtMs: adRewards.nextClaimAtMs,
-                        serverNowMs: profile.serverNowMs,
-                        isOnline: isOnline,
-                        loadStatus: loadStatus,
-                        isClaiming: isClaiming,
-                        onPressed: () => _handleWatchCoinsAd(context, ref),
-                        onNotReadyTap: () {
-                          final consent = ref.read(adConsentProvider);
-                          if (!consent.isSdkInitialized) {
-                            unawaited(
-                              ref.read(adConsentProvider.notifier).initialize(),
-                            );
-                          } else {
-                            unawaited(
-                              ref
-                                  .read(adRewardControllerProvider.notifier)
-                                  .preloadIfReady(),
-                            );
-                            final status =
-                                adService.rewardedStatusListenable.value;
-                            if (AdConfig.isAdsEnabled &&
-                                AdConfig.rewardedAdUnitId.isNotEmpty &&
-                                status != AdRewardedLoadStatus.loading &&
-                                status != AdRewardedLoadStatus.ready) {
-                              unawaited(
-                                adService.preloadRewarded(
-                                  adUnitId: AdConfig.rewardedAdUnitId,
-                                ),
-                              );
-                            }
-                          }
-                          ScaffoldMessenger.of(context)
-                            ..hideCurrentSnackBar()
-                            ..showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Reklam hazırlanıyor, lütfen bekleyin...',
-                                  style: TextStyle(
-                                    fontFamily: AppTextStyles.fontNunito,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                backgroundColor: AppColors.ink,
-                                behavior: SnackBarBehavior.floating,
-                                duration: Duration(seconds: 2),
-                              ),
-                            );
-                        },
+            ValueListenableBuilder<AdRewardedLoadStatus>(
+              valueListenable: adService.rewardedStatusListenable,
+              builder: (context, loadStatus, _) {
+                return RewardedAdActionButton(
+                  buttonKey: const Key('coins_tab_watch_ad_button'),
+                  label: AppStrings.adWatchForCoins(adRewards.coinsAmount),
+                  remaining: adRewards.coins.remaining,
+                  cap: adRewards.coins.cap,
+                  nextClaimAtMs: adRewards.nextClaimAtMs,
+                  serverNowMs: profile.serverNowMs,
+                  isOnline: isOnline,
+                  loadStatus: loadStatus,
+                  isClaiming: isClaiming,
+                  onPressed: () => _handleWatchCoinsAd(context, ref),
+                  onNotReadyTap: () {
+                    final consent = ref.read(adConsentProvider);
+                    if (!consent.isSdkInitialized) {
+                      unawaited(
+                        ref.read(adConsentProvider.notifier).initialize(),
                       );
-                    },
-                  ),
-                ],
-              ),
+                    } else {
+                      unawaited(
+                        ref
+                            .read(adRewardControllerProvider.notifier)
+                            .preloadIfReady(),
+                      );
+                      final status = adService.rewardedStatusListenable.value;
+                      if (AdConfig.isAdsEnabled &&
+                          AdConfig.rewardedAdUnitId.isNotEmpty &&
+                          status != AdRewardedLoadStatus.loading &&
+                          status != AdRewardedLoadStatus.ready) {
+                        unawaited(
+                          adService.preloadRewarded(
+                            adUnitId: AdConfig.rewardedAdUnitId,
+                          ),
+                        );
+                      }
+                    }
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Reklam hazırlanıyor, lütfen bekleyin...',
+                            style: TextStyle(
+                              fontFamily: AppTextStyles.fontNunito,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          backgroundColor: AppColors.ink,
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                  },
+                );
+              },
             ),
             const SizedBox(height: AppDimens.space16),
           ],

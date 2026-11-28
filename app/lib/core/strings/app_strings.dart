@@ -733,8 +733,6 @@ abstract final class AppStrings {
   static const String adPrivacyOptions = 'Reklam Gizliliği Seçenekleri';
   static String adWatchForEnergy(int amount) => 'Reklam İzle · +$amount Enerji';
   static String adWatchForCoins(int amount) => 'Reklam İzle · +$amount Jeton';
-  static String adRemainingToday(int remaining, int cap) =>
-      'Bugün kalan: $remaining/$cap';
   static const String adRewardLoading = 'Reklam yükleniyor...';
   static const String adRewardLimitReached = 'Yarın tekrar';
   static String adRewardCooldown(int seconds) => 'Bekle: $seconds sn';
@@ -753,7 +751,6 @@ abstract final class AppStrings {
       'Ödüllü reklamlar şu anda aktif değil.';
   static const String adRewardGenericError =
       'Ödül doğrulanamadı, lütfen tekrar dene.';
-  static const String adCoinsCardTitle = 'Ücretsiz Jeton';
   static const String licensesTitle = 'Lisanslar';
   static String licenseCount(int count) => '$count lisans';
   static const String noLicensesFound = 'Lisans bulunamadı.';
