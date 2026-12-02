@@ -1228,5 +1228,93 @@ void main() {
         container.dispose();
       });
     });
+
+    test(
+        'Gerçek MatchController: startMatch(questions: 8 soru, preselectedQuestionId) tüm turlarda verilen listeyi kullanır ve ilk tur preselectedQuestionId olur',
+        () {
+      fakeAsync((async) {
+        final fakeClock = FakeClock(async);
+        final serverQuestions = List.generate(
+          8,
+          (i) => Question(
+            id: 'srv_q_$i',
+            categoryId: 'solo',
+            text: 'Sunucu Sorusu $i',
+            answers: [
+              Answer(
+                id: 'cevap $i',
+                display: 'Cevap $i',
+                aliases: ['cevap $i'],
+              ),
+            ],
+          ),
+        );
+        final serverIds = serverQuestions.map((q) => q.id).toSet();
+
+        final container = ProviderContainer(
+          overrides: [
+            gameClockProvider.overrideWithValue(fakeClock),
+            randomProvider.overrideWithValue(math.Random(7)),
+            questionRepositoryProvider.overrideWithValue(FakeQuestionRepository(sampleQuestions)),
+            botConfigProvider.overrideWithValue(
+              const BotConfig(
+                thinkMinMs: 1000,
+                thinkMaxMs: 1000,
+                baseKnowChance: 0.0,
+              ),
+            ),
+          ],
+        );
+
+        final controller = container.read(matchControllerProvider.notifier);
+        controller.startMatch(
+          questions: serverQuestions,
+          opponentName: 'TestBot',
+          initialTurnPlayerId: 'bot',
+          preselectedQuestionId: serverQuestions.first.id,
+        );
+
+        var state = container.read(matchControllerProvider);
+        expect(state.matchState!.currentQuestion!.id, equals('srv_q_0'));
+
+        // 1. tur bot timeout -> 2. tur başlar
+        async.elapse(const Duration(milliseconds: 21000));
+        async.elapse(const Duration(milliseconds: 3550));
+
+        state = container.read(matchControllerProvider);
+        expect(state.matchState!.phase, MatchPhase.roundActive);
+        final round2QuestionId = state.matchState!.currentQuestion!.id;
+        expect(serverIds.contains(round2QuestionId), isTrue);
+        expect(round2QuestionId, isNot(equals('srv_q_0')));
+
+        // 2. tur kullanıcı timeout -> 1-1 olur, 3. tur başlar
+        async.elapse(const Duration(milliseconds: 21000));
+        async.elapse(const Duration(milliseconds: 3550));
+
+        state = container.read(matchControllerProvider);
+        expect(state.matchState!.phase, MatchPhase.roundActive);
+        final round3QuestionId = state.matchState!.currentQuestion!.id;
+        expect(serverIds.contains(round3QuestionId), isTrue);
+        expect(round3QuestionId, isNot(equals('srv_q_0')));
+        expect(round3QuestionId, isNot(equals(round2QuestionId)));
+
+        // 3. tur bot timeout -> maç 2-1 biter
+        async.elapse(const Duration(milliseconds: 21000));
+        state = container.read(matchControllerProvider);
+        expect(state.matchState!.phase, MatchPhase.matchFinished);
+
+        final historyIds = state.matchState!.roundHistory
+            .map((r) => r.questionId)
+            .toList();
+        expect(historyIds.length, greaterThanOrEqualTo(2));
+        expect(historyIds.first, equals('srv_q_0'));
+        expect(historyIds.toSet().length, historyIds.length);
+        for (final qId in historyIds) {
+          expect(serverIds.contains(qId), isTrue);
+        }
+
+        container.dispose();
+      });
+    });
   });
 }

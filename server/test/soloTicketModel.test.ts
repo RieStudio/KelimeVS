@@ -1058,4 +1058,45 @@ describe('Matchmaker Fallback & Yarış Durumu (Race Condition) Testleri', () =>
     expect(Object.keys(clientState.nextQuestion!).sort()).toEqual(['id', 'text']);
     expect((clientState.nextQuestion as any).answers).toBeUndefined();
   });
+
+  it('soloQuestions gönderildiğinde solo_questions_sent logu yalnızca ids ve poolSize içerir, answers/aliases içermez', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { env } = createEnv();
+    const mockState = createMockDOStateForMatchmaker();
+    const dummy = createDummyQuestions();
+    const mockProvider = {
+      source: 'test' as const,
+      getQuestions: vi.fn(async () => dummy),
+    };
+
+    const mm = new Matchmaker(mockState as any, env, mockProvider);
+    const ws = createMockWs('p_solo_log_check');
+    mockState.acceptWebSocket(ws, ['p_solo_log_check', 'ip:127.0.0.1']);
+
+    await mm.webSocketMessage(
+      ws,
+      JSON.stringify({ t: 'queue', name: 'PlayerLog', supportsSoloTicket: true })
+    );
+
+    vi.setSystemTime(Date.now() + 10100);
+    try {
+      await mm.alarm();
+      const diagLogCall = logSpy.mock.calls.find(
+        (args) => typeof args[0] === 'string' && args[0].includes('"solo_questions_sent"')
+      );
+      expect(diagLogCall).toBeDefined();
+      const rawLog = diagLogCall![0] as string;
+      expect(rawLog).not.toContain('answers');
+      expect(rawLog).not.toContain('aliases');
+      const parsed = JSON.parse(rawLog);
+      expect(parsed.event).toBe('solo_questions_sent');
+      expect(Array.isArray(parsed.ids)).toBe(true);
+      expect(parsed.ids).toHaveLength(8);
+      expect(parsed.poolSize).toBe(dummy.length);
+      expect(Object.keys(parsed).sort()).toEqual(['event', 'ids', 'poolSize']);
+    } finally {
+      vi.useRealTimers();
+      logSpy.mockRestore();
+    }
+  });
 });

@@ -1060,6 +1060,14 @@ export class Matchmaker extends DurableObject<Env> {
 
             if (mapped.length === 8) {
               soloQuestions = mapped;
+              // TEMP-DIAG: kaldırılacak
+              console.log(
+                JSON.stringify({
+                  event: 'solo_questions_sent',
+                  ids: mapped.map((q) => q.id),
+                  poolSize: allQuestions.length,
+                })
+              );
             } else {
               console.warn(
                 JSON.stringify({

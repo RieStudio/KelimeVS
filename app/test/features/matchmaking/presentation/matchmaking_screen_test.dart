@@ -464,13 +464,19 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1550));
-      await tester.pump(const Duration(milliseconds: 3550));
+      await tester.pump(const Duration(milliseconds: 500));
+      // Ön izleme kartı sunucudan gelen ilk soruyu göstermelidir
+      expect(find.text('Sunucu Sorusu 0'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 3050));
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.byType(MatchScreen), findsOneWidget);
       expect(botController.startMatchCalled, isTrue);
       expect(botController.startedWithQuestions, serverSoloQuestions);
-      expect(botController.startedWithPreselectedQuestionId, isNull);
+      expect(
+        botController.startedWithPreselectedQuestionId,
+        serverSoloQuestions.first.id,
+      );
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );

@@ -292,6 +292,9 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
         _soloTicketId = event.ticketId;
         _soloMatchId = event.matchId;
         _soloQuestions = event.soloQuestions;
+        if (event.soloQuestions != null && event.soloQuestions!.length >= 8) {
+          _preselectedBotQuestion = event.soloQuestions!.first;
+        }
         _opponentName = _fallbackOpponentName;
         _opponentFrame = BotFrameResolver.resolve(_opponentName);
         setState(() {});
@@ -439,8 +442,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
               matchId: _soloMatchId,
               ticketId: _soloTicketId,
               opponentName: oppName,
-              preselectedQuestionId:
-                  hasServerSoloQuestions ? null : _preselectedBotQuestion?.id,
+              preselectedQuestionId: _preselectedBotQuestion?.id,
               questions: hasServerSoloQuestions
                   ? _soloQuestions
                   : (_localQuestions.isNotEmpty ? _localQuestions : null),
