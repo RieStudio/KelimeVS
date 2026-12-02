@@ -89,6 +89,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
   String? _onlineFirstQuestionText;
   Question? _preselectedBotQuestion;
   List<Question> _localQuestions = const [];
+  List<Question>? _soloQuestions;
 
   MatchmakingClient? _client;
   StreamSubscription<MatchmakingEvent>? _subscription;
@@ -290,6 +291,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
         _isOnlineMatch = false;
         _soloTicketId = event.ticketId;
         _soloMatchId = event.matchId;
+        _soloQuestions = event.soloQuestions;
         _opponentName = _fallbackOpponentName;
         _opponentFrame = BotFrameResolver.resolve(_opponentName);
         setState(() {});
@@ -428,6 +430,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
         context,
       ).pushReplacement(MaterialPageRoute(builder: (_) => const MatchScreen()));
 
+      final hasServerSoloQuestions =
+          _soloQuestions != null && _soloQuestions!.length >= 8;
       unawaited(
         ref
             .read(matchControllerProvider.notifier)
@@ -435,8 +439,11 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
               matchId: _soloMatchId,
               ticketId: _soloTicketId,
               opponentName: oppName,
-              preselectedQuestionId: _preselectedBotQuestion?.id,
-              questions: _localQuestions.isNotEmpty ? _localQuestions : null,
+              preselectedQuestionId:
+                  hasServerSoloQuestions ? null : _preselectedBotQuestion?.id,
+              questions: hasServerSoloQuestions
+                  ? _soloQuestions
+                  : (_localQuestions.isNotEmpty ? _localQuestions : null),
             ),
       );
     }

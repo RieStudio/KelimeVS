@@ -2,6 +2,8 @@
 
 import 'dart:convert';
 
+import '../../../game/domain/models.dart';
+import '../../../game/domain/text_normalizer.dart';
 import 'online_match_state.dart';
 
 /// Maç sonundaki tur dökümü (final mesajında gelir).
@@ -75,6 +77,7 @@ class NoOpponentServerMessage extends ServerMessage {
   final String? matchId;
   final int? issuedAt;
   final MatchedEnergyInfo? energy;
+  final List<Question>? soloQuestions;
   final String? error;
 
   const NoOpponentServerMessage({
@@ -82,12 +85,13 @@ class NoOpponentServerMessage extends ServerMessage {
     this.matchId,
     this.issuedAt,
     this.energy,
+    this.soloQuestions,
     this.error,
   });
 
   @override
   String toString() =>
-      'NoOpponentServerMessage(ticketId: $ticketId, matchId: $matchId, issuedAt: $issuedAt, energy: $energy, error: $error)';
+      'NoOpponentServerMessage(ticketId: $ticketId, matchId: $matchId, issuedAt: $issuedAt, energy: $energy, soloQuestions: ${soloQuestions?.length}, error: $error)';
 }
 
 /// matched mesajı içinde gelen enerji durumu.
@@ -341,11 +345,13 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         final energy = energyRaw is Map<String, dynamic>
             ? MatchedEnergyInfo.fromJson(energyRaw)
             : null;
+        final soloQuestions = _parseSoloQuestions(json['soloQuestions']);
         return NoOpponentServerMessage(
           ticketId: ticketId,
           matchId: matchId,
           issuedAt: issuedAt,
           energy: energy,
+          soloQuestions: soloQuestions,
           error: error,
         );
       case 'matched':
@@ -473,6 +479,64 @@ String sanitizePlayerName(String? raw) {
   final trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'Oyuncu';
   return trimmed.length <= 20 ? trimmed : trimmed.substring(0, 20);
+}
+
+List<Question>? _parseSoloQuestions(dynamic raw) {
+  if (raw is! List || raw.length < 8) return null;
+
+  final questions = <Question>[];
+  for (final item in raw) {
+    if (item is! Map<String, dynamic>) return null;
+
+    final rawId = item['id'];
+    final rawText = item['text'];
+    final rawAnswers = item['answers'];
+
+    if (rawId is! String || rawId.trim().isEmpty) return null;
+    if (rawText is! String) return null;
+    final cleanText = rawText.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleanText.isEmpty) return null;
+    if (rawAnswers is! Map<String, dynamic> || rawAnswers.isEmpty) return null;
+
+    final answers = <Answer>[];
+    for (final entry in rawAnswers.entries) {
+      final display = entry.key.toString().trim();
+      final ansId = TextNormalizer.normalize(display);
+      if (ansId.isEmpty) continue;
+
+      final normalizedAliases = <String>[ansId];
+      final rawAliases = entry.value;
+      if (rawAliases is! List) return null;
+
+      for (final aliasItem in rawAliases) {
+        if (aliasItem is! String) return null;
+        final norm = TextNormalizer.normalize(aliasItem);
+        if (norm.isNotEmpty && !normalizedAliases.contains(norm)) {
+          normalizedAliases.add(norm);
+        }
+      }
+
+      answers.add(
+        Answer(
+          id: ansId,
+          display: display,
+          aliases: normalizedAliases,
+        ),
+      );
+    }
+
+    if (answers.isEmpty) return null;
+    questions.add(
+      Question(
+        id: rawId.trim(),
+        categoryId: 'solo',
+        text: cleanText,
+        answers: answers,
+      ),
+    );
+  }
+
+  return questions.length >= 8 ? questions : null;
 }
 
 /// Deneme metnini sanitize eder: boşlukları kırpar, ardışık boşlukları tek boşluğa indirir,

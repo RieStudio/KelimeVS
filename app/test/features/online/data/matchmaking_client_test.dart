@@ -112,6 +112,77 @@ void main() {
       await client.dispose();
     });
 
+    test('no_opponent geçerli 8 soloQuestions ile gelince Question listesi ayrıştırılır',
+        () async {
+      final client = MatchmakingClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+      );
+
+      final events = <MatchmakingEvent>[];
+      final sub = client.events.listen(events.add);
+
+      await client.start('TestUser');
+      fakeConnection.emitIncoming('{"t":"queued"}');
+      await Future<void>.delayed(Duration.zero);
+
+      final questionsJson = List.generate(
+        8,
+        (i) =>
+            '{"id":"sq_$i","text":"Soru $i","answers":{"Cevap $i":["cevap $i","alias $i"]}}',
+      ).join(',');
+      fakeConnection.emitIncoming(
+        '{"t":"no_opponent","ticketId":"ticket_sq","matchId":"bot:12345678","issuedAt":1700000000,"soloQuestions":[$questionsJson]}',
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final noOpp = events[2] as MatchmakingNoOpponent;
+      expect(noOpp.soloQuestions, isNotNull);
+      expect(noOpp.soloQuestions!.length, 8);
+      expect(noOpp.soloQuestions!.first.id, 'sq_0');
+      expect(noOpp.soloQuestions!.first.text, 'Soru 0');
+      expect(noOpp.soloQuestions!.first.answers.length, 1);
+      expect(noOpp.soloQuestions!.first.answers.first.aliases, contains('alias 0'));
+
+      await sub.cancel();
+      await client.dispose();
+    });
+
+    test('no_opponent soloQuestions 8den az veya bozuksa soloQuestions null olur',
+        () async {
+      for (final badPayload in <String>[
+        '[{"id":"sq_0","text":"Soru 0","answers":{"A":["a"]}}]',
+        '[{"id":"sq_0","text":"Soru 0","answers":{}},{"id":"sq_1","text":"Soru 1","answers":{"A":["a"]}},{"id":"sq_2","text":"Soru 2","answers":{"A":["a"]}},{"id":"sq_3","text":"Soru 3","answers":{"A":["a"]}},{"id":"sq_4","text":"Soru 4","answers":{"A":["a"]}},{"id":"sq_5","text":"Soru 5","answers":{"A":["a"]}},{"id":"sq_6","text":"Soru 6","answers":{"A":["a"]}},{"id":"sq_7","text":"Soru 7","answers":{"A":["a"]}}]',
+        '"not_a_list"',
+      ]) {
+        final localConn = FakeWebSocketConnection();
+        final localConnector = FakeWebSocketConnector(connectionToReturn: localConn);
+        final client = MatchmakingClient(
+          connector: localConnector,
+          tokenProvider: fakeTokenProvider,
+        );
+
+        final events = <MatchmakingEvent>[];
+        final sub = client.events.listen(events.add);
+
+        await client.start('TestUser');
+        localConn.emitIncoming('{"t":"queued"}');
+        await Future<void>.delayed(Duration.zero);
+
+        localConn.emitIncoming(
+          '{"t":"no_opponent","ticketId":"ticket_bad","matchId":"bot:12345678","issuedAt":1700000000,"soloQuestions":$badPayload}',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        final noOpp = events[2] as MatchmakingNoOpponent;
+        expect(noOpp.ticketId, 'ticket_bad');
+        expect(noOpp.soloQuestions, isNull);
+
+        await sub.cancel();
+        await client.dispose();
+      }
+    });
+
     test('15 sn sunucu zaman aşımı durumunda cancel gönderilir ve server_timeout hatası yayılır',
         () async {
       final client = MatchmakingClient(

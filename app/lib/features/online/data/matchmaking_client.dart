@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../core/config/server_config.dart';
+import '../../game/domain/models.dart';
 import '../domain/models/online_messages.dart';
 import 'auth_token_provider.dart';
 import 'websocket_connector.dart';
@@ -65,17 +66,19 @@ class MatchmakingNoOpponent extends MatchmakingEvent {
   final String? matchId;
   final int? issuedAt;
   final MatchedEnergyInfo? energy;
+  final List<Question>? soloQuestions;
 
   const MatchmakingNoOpponent({
     this.ticketId,
     this.matchId,
     this.issuedAt,
     this.energy,
+    this.soloQuestions,
   });
 
   @override
   String toString() =>
-      'MatchmakingNoOpponent(ticketId: $ticketId, matchId: $matchId, issuedAt: $issuedAt, energy: $energy)';
+      'MatchmakingNoOpponent(ticketId: $ticketId, matchId: $matchId, issuedAt: $issuedAt, energy: $energy, soloQuestions: ${soloQuestions?.length})';
 }
 
 /// Sunucu veya içerik kullanılamıyor (botlu maça yönlendirilir).
@@ -275,6 +278,7 @@ class MatchmakingClient {
             matchId: msg.matchId,
             issuedAt: msg.issuedAt,
             energy: msg.energy,
+            soloQuestions: msg.soloQuestions,
           ),
         );
         _finishAndClose();

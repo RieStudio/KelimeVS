@@ -14,8 +14,9 @@ vi.mock('cloudflare:workers', () => ({
 
 import { UserProfile } from '../src/userProfile';
 import { Matchmaker } from '../src/matchmaker';
+import { filterStateForPlayer } from '../src/storage';
 import worker, { type Env } from '../src/index';
-import type { Question } from '../src/engine';
+import { MatchEngine, type Question } from '../src/engine';
 
 function createDummyQuestions(): Question[] {
   return Array.from({ length: 8 }, (_, i) => ({
@@ -908,8 +909,153 @@ describe('Matchmaker Fallback & Yarış Durumu (Race Condition) Testleri', () =>
       expect(parsed.t).toBe('no_opponent');
       expect(parsed.error).toBe('no_energy');
       expect(parsed.ticketId).toBeUndefined();
+      expect(parsed.soloQuestions).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('no_opponent mesajı 8 soruyla soloQuestions alanını içerir', async () => {
+    const { env } = createEnv();
+    const mockState = createMockDOStateForMatchmaker();
+    const mockProvider = {
+      source: 'test' as const,
+      getQuestions: vi.fn(async () => createDummyQuestions()),
+    };
+
+    const mm = new Matchmaker(mockState as any, env, mockProvider);
+    const ws = createMockWs('p_solo_q_ok');
+    mockState.acceptWebSocket(ws, ['p_solo_q_ok', 'ip:127.0.0.1']);
+
+    await mm.webSocketMessage(
+      ws,
+      JSON.stringify({ t: 'queue', name: 'PlayerQ', supportsSoloTicket: true })
+    );
+
+    vi.setSystemTime(Date.now() + 10100);
+    try {
+      await mm.alarm();
+      const noOppMsg = ws.sentMessages.find((m) => m.includes('"no_opponent"'));
+      expect(noOppMsg).toBeDefined();
+      const parsed = JSON.parse(noOppMsg!);
+      expect(parsed.t).toBe('no_opponent');
+      expect(parsed.ticketId).toMatch(/^stk_/);
+      expect(Array.isArray(parsed.soloQuestions)).toBe(true);
+      expect(parsed.soloQuestions).toHaveLength(8);
+
+      for (const q of parsed.soloQuestions) {
+        expect(typeof q.id).toBe('string');
+        expect(typeof q.text).toBe('string');
+        expect(q.answers).toBeDefined();
+        expect(typeof q.answers).toBe('object');
+        const entries = Object.entries(q.answers);
+        expect(entries.length).toBeGreaterThan(0);
+        for (const [display, aliases] of entries) {
+          expect(display.length).toBeGreaterThan(0);
+          expect(Array.isArray(aliases)).toBe(true);
+          expect((aliases as unknown[]).length).toBeGreaterThan(0);
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('içerik alınamadığında veya 8 sorudan az olduğunda soloQuestions eklenmez ama no_opponent ve bilet akışı çalışır', async () => {
+    for (const providerImpl of [
+      async () => {
+        throw new Error('rtdb_down');
+      },
+      async () => createDummyQuestions().slice(0, 5),
+    ]) {
+      const { env } = createEnv();
+      const mockState = createMockDOStateForMatchmaker();
+      const mockProvider = {
+        source: 'test' as const,
+        getQuestions: vi.fn(providerImpl),
+      };
+
+      const mm = new Matchmaker(mockState as any, env, mockProvider);
+      const ws = createMockWs('p_solo_q_fail');
+      mockState.acceptWebSocket(ws, ['p_solo_q_fail', 'ip:127.0.0.1']);
+
+      await mm.webSocketMessage(
+        ws,
+        JSON.stringify({ t: 'queue', name: 'PlayerFallback', supportsSoloTicket: true })
+      );
+
+      vi.setSystemTime(Date.now() + 10100);
+      try {
+        await mm.alarm();
+        const noOppMsg = ws.sentMessages.find((m) => m.includes('"no_opponent"'));
+        expect(noOppMsg).toBeDefined();
+        const parsed = JSON.parse(noOppMsg!);
+        expect(parsed.t).toBe('no_opponent');
+        expect(parsed.ticketId).toMatch(/^stk_/);
+        expect(parsed.matchId).toMatch(/^bot:/);
+        expect(parsed.soloQuestions).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  });
+
+  it('online matched mesajı ve MatchRoom state yükü answers/aliases içermez', async () => {
+    const { env } = createEnv();
+    const mockState = createMockDOStateForMatchmaker();
+    const questions = createDummyQuestions();
+    const mockProvider = {
+      source: 'test' as const,
+      getQuestions: vi.fn(async () => questions),
+    };
+
+    const mm = new Matchmaker(mockState as any, env, mockProvider);
+    const ws1 = createMockWs('p_online_1');
+    const ws2 = createMockWs('p_online_2');
+    mockState.acceptWebSocket(ws1, ['p_online_1', 'ip:127.0.0.1']);
+    mockState.acceptWebSocket(ws2, ['p_online_2', 'ip:127.0.0.2']);
+
+    await mm.webSocketMessage(ws1, JSON.stringify({ t: 'queue', name: 'One' }));
+    await mm.webSocketMessage(ws2, JSON.stringify({ t: 'queue', name: 'Two' }));
+
+    const matchedMsg = ws1.sentMessages.find((m) => m.includes('"matched"'));
+    expect(matchedMsg).toBeDefined();
+    const parsedMatched = JSON.parse(matchedMsg!);
+    expect(parsedMatched.firstQuestion).toBeDefined();
+    expect(Object.keys(parsedMatched.firstQuestion).sort()).toEqual(['id', 'text']);
+    expect(parsedMatched.firstQuestion.answers).toBeUndefined();
+    expect(parsedMatched.soloQuestions).toBeUndefined();
+
+    // MatchRoom client state kontrolü
+    const started = MatchEngine.start({
+      config: {
+        roundsToWin: 2,
+        answerSeconds: 20,
+        graceMs: 400,
+        nearMissPerRound: 1,
+        minAnswersPerQuestion: 0,
+        minSubmitIntervalMs: 600,
+        maxAttemptsPerTurn: 25,
+        maxTotalRounds: 5,
+      },
+      playerIds: ['p_online_1', 'p_online_2'],
+      questions,
+      nowMs: Date.now(),
+    });
+    const clientState = filterStateForPlayer({
+      state: started.state,
+      playerUid: 'p_online_1',
+      opponentUid: 'p_online_2',
+      opponentName: 'Two',
+      opponentConnected: true,
+      serverNowMs: Date.now(),
+      nextQuestion: { id: questions[1].id, text: questions[1].text },
+    });
+    expect(clientState.question).not.toBeNull();
+    expect(Object.keys(clientState.question!).sort()).toEqual(['id', 'text']);
+    expect((clientState.question as any).answers).toBeUndefined();
+    expect(clientState.nextQuestion).toBeDefined();
+    expect(Object.keys(clientState.nextQuestion!).sort()).toEqual(['id', 'text']);
+    expect((clientState.nextQuestion as any).answers).toBeUndefined();
   });
 });

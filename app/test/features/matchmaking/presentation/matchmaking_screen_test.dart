@@ -76,6 +76,7 @@ class FakeMatchController extends MatchController {
   String? startedWithTicketId;
   String? startedWithOpponentName;
   String? startedWithPreselectedQuestionId;
+  List<Question>? startedWithQuestions;
   List<String>? startedWithQuestionOrder;
   bool startMatchCalled = false;
 
@@ -98,6 +99,7 @@ class FakeMatchController extends MatchController {
     startedWithTicketId = ticketId;
     startedWithOpponentName = opponentName;
     startedWithPreselectedQuestionId = preselectedQuestionId;
+    startedWithQuestions = questions;
     startedWithQuestionOrder = questionOrder;
     state = state.copyWith(opponentName: opponentName ?? '', isLoading: true);
   }
@@ -409,6 +411,66 @@ void main() {
         container.read(activeMatchSessionModeProvider),
         MatchSessionMode.bot,
       );
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    '4a. MatchmakingNoOpponent geçerli 8 soloQuestions ile gelince MatchController bu sorularla başlar',
+    (tester) async {
+      final botController = FakeMatchController();
+      final onlineSession = FakeOnlineMatchSession();
+      final mmClient = FakeMatchmakingClient();
+
+      final serverSoloQuestions = List.generate(
+        8,
+        (i) => Question(
+          id: 'srv_solo_$i',
+          categoryId: 'solo',
+          text: 'Sunucu Sorusu $i',
+          answers: [
+            Answer(
+              id: 'cevap $i',
+              display: 'Cevap $i',
+              aliases: ['cevap $i'],
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            matchControllerProvider.overrideWith(() => botController),
+            onlineMatchSessionProvider.overrideWith(() => onlineSession),
+            matchmakingClientFactoryProvider.overrideWithValue(
+              () => mmClient,
+            ),
+          ],
+          child: const MaterialApp(
+            home: MatchmakingScreen(initialOpponentName: 'Deniz'),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      mmClient.emit(
+        MatchmakingNoOpponent(
+          ticketId: 'ticket_srv_q',
+          matchId: 'bot:srv_q_1234',
+          issuedAt: 1700000000,
+          soloQuestions: serverSoloQuestions,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1550));
+      await tester.pump(const Duration(milliseconds: 3550));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(MatchScreen), findsOneWidget);
+      expect(botController.startMatchCalled, isTrue);
+      expect(botController.startedWithQuestions, serverSoloQuestions);
+      expect(botController.startedWithPreselectedQuestionId, isNull);
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );

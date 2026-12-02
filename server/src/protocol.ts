@@ -34,6 +34,12 @@ export type MatchmakerClientMessage =
   | { readonly t: 'join_room'; readonly code: string; readonly name?: string }
   | { readonly t: 'cancel_room'; readonly code?: string };
 
+export interface SoloQuestionPayload {
+  readonly id: string;
+  readonly text: string;
+  readonly answers: Readonly<Record<string, readonly string[]>>;
+}
+
 export type MatchmakerServerMessage =
   | { readonly t: 'queued' }
   | { readonly t: 'cancelled' }
@@ -47,6 +53,7 @@ export type MatchmakerServerMessage =
         readonly max: number;
         readonly nextEnergyAtMs: number | null;
       };
+      readonly soloQuestions?: readonly SoloQuestionPayload[];
       readonly error?: 'no_energy';
     }
   | { readonly t: 'room_created'; readonly code: string; readonly expiresAt: number }

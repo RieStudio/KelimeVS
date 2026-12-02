@@ -10,6 +10,7 @@ import type { Question } from './engine';
 import {
   parseMatchmakerMessage,
   type MatchmakerServerMessage,
+  type SoloQuestionPayload,
   generateFriendCode,
   sanitizePlayerName,
 } from './protocol';
@@ -1034,15 +1035,70 @@ export class Matchmaker extends DurableObject<Env> {
         console.error(`issueSoloTicket failed for uid ${item.uid}:`, err);
       }
 
+      const hasValidTicket = Boolean(
+        ticketRes && ticketRes.ok && ticketRes.ticketId && ticketRes.matchId && ticketRes.issuedAt
+      );
+
+      let soloQuestions: SoloQuestionPayload[] | undefined;
+      if (hasValidTicket) {
+        try {
+          const allQuestions = await this.contentProvider.getQuestions();
+          if (allQuestions && allQuestions.length >= 8) {
+            const selected = selectAndShuffleEightQuestions(allQuestions);
+            const mapped = selected
+              .map((q): SoloQuestionPayload | null => {
+                const answers: Record<string, readonly string[]> = {};
+                for (const a of q.answers) {
+                  if (a.display.trim().length > 0 && a.aliases.length > 0) {
+                    answers[a.display] = [...a.aliases];
+                  }
+                }
+                if (Object.keys(answers).length === 0) return null;
+                return { id: q.id, text: q.text, answers };
+              })
+              .filter((q): q is SoloQuestionPayload => q !== null);
+
+            if (mapped.length === 8) {
+              soloQuestions = mapped;
+            } else {
+              console.warn(
+                JSON.stringify({
+                  event: 'solo_questions_unavailable',
+                  reason: 'insufficient_valid_questions',
+                  count: mapped.length,
+                })
+              );
+            }
+          } else {
+            console.warn(
+              JSON.stringify({
+                event: 'solo_questions_unavailable',
+                reason: 'insufficient_questions',
+                count: allQuestions ? allQuestions.length : 0,
+              })
+            );
+          }
+        } catch (err) {
+          console.warn(
+            JSON.stringify({
+              event: 'solo_questions_unavailable',
+              reason: err instanceof Error ? err.name : 'fetch_error',
+              count: 0,
+            })
+          );
+        }
+      }
+
       for (const ws of sockets) {
         try {
-          if (ticketRes && ticketRes.ok && ticketRes.ticketId && ticketRes.matchId && ticketRes.issuedAt) {
+          if (hasValidTicket && ticketRes?.ticketId && ticketRes.matchId && ticketRes.issuedAt) {
             const noOpponentMsg: MatchmakerServerMessage = {
               t: 'no_opponent',
               ticketId: ticketRes.ticketId,
               matchId: ticketRes.matchId,
               issuedAt: ticketRes.issuedAt,
               energy: ticketRes.energy,
+              ...(soloQuestions ? { soloQuestions } : {}),
             };
             ws.send(JSON.stringify(noOpponentMsg));
           } else {

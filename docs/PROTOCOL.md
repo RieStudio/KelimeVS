@@ -80,7 +80,7 @@ Tüm iletişim JSON formatında WebSocket üzerinden gerçekleştirilir.
 ```
 
 #### Rakip Bulunamadı / Bilet Düzenlendi (`no_opponent`)
-10 saniye içinde çevrim içi rakip bulunamadığında `supportsSoloTicket: true` bildiren istemciye iletilir. Enerji bu anda düşülür ve tek kullanımlık bilet üretilir:
+10 saniye içinde çevrim içi rakip bulunamadığında `supportsSoloTicket: true` bildiren istemciye iletilir. Enerji bu anda düşülür, tek kullanımlık bilet üretilir ve sunucu içerik önbelleğinde yeterli soru varsa (`>= 8`) seçilen 8 soru `soloQuestions` alanında gönderilir:
 ```json
 {
   "t": "no_opponent",
@@ -91,9 +91,19 @@ Tüm iletişim JSON formatında WebSocket üzerinden gerçekleştirilir.
     "current": 4,
     "max": 5,
     "nextEnergyAtMs": 1700000600000
-  }
+  },
+  "soloQuestions": [
+    {
+      "id": "q_123",
+      "text": "Soru metni",
+      "answers": {
+        "Ana Cevap": ["ana cevap", "alternatif"]
+      }
+    }
+  ]
 }
 ```
+- `soloQuestions`: (opsiyonel dizi). Her öğe `{ id, text, answers }` biçimindedir (`answers`, `acceptable_answers` eşlemesiyle uyumlu `anahtar -> alias listesi` nesnesidir). Sunucu içerik sağlayıcıdan soru alamazsa veya 8'den az geçerli soru varsa bu alan gönderilmez; istemci bu durumda gömülü yedek havuzuna düşer.
 Eğer kullanıcının enerjisi yetersizse bilet üretilmez, enerji düşülmez ve hata döner:
 ```json
 {
