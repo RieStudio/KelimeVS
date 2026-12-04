@@ -12,6 +12,8 @@ void main() {
     Duration debounceDuration = const Duration(milliseconds: 700),
     Duration fadeDuration = const Duration(milliseconds: 200),
     Duration pillDuration = const Duration(milliseconds: 1500),
+    Duration opponentDisconnectGrace =
+        ConnectionBanner.defaultOpponentDisconnectGrace,
     bool disableAnimations = false,
   }) {
     return MaterialApp(
@@ -24,6 +26,7 @@ void main() {
             debounceDuration: debounceDuration,
             fadeDuration: fadeDuration,
             pillDuration: pillDuration,
+            opponentDisconnectGrace: opponentDisconnectGrace,
           ),
         ),
       ),
@@ -221,7 +224,7 @@ void main() {
     );
 
     testWidgets(
-      'Rakip bağlantısı kopunca (opponentConnected: false) şerit "Rakibin bağlantısı koptu" ile görünür',
+      'Rakip bağlantısı kopunca (opponentConnected: false) grace süresi dolmadan görünmez, 4 sn sonunda "Rakibin bağlantısı koptu" ile görünür',
       (tester) async {
         var opponentConnected = true;
 
@@ -251,6 +254,12 @@ void main() {
           ),
         );
 
+        // Grace (4 sn) dolmadan şerit görünmez
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        // 4 sn + fadeDuration (200 ms) dolunca görünür
+        await tester.pump(const Duration(seconds: 1));
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text(AppStrings.opponentConnectionLost), findsOneWidget);
         expect(find.text(AppStrings.connectionReconnecting), findsNothing);
@@ -258,7 +267,59 @@ void main() {
     );
 
     testWidgets(
-      'Rakip geri dönünce şerit kaybolur ve "Bağlandı" hapı GÖSTERİLMEZ',
+      'Rakip kısa süre kopup (4 sn dolmadan) geri gelirse şerit HİÇ görünmez',
+      (tester) async {
+        var opponentConnected = true;
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return buildTestWidget(
+                status: ConnectionStatus.connected,
+                opponentConnected: opponentConnected,
+              );
+            },
+          ),
+        );
+
+        // Rakip koptu
+        opponentConnected = false;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return buildTestWidget(
+                status: ConnectionStatus.connected,
+                opponentConnected: opponentConnected,
+              );
+            },
+          ),
+        );
+
+        // 3 sn sonra (4 sn dolmadan) geri geldi
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        opponentConnected = true;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return buildTestWidget(
+                status: ConnectionStatus.connected,
+                opponentConnected: opponentConnected,
+              );
+            },
+          ),
+        );
+
+        // Kalan süre ve fazlası geçse bile şerit görünmemeli
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+        expect(find.text(AppStrings.connectionRestored), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Rakip geri dönünce şerit kaybolur, "Bağlandı" hapı GÖSTERİLMEZ ve sonraki kısa kopmada sayaç sıfırdan başlar',
       (tester) async {
         var opponentConnected = false;
 
@@ -273,6 +334,12 @@ void main() {
           ),
         );
 
+        // Başlangıçta opponentConnected: false olsa bile grace dolmadan görünmez
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        // Grace (4 sn) + fadeDuration (200 ms) geçince görünür
+        await tester.pump(const Duration(seconds: 4));
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(AppStrings.opponentConnectionLost), findsOneWidget);
 
@@ -293,6 +360,37 @@ void main() {
         expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
         // "Bağlandı" hapı çıkmamalı
         expect(find.text(AppStrings.connectionRestored), findsNothing);
+
+        // Ardından yeni kısa kopmada sayaç sıfırdan başlar (hemen görünmez)
+        opponentConnected = false;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return buildTestWidget(
+                status: ConnectionStatus.connected,
+                opponentConnected: opponentConnected,
+              );
+            },
+          ),
+        );
+
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        // Kısa kopma sona erer
+        opponentConnected = true;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) {
+              return buildTestWidget(
+                status: ConnectionStatus.connected,
+                opponentConnected: opponentConnected,
+              );
+            },
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
       },
     );
 
@@ -313,6 +411,7 @@ void main() {
           ),
         );
 
+        await tester.pump(const Duration(seconds: 4));
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(AppStrings.opponentConnectionLost), findsOneWidget);
 
@@ -342,7 +441,7 @@ void main() {
     );
 
     testWidgets(
-      'Kendi bağlantımız geri gelince "Bağlandı" hapından sonra rakip hala kopuksa rakip şeridine dönülür',
+      'Kendi bağlantımız geri gelince "Bağlandı" hapından sonra rakip hala kopuksa ve grace dolmuşsa rakip şeridine dönülür',
       (tester) async {
         var status = ConnectionStatus.reconnecting;
         var opponentConnected = false;
@@ -353,6 +452,7 @@ void main() {
               return buildTestWidget(
                 status: status,
                 opponentConnected: opponentConnected,
+                opponentDisconnectGrace: const Duration(seconds: 2),
               );
             },
           ),
@@ -360,6 +460,7 @@ void main() {
 
         await tester.pump(const Duration(milliseconds: 700));
         expect(find.text(AppStrings.connectionReconnecting), findsOneWidget);
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
 
         // Bizim bağlantımız geri geldi
         status = ConnectionStatus.connected;
@@ -369,12 +470,13 @@ void main() {
               return buildTestWidget(
                 status: status,
                 opponentConnected: opponentConnected,
+                opponentDisconnectGrace: const Duration(seconds: 2),
               );
             },
           ),
         );
 
-        // 200 ms içinde "Bağlandı" hapı görünür
+        // 200 ms içinde "Bağlandı" hapı görünür (rakip grace dolmuş olsa bile hap önceliklidir)
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(AppStrings.connectionRestored), findsOneWidget);
         expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
@@ -384,6 +486,25 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(AppStrings.connectionRestored), findsNothing);
         expect(find.text(AppStrings.opponentConnectionLost), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Rakip grace zamanlayıcısı aktifken widget ağaçtan kaldırılırsa pending timer hatası oluşmaz',
+      (tester) async {
+        await tester.pumpWidget(
+          buildTestWidget(
+            status: ConnectionStatus.connected,
+            opponentConnected: false,
+          ),
+        );
+
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        // Widget ağaçtan kaldırılır (dispose)
+        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        await tester.pump();
       },
     );
   });

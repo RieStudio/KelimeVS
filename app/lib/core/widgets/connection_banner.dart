@@ -19,11 +19,14 @@ import '../../features/game/application/match_ui_state.dart';
 ///   hapı 1.5 sn gösterilir.
 /// - Sistem hareket azaltma (disableAnimations) ayarında animasyonsuz geçiş yapılır.
 class ConnectionBanner extends StatefulWidget {
+  static const Duration defaultOpponentDisconnectGrace = Duration(seconds: 4);
+
   final ConnectionStatus status;
   final bool opponentConnected;
   final Duration debounceDuration;
   final Duration fadeDuration;
   final Duration pillDuration;
+  final Duration opponentDisconnectGrace;
 
   const ConnectionBanner({
     super.key,
@@ -32,6 +35,7 @@ class ConnectionBanner extends StatefulWidget {
     this.debounceDuration = const Duration(milliseconds: 700),
     this.fadeDuration = const Duration(milliseconds: 200),
     this.pillDuration = const Duration(milliseconds: 1500),
+    this.opponentDisconnectGrace = defaultOpponentDisconnectGrace,
   });
 
   @override
@@ -48,11 +52,16 @@ enum _BannerPhase {
 class _ConnectionBannerState extends State<ConnectionBanner> {
   Timer? _debounceTimer;
   Timer? _pillTimer;
+  Timer? _opponentGraceTimer;
+  bool _opponentGraceElapsed = false;
   _BannerPhase _phase = _BannerPhase.hidden;
 
   @override
   void initState() {
     super.initState();
+    if (!widget.opponentConnected) {
+      _startOpponentGraceTimer();
+    }
     _handleTransition(
       newStatus: widget.status,
       oldStatus: null,
@@ -64,6 +73,13 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
   @override
   void didUpdateWidget(ConnectionBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.opponentConnected != widget.opponentConnected) {
+      if (!widget.opponentConnected) {
+        _startOpponentGraceTimer();
+      } else {
+        _cancelOpponentGraceTimer();
+      }
+    }
     if (oldWidget.status != widget.status ||
         oldWidget.opponentConnected != widget.opponentConnected) {
       _handleTransition(
@@ -74,6 +90,33 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
       );
     }
   }
+
+  void _startOpponentGraceTimer() {
+    if (_opponentGraceTimer?.isActive == true || _opponentGraceElapsed) {
+      return;
+    }
+    _opponentGraceTimer = Timer(widget.opponentDisconnectGrace, () {
+      if (!mounted) return;
+      _opponentGraceTimer = null;
+      _opponentGraceElapsed = true;
+      if (widget.status == ConnectionStatus.connected &&
+          !widget.opponentConnected &&
+          _phase == _BannerPhase.hidden) {
+        setState(() {
+          _phase = _BannerPhase.opponentDisconnected;
+        });
+      }
+    });
+  }
+
+  void _cancelOpponentGraceTimer() {
+    _opponentGraceTimer?.cancel();
+    _opponentGraceTimer = null;
+    _opponentGraceElapsed = false;
+  }
+
+  bool get _shouldShowOpponentDisconnected =>
+      !widget.opponentConnected && _opponentGraceElapsed;
 
   void _handleTransition({
     required ConnectionStatus newStatus,
@@ -138,7 +181,7 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
         _debounceTimer?.cancel();
         _debounceTimer = null;
 
-        final targetPhase = !newOpponentConnected
+        final targetPhase = (!newOpponentConnected && _opponentGraceElapsed)
             ? _BannerPhase.opponentDisconnected
             : _BannerPhase.hidden;
         if (_phase != targetPhase) {
@@ -164,7 +207,7 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
         _pillTimer = Timer(widget.pillDuration, () {
           if (mounted && _phase == _BannerPhase.restored) {
             setState(() {
-              _phase = !widget.opponentConnected
+              _phase = _shouldShowOpponentDisconnected
                   ? _BannerPhase.opponentDisconnected
                   : _BannerPhase.hidden;
             });
@@ -179,7 +222,7 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
       }
 
       // 3d. Normal durum: Kendi bağlantımız bağlı ve restored değil
-      final targetPhase = !newOpponentConnected
+      final targetPhase = (!newOpponentConnected && _opponentGraceElapsed)
           ? _BannerPhase.opponentDisconnected
           : _BannerPhase.hidden;
 
@@ -199,6 +242,8 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
   void dispose() {
     _debounceTimer?.cancel();
     _pillTimer?.cancel();
+    _opponentGraceTimer?.cancel();
+    _opponentGraceTimer = null;
     super.dispose();
   }
 

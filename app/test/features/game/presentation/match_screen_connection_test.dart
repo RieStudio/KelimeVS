@@ -110,7 +110,12 @@ void main() {
 
         await tester.pump();
 
-        // Üst çubuğun altında tam genişlikte şerit görünür
+        // Grace süresi (4 sn) dolmadan şerit henüz görünmez
+        expect(find.text(AppStrings.opponentConnectionLost), findsNothing);
+
+        // 4 sn grace + fade animasyonu geçince üst çubuğun altında tam genişlikte şerit görünür
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(AppStrings.opponentConnectionLost), findsOneWidget);
 
         // Oyuncu kartlarında herhangi bir kopma notu ("Bağlantı koptu") ÇIKMAZ
