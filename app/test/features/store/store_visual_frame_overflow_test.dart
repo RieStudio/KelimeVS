@@ -58,8 +58,8 @@ void main() {
         await tester.pumpWidget(
           buildTestApp(
             child: SizedBox(
-              width: 140, // typical 2-column card width on 320dp screen (childAspectRatio 0.72)
-              height: 194,
+              width: 140, // typical 2-column card width on 320dp screen (childAspectRatio 0.85)
+              height: 165,
               child: StoreFrameCard(
                 item: item,
                 userCoins: 1000,
@@ -77,6 +77,41 @@ void main() {
         expect(find.byType(StoreFrameCard), findsOneWidget);
       });
     }
+
+    testWidgets('StoreFrameCard renders equipped badge on 320x640 without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const item = StoreItem(
+        id: 'vine',
+        name: 'Sarmaşık',
+        price: 900,
+        owned: true,
+        isEquipped: true,
+        tier: 'premium',
+        kind: 'visual',
+      );
+
+      await tester.pumpWidget(
+        buildTestApp(
+          child: const SizedBox(
+            width: 140,
+            height: 165,
+            child: StoreFrameCard(
+              item: item,
+              userCoins: 1000,
+              playerName: 'Çetin Öztürk',
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('equipped_badge_vine')), findsOneWidget);
+    });
   });
 
   group('PurchaseBottomSheet 320x640 + textScale 1.5 overflow tests', () {

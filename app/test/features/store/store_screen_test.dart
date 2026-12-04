@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/theme/app_colors.dart';
 import 'package:app/core/widgets/coin_pill.dart';
 import 'package:app/core/widgets/player_avatar.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
@@ -18,6 +19,7 @@ import 'package:app/features/store/data/store_api_client.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
 import 'package:app/features/store/presentation/store_screen.dart';
 import 'package:app/features/store/presentation/widgets/purchase_bottom_sheet.dart';
+import 'package:app/features/store/presentation/widgets/store_frame_card.dart';
 
 class FakeMatchHistoryRepository implements MatchHistoryRepository {
   @override
@@ -223,10 +225,13 @@ void main() {
       expect(find.text('500'), findsOneWidget);
       expect(find.text(AppStrings.avatarFramesSection), findsOneWidget);
 
-      // Verify some frame names
-      expect(find.text(AppStrings.frameClassic), findsOneWidget);
-      expect(find.text(AppStrings.frameMint), findsOneWidget);
-      expect(find.text(AppStrings.frameSunset), findsOneWidget);
+      // Frame cards exist, but frame names are not displayed visually
+      expect(find.byKey(const ValueKey('store_frame_classic')), findsOneWidget);
+      expect(find.byKey(const ValueKey('store_frame_mint')), findsOneWidget);
+      expect(find.byKey(const ValueKey('store_frame_sunset')), findsOneWidget);
+      expect(find.text(AppStrings.frameClassic), findsNothing);
+      expect(find.text(AppStrings.frameMint), findsNothing);
+      expect(find.text(AppStrings.frameSunset), findsNothing);
 
       // Klasik should show "Kuşanıldı"
       expect(find.text(AppStrings.equippedStatus), findsOneWidget);
@@ -239,6 +244,13 @@ void main() {
 
     testWidgets('tapping buy opens PurchaseBottomSheet and completes purchase',
         (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       final fakeClient = FakeStoreApiClient(coins: 500);
       await tester.pumpWidget(createStoreScreen(storeClient: fakeClient));
       await tester.pumpAndSettle();
@@ -318,6 +330,8 @@ void main() {
         of: mintCard,
         matching: find.byKey(const ValueKey('buy_mint')),
       );
+      await tester.ensureVisible(buyButton);
+      await tester.pumpAndSettle();
       await tester.tap(buyButton);
       await tester.pumpAndSettle();
 
@@ -348,6 +362,8 @@ void main() {
       );
 
       // 2. Şimdi Mint'i kuşan
+      await tester.ensureVisible(mintEquipButton);
+      await tester.pumpAndSettle();
       await tester.tap(mintEquipButton);
       await tester.pumpAndSettle();
 
@@ -414,6 +430,8 @@ void main() {
       );
       expect(equipButton, findsOneWidget);
 
+      await tester.ensureVisible(equipButton);
+      await tester.pumpAndSettle();
       await tester.tap(equipButton);
       await tester.pumpAndSettle();
 
@@ -478,6 +496,8 @@ void main() {
         matching: find.text(AppStrings.equipAction),
       );
       expect(equipMint, findsOneWidget);
+      await tester.ensureVisible(equipMint);
+      await tester.pumpAndSettle();
       await tester.tap(equipMint);
       await tester.pumpAndSettle();
 
@@ -491,6 +511,8 @@ void main() {
         matching: find.text(AppStrings.equipAction),
       );
       expect(equipGold, findsOneWidget);
+      await tester.ensureVisible(equipGold);
+      await tester.pumpAndSettle();
       await tester.tap(equipGold);
       await tester.pumpAndSettle();
 
@@ -503,6 +525,8 @@ void main() {
         matching: find.text(AppStrings.equipAction),
       );
       expect(equipMintAgain, findsOneWidget);
+      await tester.ensureVisible(equipMintAgain);
+      await tester.pumpAndSettle();
       await tester.tap(equipMintAgain);
       await tester.pumpAndSettle();
 
@@ -515,6 +539,8 @@ void main() {
         matching: find.text(AppStrings.equipAction),
       );
       expect(equipClassic, findsOneWidget);
+      await tester.ensureVisible(equipClassic);
+      await tester.pumpAndSettle();
       await tester.tap(equipClassic);
       await tester.pumpAndSettle();
 
@@ -577,12 +603,330 @@ void main() {
         of: mintCard,
         matching: find.text(AppStrings.equipAction),
       );
+      await tester.ensureVisible(equipMint);
+      await tester.pumpAndSettle();
       await tester.tap(equipMint);
       await tester.pumpAndSettle();
 
       // Spesifik hata mesajı görünmeli
       expect(find.text(AppStrings.storeInvalidFrameError), findsOneWidget);
       expect(find.text(AppStrings.storeGenericError), findsNothing);
+    });
+
+    testWidgets(
+        'çerçeve kartında ad metni görünmüyor, buton görünüyor, Semantics etiketi ad içeriyor ve 360 dp genişlikte taşma olmadan eşit yükseklikte çiziliyor',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        final fakeClient = FakeStoreApiClient(
+          coins: 500,
+          equippedFrame: 'classic',
+          owned: {'classic', 'gold'},
+        );
+        await tester.pumpWidget(createStoreScreen(storeClient: fakeClient));
+        await tester.pumpAndSettle();
+
+        // 1. Kartlarda çerçeve adları görsel olarak görünmemeli
+        expect(find.text(AppStrings.frameClassic), findsNothing);
+        expect(find.text(AppStrings.frameMint), findsNothing);
+        expect(find.text(AppStrings.frameSunset), findsNothing);
+        expect(find.text(AppStrings.frameGold), findsNothing);
+
+        // 2. Butonlar görünür ve çalışır olmalı
+        final classicCard = find.byKey(const ValueKey('store_frame_classic'));
+        final mintCard = find.byKey(const ValueKey('store_frame_mint'));
+        expect(classicCard, findsOneWidget);
+        expect(mintCard, findsOneWidget);
+
+        expect(
+          find.descendant(
+            of: classicCard,
+            matching: find.text(AppStrings.equippedStatus),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: mintCard,
+            matching: find.text('100'),
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Semantics etiketleri çerçeve adını ve durumu içermeli
+        final classicSemantics = tester.getSemantics(classicCard);
+        expect(classicSemantics.label, contains(AppStrings.frameClassic));
+        expect(classicSemantics.label, contains(AppStrings.equippedStatus));
+
+        final mintSemantics = tester.getSemantics(mintCard);
+        expect(mintSemantics.label, contains(AppStrings.frameMint));
+        expect(mintSemantics.label, contains('100'));
+
+        // 4. 360 dp genişlikte kartlar eşit yükseklikte ve taşmasız olmalı
+        final classicRect = tester.getRect(classicCard);
+        final mintRect = tester.getRect(mintCard);
+        expect(classicRect.height, equals(mintRect.height));
+        expect(classicRect.top, equals(mintRect.top));
+        expect(tester.takeException(), isNull);
+      } finally {
+        semanticsHandle.dispose();
+      }
+    });
+
+    testWidgets(
+        'yeni kart tasarımı: kuşanılan kartta onay rozeti ve primary vurgu var, diğer kartlarda çizgi/gölge aynı, 360 dp + textScale 1.5 taşmaz ve rozet kırpılmaz',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final fakeClient = FakeStoreApiClient(
+        coins: 500,
+        equippedFrame: 'classic',
+        owned: {'classic', 'sunset'},
+      );
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 780),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: createStoreScreen(storeClient: fakeClient),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kuşanıldı (classic), Satın Al (mint) ve Kuşan (sunset) kartlarını kontrol et
+      final checks = <(String, String, Key, bool)>[
+        ('classic', 'store_frame_classic', const ValueKey('equipped'), true),
+        ('mint', 'store_frame_mint', const ValueKey('buy_mint'), false),
+        ('sunset', 'store_frame_sunset', const ValueKey('equip'), false),
+      ];
+
+      final scrollRect = tester.getRect(find.byType(CustomScrollView));
+
+      for (final (id, cardKey, buttonKey, isEquipped) in checks) {
+        final cardFinder = find.byKey(ValueKey(cardKey));
+        final bodyFinder = find.byKey(ValueKey('card_body_$id'));
+        final stageFinder = find.byKey(ValueKey('stage_$id'));
+        final shadowFinder = find.byKey(ValueKey('stage_shadow_$id'));
+        final buttonFinder = find.descendant(
+          of: cardFinder,
+          matching: find.byKey(buttonKey),
+        );
+        final badgeFinder = find.byKey(ValueKey('equipped_badge_$id'));
+
+        expect(cardFinder, findsOneWidget);
+        expect(bodyFinder, findsOneWidget);
+        expect(stageFinder, findsOneWidget);
+        expect(shadowFinder, findsOneWidget);
+        expect(buttonFinder, findsOneWidget);
+
+        final cardRect = tester.getRect(cardFinder);
+        final buttonRect = tester.getRect(buttonFinder);
+
+        // Kart yüksekliği 360 dp genişlikte 175-190 dp aralığında olmalı
+        expect(cardRect.height, inInclusiveRange(175.0, 190.0));
+
+        // Buton yüksekliği >= 44 dp ve kart iç genişliğinde olmalı
+        expect(buttonRect.height, greaterThanOrEqualTo(44.0));
+        expect(buttonRect.width, closeTo(cardRect.width - 22.0, 0.5));
+
+        // Kart gövdesi çizgi ve kalınlık gölgesi kontrolü
+        final bodyContainer = tester.widget<Container>(bodyFinder);
+        final decoration = bodyContainer.decoration! as BoxDecoration;
+        expect(decoration.color, equals(AppColors.card));
+
+        final border = decoration.border! as Border;
+        final expectedAccent = isEquipped ? AppColors.primary : AppColors.ink;
+        expect(border.top.color, equals(expectedAccent));
+        expect(border.top.width, equals(3.0));
+        expect(decoration.boxShadow!.last.color, equals(expectedAccent));
+        expect(decoration.boxShadow!.last.offset, equals(const Offset(0, 4)));
+        expect(decoration.boxShadow!.last.blurRadius, equals(0.0));
+
+        // Sahne radyal gradyanı tüm kartlarda aynı
+        final stageContainer = tester.widget<Container>(stageFinder);
+        final stageGradient =
+            (stageContainer.decoration! as BoxDecoration).gradient!
+                as RadialGradient;
+        expect(stageGradient.colors.first, equals(AppColors.stageCenter));
+        expect(stageGradient.colors.last, equals(AppColors.stageEdge));
+
+        // Onay rozeti yalnızca kuşanılan kartta olmalı ve scroll alanında kırpılmamalı
+        if (isEquipped) {
+          expect(badgeFinder, findsOneWidget);
+          final badgeRect = tester.getRect(badgeFinder);
+          expect(badgeRect.width, equals(26.0));
+          expect(badgeRect.height, equals(26.0));
+          expect(badgeRect.top, greaterThanOrEqualTo(scrollRect.top));
+          expect(badgeRect.right, lessThanOrEqualTo(scrollRect.right));
+        } else {
+          expect(badgeFinder, findsNothing);
+        }
+      }
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Kuşan, Kuşanıldı ve Satın Al butonları birebir aynı boyutta; rozet ve zemin gölgesi hit-testi engellemiyor',
+        (tester) async {
+      var equipCalls = 0;
+      var buyCalls = 0;
+      var previewCalls = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 154,
+                    height: 181,
+                    child: StoreFrameCard(
+                      key: const ValueKey('card_equipped'),
+                      item: const StoreItem(
+                        id: 'classic',
+                        name: 'Klasik',
+                        price: 0,
+                        owned: true,
+                        isEquipped: true,
+                      ),
+                      userCoins: 500,
+                      playerName: 'Deniz',
+                      onEquip: () => equipCalls++,
+                      onBuy: () => buyCalls++,
+                      onPreview: () => previewCalls++,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 154,
+                    height: 181,
+                    child: StoreFrameCard(
+                      key: const ValueKey('card_equip'),
+                      item: const StoreItem(
+                        id: 'sunset',
+                        name: 'Gün Batımı',
+                        price: 150,
+                        owned: true,
+                        isEquipped: false,
+                      ),
+                      userCoins: 500,
+                      playerName: 'Deniz',
+                      onEquip: () => equipCalls++,
+                      onBuy: () => buyCalls++,
+                      onPreview: () => previewCalls++,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 154,
+                    height: 181,
+                    child: StoreFrameCard(
+                      key: const ValueKey('card_buy'),
+                      item: const StoreItem(
+                        id: 'mint',
+                        name: 'Nane',
+                        price: 100,
+                        owned: false,
+                        isEquipped: false,
+                      ),
+                      userCoins: 500,
+                      playerName: 'Deniz',
+                      onEquip: () => equipCalls++,
+                      onBuy: () => buyCalls++,
+                      onPreview: () => previewCalls++,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Kuşan, Kuşanıldı ve Satın Al butonlarının boyutu birebir aynı (yükseklik == 44 dp)
+      final equippedSize = tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_equipped')),
+          matching: find.byKey(const ValueKey('equipped')),
+        ),
+      );
+      final equipSize = tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_equip')),
+          matching: find.byKey(const ValueKey('equip')),
+        ),
+      );
+      final buySize = tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_buy')),
+          matching: find.byKey(const ValueKey('buy_mint')),
+        ),
+      );
+      expect(equippedSize.height, equals(44.0));
+      expect(equipSize, equals(equippedSize));
+      expect(buySize, equals(equippedSize));
+
+      // Sahne zemin gölgesi ve onay rozeti hit-testi engellememeli -> sahneye basınca onPreview çağrılmalı
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey('stage_shadow_classic'))),
+      );
+      await tester.pumpAndSettle();
+      expect(previewCalls, equals(1));
+
+      final stageClassicRect =
+          tester.getRect(find.byKey(const ValueKey('stage_classic')));
+      await tester.tapAt(
+        Offset(stageClassicRect.right - 6, stageClassicRect.top + 6),
+      );
+      await tester.pumpAndSettle();
+      expect(previewCalls, equals(2));
+      previewCalls = 0;
+
+      // 1. Kuşanıldı butonuna basınca hiçbir işlem tetiklenmemeli
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_equipped')),
+          matching: find.byKey(const ValueKey('equipped')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(equipCalls, equals(0));
+      expect(buyCalls, equals(0));
+      expect(previewCalls, equals(0));
+
+      // 2. Kuşan butonuna basınca onEquip çağrılmalı
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_equip')),
+          matching: find.byKey(const ValueKey('equip')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(equipCalls, equals(1));
+
+      // 3. Satın Al butonuna basınca onBuy çağrılmalı
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_buy')),
+          matching: find.byKey(const ValueKey('buy_mint')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(buyCalls, equals(1));
     });
   });
 }

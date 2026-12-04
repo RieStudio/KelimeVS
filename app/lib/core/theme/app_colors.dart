@@ -19,6 +19,11 @@ abstract final class AppColors {
   static const Color dangerSoft = Color(0xFFFECACA);
   static const Color dangerSurface = Color(0xFFFEF2F2);
   static const Color selfHighlight = Color(0xFFFB923C);
+  static const Color actionBlue = Color(0xFF1D6FD8);
+  static const Color actionBlueShadow = Color(0xFF1D5BA8);
+  static const Color coinShadow = Color(0xFFC48F12);
+  static const Color stageCenter = Color(0xFFE6F8EB);
+  static const Color stageEdge = Color(0xFFD5F1DD);
 
   // Soru önizleme etiketi rengi (ink %80 opaklık)
   static const double questionPreviewLabelOpacity = 0.80;

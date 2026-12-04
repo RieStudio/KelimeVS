@@ -261,17 +261,19 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppDimens.screenPaddingHorizontal,
-                      vertical: AppDimens.space12,
+                    padding: const EdgeInsets.fromLTRB(
+                      AppDimens.screenPaddingHorizontal,
+                      AppDimens.space16,
+                      AppDimens.screenPaddingHorizontal,
+                      AppDimens.space20,
                     ),
                     sliver: SliverGrid(
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
                             crossAxisCount: 2,
-                            mainAxisSpacing: AppDimens.space12,
+                            mainAxisSpacing: AppDimens.space16,
                             crossAxisSpacing: AppDimens.space12,
-                            childAspectRatio: 0.72,
+                            childAspectRatio: 0.85,
                           ),
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final item = storeState.items[index];
