@@ -222,5 +222,17 @@ void main() {
       expect(state.incoming, isNull);
       expect(state.outgoing, isNull);
     });
+
+    test('bağlantı koptuğunda bekleyen yerel istekler temizlenir', () async {
+      await client.connect();
+
+      fakeConnection.emitIncoming(
+        '{"t":"match_request_sent","id":"req_out_drop","toUid":"u_2","toNickname":"Two","type":"friendly","origin":"profile","expiresAtMs":90000}',
+      );
+      expect(container.read(notifierProvider).outgoing, isNotNull);
+
+      await client.close();
+      expect(container.read(notifierProvider).outgoing, isNull);
+    });
   });
 }

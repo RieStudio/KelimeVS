@@ -19,6 +19,10 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
   UserInboxClient? _client;
   int Function() _clock = () => DateTime.now().millisecondsSinceEpoch;
   bool _isDisposed = false;
+  Timer? _outgoingExpiryTimer;
+  String? _scheduledOutgoingId;
+  Timer? _incomingExpiryTimer;
+  String? _scheduledIncomingId;
 
   @visibleForTesting
   void setClockForTesting(int Function() clock) {
@@ -33,6 +37,10 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
     _isDisposed = false;
     ref.onDispose(() {
       _isDisposed = true;
+      _outgoingExpiryTimer?.cancel();
+      _outgoingExpiryTimer = null;
+      _incomingExpiryTimer?.cancel();
+      _incomingExpiryTimer = null;
       _messagesSub?.cancel();
       _connectionStatusSub?.cancel();
       _matchedEventsController.close();
@@ -58,7 +66,12 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
             : (client.isReconnecting
                 ? UserInboxConnectionState.connecting
                 : UserInboxConnectionState.disconnected),
+        // Bağlantı koptuğunda bekleyen yerel istekleri temizle; yeniden
+        // bağlanınca sunucu snapshot'ı hâlâ geçerli istekleri geri yükler.
+        clearIncoming: !isConnected,
+        clearOutgoing: !isConnected,
       );
+      _syncExpiryTimers();
     });
 
     _messagesSub = client.messages.listen(_handleServerMessage);
@@ -73,6 +86,7 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
   void _handleServerMessage(UserInboxServerMessage message) {
     if (_isDisposed) return;
     state = reduceMatchRequestMessage(state, message, nowMs: _clock());
+    _syncExpiryTimers();
 
     if (message is UserInboxMatchedMessage) {
       _matchedEventsController.add(
@@ -227,6 +241,7 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
       clearIncoming: true,
       clearOutgoing: true,
     );
+    _syncExpiryTimers();
   }
 
   /// Son hatayı temizler.
@@ -246,6 +261,63 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
   /// Tüm durumu sıfırlar (sign-out veya account deletion sonrası).
   void reset() {
     state = const MatchRequestsState();
+    _syncExpiryTimers();
+  }
+
+  void _syncExpiryTimers() {
+    final outgoing = state.outgoing;
+    if (outgoing == null) {
+      _outgoingExpiryTimer?.cancel();
+      _outgoingExpiryTimer = null;
+      _scheduledOutgoingId = null;
+    } else if (_scheduledOutgoingId != outgoing.id) {
+      _outgoingExpiryTimer?.cancel();
+      _scheduledOutgoingId = outgoing.id;
+      final delayMs = outgoing.calculateRemainingMs() + 500;
+      _outgoingExpiryTimer = Timer(Duration(milliseconds: delayMs), () {
+        if (_isDisposed) return;
+        final currentOutgoing = state.outgoing;
+        if (currentOutgoing == null || currentOutgoing.id != outgoing.id) return;
+        _scheduledOutgoingId = null;
+        state = state.copyWith(
+          clearOutgoing: true,
+          lastEndStatus: MatchRequestEndStatusInfo(
+            id: currentOutgoing.id,
+            status: MatchRequestEndStatus.expired,
+            isOutgoing: true,
+            origin: currentOutgoing.origin,
+            opponentUid: currentOutgoing.toUid,
+          ),
+        );
+      });
+    }
+
+    final incoming = state.incoming;
+    if (incoming == null) {
+      _incomingExpiryTimer?.cancel();
+      _incomingExpiryTimer = null;
+      _scheduledIncomingId = null;
+    } else if (_scheduledIncomingId != incoming.id) {
+      _incomingExpiryTimer?.cancel();
+      _scheduledIncomingId = incoming.id;
+      final delayMs = incoming.calculateRemainingMs() + 500;
+      _incomingExpiryTimer = Timer(Duration(milliseconds: delayMs), () {
+        if (_isDisposed) return;
+        final currentIncoming = state.incoming;
+        if (currentIncoming == null || currentIncoming.id != incoming.id) return;
+        _scheduledIncomingId = null;
+        state = state.copyWith(
+          clearIncoming: true,
+          lastEndStatus: MatchRequestEndStatusInfo(
+            id: currentIncoming.id,
+            status: MatchRequestEndStatus.expired,
+            isOutgoing: false,
+            origin: currentIncoming.origin,
+            opponentUid: currentIncoming.fromUid,
+          ),
+        );
+      });
+    }
   }
 }
 

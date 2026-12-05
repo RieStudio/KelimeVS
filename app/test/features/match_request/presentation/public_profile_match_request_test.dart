@@ -1,7 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/theme/app_colors.dart';
+import 'package:app/core/widgets/primary_button.dart';
 import 'package:app/core/widgets/secondary_button.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
+import 'package:app/features/friend_match/presentation/friend_reveal_screen.dart';
+import 'package:app/features/game/application/bot_rematch_controller.dart';
 import 'package:app/features/match_request/application/match_requests_notifier.dart';
 import 'package:app/features/match_request/application/match_requests_providers.dart';
 import 'package:app/features/match_request/data/user_inbox_client.dart';
@@ -18,6 +23,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _StubRandom implements math.Random {
+  final double _doubleValue;
+  final int _intValue;
+
+  _StubRandom({required double doubleValue, int intValue = 0})
+      : _doubleValue = doubleValue,
+        _intValue = intValue;
+
+  @override
+  bool nextBool() => _doubleValue < 0.5;
+
+  @override
+  double nextDouble() => _doubleValue;
+
+  @override
+  int nextInt(int max) => _intValue % max;
+}
 
 class FakeUser implements User {
   @override
@@ -101,6 +124,7 @@ void main() {
       final client = UserInboxClient(
         connector: fakeConnector,
         tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
         getCurrentPresenceState: () => 'idle',
       );
 
@@ -143,6 +167,7 @@ void main() {
       final client = UserInboxClient(
         connector: fakeConnector,
         tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
         getCurrentPresenceState: () => 'idle',
       );
 
@@ -205,6 +230,7 @@ void main() {
       final client = UserInboxClient(
         connector: fakeConnector,
         tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
         getCurrentPresenceState: () => 'idle',
       );
 
@@ -257,6 +283,7 @@ void main() {
       final client = UserInboxClient(
         connector: fakeConnector,
         tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
         getCurrentPresenceState: () => 'idle',
       );
 
@@ -297,6 +324,7 @@ void main() {
       final client = UserInboxClient(
         connector: fakeConnector,
         tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
         getCurrentPresenceState: () => 'idle',
       );
 
@@ -333,6 +361,483 @@ void main() {
         expect(find.text(AppStrings.matchRequestWaitingAction), findsNothing);
         expect(find.text(AppStrings.profileBlockedBanner), findsOneWidget);
         expect(find.text(AppStrings.unblockAction), findsOneWidget);
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('gerçek oyuncu: red gelince toast çıkar, buton sıfırlanır ve ikinci kez istek gönderilebilir',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          publicProfileApiClientProvider.overrideWithValue(FakePublicProfileApiClient()),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await client.connect();
+        container.read(matchRequestsProvider.notifier).attachClient(client);
+
+        await tester.pumpWidget(
+          createTestWidget(container: container, targetUid: 'u_target_alice'),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Tur: İstek gönder
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_1","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":90000}',
+        );
+        await tester.pump();
+
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+        final waitingBtn = tester.widget<PrimaryButton>(
+          find.widgetWithText(PrimaryButton, AppStrings.matchRequestWaitingAction),
+        );
+        expect(waitingBtn.onPressed, isNull);
+
+        // Red mesajı gelince
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_status","id":"req_1","status":"declined"}',
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(AppStrings.matchRequestDeclinedToast), findsOneWidget);
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        // 2. Tur: Yeniden istek gönderilebilmeli
+        fakeConnection.sentMessages.clear();
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+
+        expect(fakeConnection.sentMessages, contains(
+          '{"t":"send_match_request","origin":"profile","toUid":"u_target_alice"}',
+        ));
+
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_2","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":140000}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        // Toast timer'ını temizle
+        await tester.pump(const Duration(seconds: 4));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('gerçek oyuncu: zaman aşımı ve iptal durumlarında buton sıfırlanır',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          publicProfileApiClientProvider.overrideWithValue(FakePublicProfileApiClient()),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await client.connect();
+        container.read(matchRequestsProvider.notifier).attachClient(client);
+
+        await tester.pumpWidget(
+          createTestWidget(container: container, targetUid: 'u_target_alice'),
+        );
+        await tester.pumpAndSettle();
+
+        // Zaman aşımı (sunucu status mesajı ile)
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_exp","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":90000}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_status","id":"req_exp","status":"expired"}',
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(AppStrings.matchRequestExpiredToast), findsOneWidget);
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        // İptal durumu
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_can","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":150000}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_status","id":"req_can","status":"cancelled"}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 4));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('gerçek oyuncu: sunucu zaman aşımı mesajı gelmese bile 45 sn sonunda yerel zamanlayıcı butonu sıfırlar',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          publicProfileApiClientProvider.overrideWithValue(FakePublicProfileApiClient()),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await client.connect();
+        client.isSnapshotPhase = false;
+        container.read(matchRequestsProvider.notifier).attachClient(client);
+
+        await tester.pumpWidget(
+          createTestWidget(container: container, targetUid: 'u_target_alice'),
+        );
+        await tester.pumpAndSettle();
+
+        final expiresAtMs = DateTime.now().millisecondsSinceEpoch + 45000;
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_local_exp","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":$expiresAtMs}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        // 46 saniye ilerlet (yerel zamanlayıcı 45.5 sn'de tetiklenir, toast 3.2 sn görünür)
+        await tester.pump(const Duration(seconds: 46));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(AppStrings.matchRequestExpiredToast), findsOneWidget);
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 4));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('gerçek oyuncu: istek kabul edilince maça geçiş yapılır',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          publicProfileApiClientProvider.overrideWithValue(FakePublicProfileApiClient()),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await client.connect();
+        container.read(matchRequestsProvider.notifier).attachClient(client);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              builder: (context, child) => GlobalMatchRequestOverlay(
+                revealDurationForTesting: const Duration(milliseconds: 100),
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: const PublicProfileScreen(uid: 'u_target_alice'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_acc","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":90000}',
+        );
+        await tester.pump();
+
+        fakeConnection.emitIncoming(
+          '{"t":"matched","matchId":"m_999","opponentName":"Alice","opponentFrame":"classic","opponentUid":"u_target_alice","isFriendly":true}',
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(FriendMatchRevealScreen), findsOneWidget);
+        expect(container.read(matchRequestsProvider).outgoing, isNull);
+        await tester.pump(const Duration(milliseconds: 200));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('gerçek oyuncu: bekleyen istek varken profil kapatılıp yeniden açılınca buton durumu korunur',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          publicProfileApiClientProvider.overrideWithValue(FakePublicProfileApiClient()),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await client.connect();
+        client.isSnapshotPhase = false;
+        container.read(matchRequestsProvider.notifier).attachClient(client);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              builder: (context, child) => GlobalMatchRequestOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () => openPublicProfile(context, 'u_target_alice'),
+                    child: const Text('Open Profile'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Profili aç ve istek gönder
+        await tester.tap(find.text('Open Profile'));
+        await tester.pumpAndSettle();
+
+        final expiresAtMs = DateTime.now().millisecondsSinceEpoch + 45000;
+        fakeConnection.emitIncoming(
+          '{"t":"match_request_sent","id":"req_reopen","toUid":"u_target_alice","toNickname":"Alice","type":"friendly","origin":"profile","expiresAtMs":$expiresAtMs}',
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        // Profili kapat
+        await tester.tap(find.bySemanticsLabel(AppStrings.back).first);
+        await tester.pumpAndSettle();
+
+        // Profili tekrar aç -> hâlâ "İstek Bekleniyor" olmalı
+        await tester.tap(find.text('Open Profile'));
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('bot profili: red gelince toast çıkar, buton sıfırlanır ve ikinci tur çalışır',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              builder: (context, child) => GlobalMatchRequestOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: PublicProfileScreen(
+                uid: 'bot_local:M-1000',
+                botRequestControllerFactoryForTesting: () => BotRematchController(
+                  isNormalEnd: true,
+                  random: _StubRandom(doubleValue: 0.1, intValue: 0), // 5 sn sonra red
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Tur
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(AppStrings.matchRequestDeclinedToast), findsOneWidget);
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        // 2. Tur
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 4));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('bot profili: yanıtsız kalınca (zaman aşımı) toast çıkar ve buton sıfırlanır',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              builder: (context, child) => GlobalMatchRequestOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: PublicProfileScreen(
+                uid: 'bot_local:M-1000',
+                botRequestControllerFactoryForTesting: () => BotRematchController(
+                  isNormalEnd: true,
+                  random: _StubRandom(doubleValue: 0.95), // sessiz zaman aşımı (45 sn)
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 45));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(AppStrings.matchRequestExpiredToast), findsOneWidget);
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 4));
+      } finally {
+        await client.close();
+        container.dispose();
+      }
+    });
+
+    testWidgets('bot profili: iptal edilince buton hemen Maç İsteği Gönder durumuna döner',
+        (tester) async {
+      final client = UserInboxClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        pingInterval: const Duration(minutes: 5),
+        getCurrentPresenceState: () => 'idle',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository(FakeUser('my_uid'))),
+          userInboxClientProvider.overrideWithValue(client),
+        ],
+      );
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              navigatorKey: rootNavigatorKey,
+              builder: (context, child) => GlobalMatchRequestOverlay(
+                child: child ?? const SizedBox.shrink(),
+              ),
+              home: PublicProfileScreen(
+                uid: 'bot_local:M-1000',
+                botRequestControllerFactoryForTesting: () => BotRematchController(
+                  isNormalEnd: true,
+                  random: _StubRandom(doubleValue: 0.95),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text(AppStrings.matchRequestSendAction));
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestWaitingAction), findsOneWidget);
+
+        await tester.ensureVisible(find.text(AppStrings.matchRequestCancel));
+        await tester.tap(find.text(AppStrings.matchRequestCancel));
+        await tester.pump();
+        expect(find.text(AppStrings.matchRequestSendAction), findsOneWidget);
       } finally {
         await client.close();
         container.dispose();

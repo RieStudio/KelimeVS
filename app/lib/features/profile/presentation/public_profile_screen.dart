@@ -21,6 +21,7 @@ import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../match_request/application/match_requests_notifier.dart';
 import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
+import '../../match_request/presentation/widgets/match_request_toast.dart';
 import '../application/public_profile_provider.dart';
 import '../domain/public_profile_model.dart';
 
@@ -36,10 +37,12 @@ Future<void> openPublicProfile(BuildContext context, String uid) {
 /// Başka bir oyuncunun herkese açık profil ekranı.
 class PublicProfileScreen extends ConsumerStatefulWidget {
   final String uid;
+  final BotRematchController Function()? botRequestControllerFactoryForTesting;
 
   const PublicProfileScreen({
     super.key,
     required this.uid,
+    this.botRequestControllerFactoryForTesting,
   });
 
   @override
@@ -67,13 +70,22 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     final currentState = controller.state;
     if (currentState is MatchEndRematchDeclined ||
         currentState is MatchEndRematchExpired) {
-      final toastMsg = currentState is MatchEndRematchDeclined
+      final isDeclined = currentState is MatchEndRematchDeclined;
+      final toastMsg = isDeclined
           ? AppStrings.matchRequestDeclinedToast
           : AppStrings.matchRequestExpiredToast;
-      ref.read(matchRequestToastProvider.notifier).showToast(toastMsg);
+      final iconCfg = isDeclined
+          ? matchRequestToastIconForEndStatus(MatchRequestEndStatus.declined)
+          : null;
+      ref.read(matchRequestToastProvider.notifier).showToast(
+            toastMsg,
+            isDanger: isDeclined,
+            iconAsset: iconCfg?.assetPath,
+            iconColor: iconCfg?.color,
+          );
       controller.removeListener(_onBotRequestChanged);
-      controller.dispose();
       _botRequestController = null;
+      Future.microtask(controller.dispose);
     }
     setState(() {});
   }
@@ -81,7 +93,8 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   void _startBotMatchRequest() {
     _botRequestController?.removeListener(_onBotRequestChanged);
     _botRequestController?.dispose();
-    final controller = BotRematchController(isNormalEnd: true);
+    final controller = widget.botRequestControllerFactoryForTesting?.call() ??
+        BotRematchController(isNormalEnd: true);
     controller.addListener(_onBotRequestChanged);
     _botRequestController = controller;
     controller.offerRematch();
