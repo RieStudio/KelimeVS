@@ -760,5 +760,52 @@ void main() {
       expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
       expect(find.textContaining('Bekle:'), findsNothing);
     });
+
+    testWidgets(
+      'Ödüllü buton çevrimdışıyken dokununca internet uyarısı SnackBar çıkar ve reklam yüklemesi çağrılmaz',
+      (tester) async {
+        final fakeAd = FakeAdService();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              adServiceProvider.overrideWithValue(fakeAd),
+              networkStatusProvider.overrideWith(
+                () => _FakeNetworkNotifier(NetworkStatus.offline),
+              ),
+              profileProvider.overrideWith(
+                () => _FakeProfileNotifier(
+                  const ProfileState(
+                    nickname: 'Test',
+                    isLoaded: true,
+                    adRewards: AdRewardsInfo(
+                      enabled: true,
+                      energyAmount: 1,
+                      coinsAmount: 15,
+                      energy: AdRewardQuota(remaining: 3, cap: 3),
+                      coins: AdRewardQuota(remaining: 3, cap: 3),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: CoinsTabView()),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final buttonFinder = find.byKey(const Key('coins_tab_watch_ad_button'));
+        expect(buttonFinder, findsOneWidget);
+
+        await tester.tap(buttonFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.noInternetActionError), findsOneWidget);
+        expect(fakeAd.preloadRewardedCallCount, 0);
+        expect(fakeAd.showRewardedCallCount, 0);
+      },
+    );
   });
 }

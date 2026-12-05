@@ -66,12 +66,22 @@ class StoreNotifier extends Notifier<StoreState> {
             .updateEnergy(remoteState.energy!, remoteState.serverNowMs);
       }
     } else {
-      state = state.copyWith(isLoading: false);
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: AppStrings.storeNetworkError,
+      );
     }
   }
 
   Future<void> refresh() async {
     await _loadStore();
+  }
+
+  /// Mağaza verisi boşsa ve aktif yükleme yoksa yeniden yükler.
+  Future<void> refreshIfEmpty() async {
+    if (state.items.isEmpty && !state.isLoading) {
+      await _loadStore();
+    }
   }
 
   /// Aktif sekmeyi değiştirir (Jeton · Enerji · Çerçeve)

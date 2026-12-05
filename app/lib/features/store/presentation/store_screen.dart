@@ -8,6 +8,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/coin_pill.dart';
+import '../../../core/widgets/empty_state_card.dart';
+import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/section_label.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../application/store_notifier.dart';
@@ -109,6 +111,10 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
             if (context.mounted) {
               _showSnackBar(context, res.message);
             }
+          } else if (res is StorePurchaseNetworkError) {
+            if (context.mounted) {
+              _showSnackBar(context, res.message);
+            }
           } else if (res != null) {
             if (context.mounted) {
               _showSnackBar(context, AppStrings.storeGenericError);
@@ -145,6 +151,8 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
     });
 
     final storeState = ref.watch(storeNotifierProvider);
+    final isOffline =
+        ref.watch(networkStatusProvider).status == NetworkStatus.offline;
     final profile = ref.watch(profileProvider);
     final playerName =
         (profile.nickname != null && profile.nickname!.trim().isNotEmpty)
@@ -259,6 +267,14 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                       ),
                     ),
                   )
+                else if (storeState.items.isEmpty && !isOffline)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _StoreErrorView(
+                      onRetry: () =>
+                          ref.read(storeNotifierProvider.notifier).refresh(),
+                    ),
+                  )
                 else
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(
@@ -323,6 +339,50 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                     ),
                   ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// İlk yüklemede mağaza verisi alınamadığında gösterilen hata/yenileme görünümü.
+class _StoreErrorView extends StatelessWidget {
+  final VoidCallback onRetry;
+
+  const _StoreErrorView({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      key: const Key('store_error'),
+      child: Padding(
+        padding: const EdgeInsets.all(AppDimens.screenPaddingHorizontal),
+        child: Container(
+          padding: const EdgeInsets.all(AppDimens.space24),
+          decoration: EmptyStateCard.buildDecoration(
+            borderColor: AppColors.dangerSoft,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                AppStrings.storeLoadError,
+                style: AppTextStyles.cardTitle,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppDimens.space8),
+              const Text(
+                AppStrings.networkError,
+                style: AppTextStyles.bodyText,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: AppDimens.space20),
+              SecondaryButton(
+                text: AppStrings.retry,
+                onPressed: onRetry,
+              ),
             ],
           ),
         ),

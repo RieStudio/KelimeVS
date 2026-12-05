@@ -11,7 +11,6 @@ import '../../../../core/ads/widgets/rewarded_ad_button.dart';
 import '../../../../core/config/ad_config.dart';
 import '../../../../core/icons/app_icons.dart';
 import '../../../../core/network/network_guard.dart';
-import '../../../../core/network/network_status_provider.dart';
 import '../../../profile/application/profile_notifier.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -308,6 +307,7 @@ class _EnergyDepletedBottomSheetState
                     loadStatus: loadStatus,
                     isClaiming: isClaiming,
                     onPressed: _handleWatchRewardedAd,
+                    onOfflineTap: () => ensureNetworkConnected(context, ref),
                     onLimitReachedTap: () {
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()

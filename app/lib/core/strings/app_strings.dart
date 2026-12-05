@@ -604,6 +604,7 @@ abstract final class AppStrings {
 
   // Mağaza & Avatar Çerçeveleri
   static const String storeTitle = 'Mağaza';
+  static const String storeLoadError = 'Mağaza yüklenemedi';
   static const String avatarFramesSection = 'AVATAR ÇERÇEVELERİ';
   static const String equipAction = 'Kuşan';
   static const String equippedStatus = 'Kuşanıldı';

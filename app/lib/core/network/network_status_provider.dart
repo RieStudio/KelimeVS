@@ -209,6 +209,23 @@ class BannerSuppressionNotifier extends Notifier<int> {
   }
 }
 
+final hasInitialOnlineProvider =
+    NotifierProvider<HasInitialOnlineNotifier, bool>(
+  HasInitialOnlineNotifier.new,
+);
+
+class HasInitialOnlineNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.listen<NetworkState>(networkStatusProvider, (_, next) {
+      if (next.status == NetworkStatus.online && !state) {
+        state = true;
+      }
+    });
+    return ref.read(networkStatusProvider).status == NetworkStatus.online;
+  }
+}
+
 final bannerSuppressionProvider =
     NotifierProvider<BannerSuppressionNotifier, int>(
   BannerSuppressionNotifier.new,

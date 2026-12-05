@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/theme/app_colors.dart';
 import 'package:app/core/widgets/coin_pill.dart';
@@ -38,9 +39,12 @@ class FakeStoreApiClient implements StoreApiClient {
   final Set<String> ownedItems;
   bool shouldFailPurchase;
   bool shouldFailEquip;
+  bool shouldReturnNullOnGetStore;
+  int getStoreCallCount = 0;
 
   final List<String> equipHistory = [];
   StoreEquipResult? customEquipResult;
+  StorePurchaseResult? customPurchaseResult;
 
   FakeStoreApiClient({
     this.coins = 500,
@@ -48,11 +52,17 @@ class FakeStoreApiClient implements StoreApiClient {
     Set<String>? owned,
     this.shouldFailPurchase = false,
     this.shouldFailEquip = false,
+    this.shouldReturnNullOnGetStore = false,
     this.customEquipResult,
+    this.customPurchaseResult,
   }) : ownedItems = owned ?? {'classic'};
 
   @override
   Future<StoreState?> getStore() async {
+    getStoreCallCount++;
+    if (shouldReturnNullOnGetStore) {
+      return null;
+    }
     const catalog = [
       ('classic', 'Klasik', 0),
       ('mint', 'Nane', 100),
@@ -84,6 +94,9 @@ class FakeStoreApiClient implements StoreApiClient {
 
   @override
   Future<StorePurchaseResult> purchaseItem(String itemId) async {
+    if (customPurchaseResult != null) {
+      return customPurchaseResult!;
+    }
     if (shouldFailPurchase) {
       return const StorePurchaseNotEnoughCoins();
     }
@@ -928,6 +941,100 @@ void main() {
       await tester.pumpAndSettle();
       expect(buyCalls, equals(1));
     });
+
+    testWidgets(
+      'ilk yüklemede mağaza verisi alınamazsa hata görünümü çıkar ve Tekrar Dene ile yeniden yüklenir',
+      (tester) async {
+        final fakeClient = FakeStoreApiClient(
+          shouldReturnNullOnGetStore: true,
+        );
+        await tester.pumpWidget(createStoreScreen(storeClient: fakeClient));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('store_error')), findsOneWidget);
+        expect(find.text(AppStrings.storeLoadError), findsOneWidget);
+        expect(find.text(AppStrings.networkError), findsOneWidget);
+        expect(fakeClient.getStoreCallCount, equals(1));
+
+        // Ağ düzelir ve kullanıcı "Tekrar Dene"ye basar
+        fakeClient.shouldReturnNullOnGetStore = false;
+        await tester.tap(find.text(AppStrings.retry));
+        await tester.pumpAndSettle();
+
+        expect(fakeClient.getStoreCallCount, equals(2));
+        expect(find.byKey(const Key('store_error')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('store_frame_classic')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'çerçeve satın almada StorePurchaseNetworkError özel ağ hatası mesajını gösterir',
+      (tester) async {
+        final fakeClient = FakeStoreApiClient(
+          coins: 500,
+          customPurchaseResult: const StorePurchaseNetworkError(
+            AppStrings.storeNetworkError,
+          ),
+        );
+        await tester.pumpWidget(createStoreScreen(storeClient: fakeClient));
+        await tester.pumpAndSettle();
+
+        final mintCard = find.byKey(const ValueKey('store_frame_mint'));
+        final buyButton = find.descendant(
+          of: mintCard,
+          matching: find.byKey(const ValueKey('buy_mint')),
+        );
+        await tester.ensureVisible(buyButton);
+        await tester.pumpAndSettle();
+        await tester.tap(buyButton);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.text('${AppStrings.buyAction} (100${AppStrings.coinSuffix})'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.storeNetworkError), findsOneWidget);
+        expect(find.text(AppStrings.storeGenericError), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'çevrimdışıyken mağaza verisi yoksa _StoreErrorView gösterilmez',
+      (tester) async {
+        final fakeClient = FakeStoreApiClient(
+          shouldReturnNullOnGetStore: true,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+              storeApiClientProvider.overrideWithValue(fakeClient),
+              profileApiClientProvider.overrideWithValue(FakeProfileApiClient()),
+              profileRepositoryProvider.overrideWithValue(
+                FakeProfileRepository(),
+              ),
+              networkStatusProvider.overrideWith(
+                () => _OfflineNetworkStatusNotifier(),
+              ),
+            ],
+            child: const MaterialApp(home: StoreScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('store_error')), findsNothing);
+        expect(find.text(AppStrings.storeLoadError), findsNothing);
+      },
+    );
   });
+}
+
+class _OfflineNetworkStatusNotifier extends NetworkStatusNotifier {
+  @override
+  NetworkState build() => const NetworkState(status: NetworkStatus.offline);
 }
 

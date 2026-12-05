@@ -26,6 +26,7 @@ class RewardedAdActionButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final VoidCallback? onNotReadyTap;
   final VoidCallback? onLimitReachedTap;
+  final VoidCallback? onOfflineTap;
   final Key? buttonKey;
   final bool enableCooldownTicker;
 
@@ -43,6 +44,7 @@ class RewardedAdActionButton extends StatefulWidget {
     this.onPressed,
     this.onNotReadyTap,
     this.onLimitReachedTap,
+    this.onOfflineTap,
     this.buttonKey,
     this.enableCooldownTicker = true,
   });
@@ -139,7 +141,9 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
         : AppColors.muted;
 
     VoidCallback? handleTap;
-    if (limitReached && widget.isOnline) {
+    if (!widget.isOnline) {
+      handleTap = widget.onOfflineTap;
+    } else if (limitReached && widget.isOnline) {
       handleTap = widget.onLimitReachedTap;
     } else if (isInteractive) {
       handleTap = isReady ? widget.onPressed : widget.onNotReadyTap;

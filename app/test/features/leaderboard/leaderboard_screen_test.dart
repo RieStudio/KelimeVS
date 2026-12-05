@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/theme/app_colors.dart';
 import 'package:app/core/theme/app_dimens.dart';
@@ -776,6 +777,101 @@ void main() {
         expect(find.byType(MatchmakingScreen), findsNothing);
         expect(find.byKey(const Key('leaderboard_screen')), findsOneWidget);
         expect(find.byKey(const Key('leaderboard_empty')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'hata görünümü (_ErrorView) gösterilirken GlobalOfflineBanner bastırılır',
+      (tester) async {
+        late WidgetRef savedRef;
+        final fakeClient = FakeLeaderboardApiClient(
+          errorToThrow: Exception('Bağlantı hatası'),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              leaderboardApiClientProvider.overrideWithValue(fakeClient),
+              profileProvider.overrideWith(
+                () => _TestProfileNotifier(
+                  const ProfileState(nickname: 'Ben', isLoaded: true),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: Consumer(
+                builder: (context, ref, _) {
+                  savedRef = ref;
+                  return const LeaderboardScreen();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('leaderboard_error')), findsOneWidget);
+        expect(savedRef.read(isOfflineBannerSuppressedProvider), isTrue);
+      },
+    );
+
+    testWidgets(
+      'senkron hata kartı (_SyncErrorBanner) gösterilirken GlobalOfflineBanner bastırılır',
+      (tester) async {
+        late WidgetRef savedRef;
+        final fakeClient = FakeLeaderboardApiClient(
+          dataToReturn: const LeaderboardData(
+            weekKey: '2026-W42',
+            endsAt: 1792357200000,
+            top: [
+              LeaderboardEntry(
+                rank: 1,
+                uid: 'u1',
+                nickname: 'Birinci',
+                frame: 'classic',
+                wins: 10,
+                isMe: true,
+              ),
+            ],
+            me: null,
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              leaderboardApiClientProvider.overrideWithValue(fakeClient),
+              profileProvider.overrideWith(
+                () => _TestProfileNotifier(
+                  const ProfileState(nickname: 'Ben', isLoaded: true),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: Consumer(
+                builder: (context, ref, _) {
+                  savedRef = ref;
+                  return const LeaderboardScreen();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Veri sorunsuzken banner bastırılmamalı
+        expect(savedRef.read(isOfflineBannerSuppressedProvider), isFalse);
+
+        // Yenileme başarısız olursa _SyncErrorBanner çıkar ve genel banner bastırılır
+        fakeClient.errorToThrow = Exception('Senkron hatası');
+        await savedRef.read(leaderboardNotifierProvider.notifier).refresh();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('leaderboard_sync_error_banner')),
+          findsOneWidget,
+        );
+        expect(savedRef.read(isOfflineBannerSuppressedProvider), isTrue);
       },
     );
   });

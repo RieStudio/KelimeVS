@@ -214,6 +214,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                   loadStatus: loadStatus,
                   isClaiming: isClaiming,
                   onPressed: _handleWatchRewardedAd,
+                  onOfflineTap: () => ensureNetworkConnected(context, ref),
                   onLimitReachedTap: () =>
                       _showSnackBar(AppStrings.adRewardEnergyLimitToast),
                   onNotReadyTap: () {

@@ -34,12 +34,68 @@ void _navigateToOwnProfile(BuildContext context, WidgetRef ref) {
 }
 
 /// DESIGN.md Bölüm 7 & GDD 5.4: Haftalık Liderlik Tablosu
-class LeaderboardScreen extends ConsumerWidget {
+class LeaderboardScreen extends ConsumerStatefulWidget {
   const LeaderboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LeaderboardScreen> createState() => _LeaderboardScreenState();
+}
+
+class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
+  late final BannerSuppressionNotifier _suppressionNotifier;
+  bool _isSuppressingBanner = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _suppressionNotifier = ref.read(bannerSuppressionProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    if (_isSuppressingBanner) {
+      _suppressionNotifier.unsuppress();
+      _isSuppressingBanner = false;
+    }
+    super.dispose();
+  }
+
+  void _syncBannerSuppression({
+    required bool isVisible,
+    required AsyncValue<LeaderboardData> leaderboardAsync,
+    required Object? syncError,
+  }) {
+    final showsErrorView = !leaderboardAsync.hasValue &&
+        !leaderboardAsync.isLoading &&
+        leaderboardAsync.hasError;
+    final showsSyncBanner = leaderboardAsync.hasValue &&
+        leaderboardAsync.value!.top.isNotEmpty &&
+        syncError != null;
+    final shouldSuppress = isVisible && (showsErrorView || showsSyncBanner);
+
+    if (shouldSuppress != _isSuppressingBanner) {
+      _isSuppressingBanner = shouldSuppress;
+      if (shouldSuppress) {
+        _suppressionNotifier.suppress();
+      } else {
+        _suppressionNotifier.unsuppress();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final leaderboardAsync = ref.watch(leaderboardNotifierProvider);
+    final syncError = ref.watch(leaderboardSyncErrorProvider);
+    final inMainShell =
+        context.findAncestorWidgetOfExactType<IndexedStack>() != null;
+    final isVisible = !inMainShell || ref.watch(bottomNavIndexProvider) == 1;
+    _syncBannerSuppression(
+      isVisible: isVisible,
+      leaderboardAsync: leaderboardAsync,
+      syncError: syncError,
+    );
+
     final canPop = Navigator.of(context).canPop();
 
     return Scaffold(

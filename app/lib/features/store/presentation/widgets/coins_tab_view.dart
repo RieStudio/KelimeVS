@@ -98,6 +98,7 @@ class CoinsTabView extends StatelessWidget {
                   loadStatus: loadStatus,
                   isClaiming: isClaiming,
                   onPressed: () => _handleWatchCoinsAd(context, ref),
+                  onOfflineTap: () => ensureNetworkConnected(context, ref),
                   onLimitReachedTap: () {
                     ScaffoldMessenger.of(context)
                       ..hideCurrentSnackBar()

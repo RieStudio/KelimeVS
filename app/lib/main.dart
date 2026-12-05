@@ -31,6 +31,7 @@ import 'features/match_request/presentation/global_match_request_overlay.dart';
 import 'features/profile/application/profile_notifier.dart';
 import 'features/profile/presentation/onboarding_nickname_screen.dart';
 import 'features/profile/presentation/profile_screen.dart';
+import 'features/store/application/store_notifier.dart';
 import 'features/store/presentation/store_screen.dart';
 import 'firebase_options.dart';
 
@@ -76,9 +77,12 @@ class KelimeVSApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final networkState = ref.watch(networkStatusProvider);
+    final hasInitialOnline = ref.watch(hasInitialOnlineProvider);
     final isSuppressed = ref.watch(isOfflineBannerSuppressedProvider);
     final showBanner =
-        networkState.status == NetworkStatus.offline && !isSuppressed;
+        hasInitialOnline &&
+        networkState.status == NetworkStatus.offline &&
+        !isSuppressed;
 
     return MaterialApp(
       title: 'KelimeVS',
@@ -147,6 +151,7 @@ class _MainShellState extends ConsumerState<MainShell>
   StreamSubscription<User?>? _authSubscription;
   bool _hasVisitedLeaderboard = false;
   bool _hasInitialOnline = false;
+  bool _isOfflineSplashShown = false;
   UserInboxLifecycleCoordinator? _userInboxCoordinator;
 
   @override
@@ -224,6 +229,7 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.invalidate(leaderboardNotifierProvider);
     ref.read(matchReconcilerProvider).reconcile();
     _processPendingSoloMatches();
+    unawaited(ref.read(storeNotifierProvider.notifier).refreshIfEmpty());
   }
 
   @override
@@ -263,23 +269,48 @@ class _MainShellState extends ConsumerState<MainShell>
         if (!_hasInitialOnline) {
           setState(() {
             _hasInitialOnline = true;
+            _isOfflineSplashShown = false;
           });
           _retryStartupSequence();
         } else if (prev?.status == NetworkStatus.offline) {
           _onNetworkRestored();
         }
+      } else if (!_hasInitialOnline &&
+          next.status == NetworkStatus.offline &&
+          !_isOfflineSplashShown) {
+        setState(() {
+          _isOfflineSplashShown = true;
+        });
       }
     });
 
     if (networkState.status == NetworkStatus.online && !_hasInitialOnline) {
       _hasInitialOnline = true;
+      _isOfflineSplashShown = false;
+    } else if (!_hasInitialOnline && networkState.status == NetworkStatus.offline) {
+      _isOfflineSplashShown = true;
     }
 
     // DESIGN.md 6b: Açılışta internet yoksa tam ekran OfflineSplashScreen
-    if (!_hasInitialOnline && networkState.status == NetworkStatus.offline) {
+    if (!_hasInitialOnline &&
+        (networkState.status == NetworkStatus.offline ||
+            (_isOfflineSplashShown &&
+                networkState.status == NetworkStatus.checking))) {
       return OfflineSplashScreen(
         isChecking: networkState.status == NetworkStatus.checking,
         onRetry: () => ref.read(networkStatusProvider.notifier).refresh(),
+      );
+    }
+
+    // İlk bağlantı durumu henüz netleşmemişken ara ekran (WelcomeScreen vb.) çakmasın
+    if (!_hasInitialOnline && networkState.status == NetworkStatus.checking) {
+      return const Scaffold(
+        backgroundColor: AppColors.surface,
+        body: Center(
+          child: CircularProgressIndicator(
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+          ),
+        ),
       );
     }
 
