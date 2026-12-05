@@ -6,6 +6,7 @@ import { resolveDisplayName } from './displayName';
 export { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry };
 
 export const LEADERBOARD_TOP_LIMIT = 100;
+export const LEADERBOARD_TOP_CACHE_TTL_MS = 30_000;
 export const DEFAULT_PAIR_WIN_CAP = 20;
 
 export interface LeaderboardEntry {
@@ -47,11 +48,30 @@ export interface RecordMatchResultResult {
   readonly capped?: boolean;
 }
 
+interface CachedLeaderboardTopItem {
+  readonly rank: number;
+  readonly uid: string;
+  readonly nickname: string;
+  readonly wins: number;
+  readonly frame: string;
+}
+
+interface TopCacheEntry {
+  readonly weekKey: string;
+  readonly cachedAtMs: number;
+  readonly items: readonly CachedLeaderboardTopItem[];
+}
+
 export class Leaderboard extends DurableObject<Env> {
   private initialized = false;
+  private topCache: TopCacheEntry | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+  }
+
+  private invalidateTopCache(): void {
+    this.topCache = null;
   }
 
   private get pairWinCap(): number {
@@ -132,6 +152,8 @@ export class Leaderboard extends DurableObject<Env> {
       'DELETE FROM pair_wins WHERE week_key < ?',
       weekCutoffInfo.weekKey
     );
+
+    this.invalidateTopCache();
   }
 
   /**
@@ -240,8 +262,9 @@ export class Leaderboard extends DurableObject<Env> {
       nowMs
     );
 
-    // 6. Veri temizliği
+    // 6. Veri temizliği (önbelleği de geçersiz kılar)
     this.cleanupOldData(nowMs);
+    this.invalidateTopCache();
 
     // 7. Tek alarm: sonraki temizlik alarmı yoksa 24 saat sonrasına kur
     const existingAlarm = await this.ctx.storage.getAlarm();
@@ -266,6 +289,7 @@ export class Leaderboard extends DurableObject<Env> {
       effectiveUid,
       effectiveUid
     );
+    this.invalidateTopCache();
   }
 
   /**
@@ -281,6 +305,7 @@ export class Leaderboard extends DurableObject<Env> {
       trimmed,
       uid
     );
+    this.invalidateTopCache();
   }
 
   /**
@@ -296,6 +321,7 @@ export class Leaderboard extends DurableObject<Env> {
       trimmed,
       uid
     );
+    this.invalidateTopCache();
   }
 
   /**
@@ -348,6 +374,9 @@ export class Leaderboard extends DurableObject<Env> {
       inserted++;
     }
 
+    if (inserted > 0) {
+      this.invalidateTopCache();
+    }
     return { inserted };
   }
 
@@ -367,6 +396,7 @@ export class Leaderboard extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       "DELETE FROM pair_wins WHERE winner_uid LIKE 'seed_%' OR loser_uid LIKE 'seed_%'"
     );
+    this.invalidateTopCache();
 
     return { deleted: count };
   }
@@ -393,6 +423,7 @@ export class Leaderboard extends DurableObject<Env> {
       cleanUid,
       cleanUid
     );
+    this.invalidateTopCache();
 
     return { deleted: count };
   }
@@ -408,72 +439,135 @@ export class Leaderboard extends DurableObject<Env> {
     const weekKey = weekInfo.weekKey;
     const endsAt = weekInfo.endsAtMs;
 
-    const topCursor = this.ctx.storage.sql.exec<{
-      rank: number;
-      uid: string;
-      nickname: string;
-      wins: number;
-      frame: string | null;
-    }>(
-      `WITH ranked AS (
-        SELECT
-          uid,
-          nickname,
-          wins,
-          losses,
-          reached_at,
-          frame,
-          ROW_NUMBER() OVER (
-            ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
-          ) as rank
-        FROM week_wins
-        WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
-      )
-      SELECT rank, uid, nickname, wins, frame FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
-      weekKey
-    );
+    const isCacheValid =
+      this.topCache !== null &&
+      this.topCache.weekKey === weekKey &&
+      nowMs >= this.topCache.cachedAtMs &&
+      nowMs - this.topCache.cachedAtMs < LEADERBOARD_TOP_CACHE_TTL_MS;
 
-    const topRows = topCursor.toArray();
-    const top: LeaderboardEntry[] = topRows.map((r) => ({
-      rank: Number(r.rank),
-      uid: String(r.uid),
-      nickname: resolveDisplayName({
-        nickname: r.nickname,
-        uid: r.uid,
-      }),
-      wins: Number(r.wins),
-      isMe: callerUid ? r.uid === callerUid : false,
-      frame: r.frame || 'classic',
-    }));
-
-    let me: LeaderboardMe | null = null;
-    if (callerUid && callerUid.trim().length > 0) {
-      const meCursor = this.ctx.storage.sql.exec<{
+    let cachedItems: readonly CachedLeaderboardTopItem[];
+    if (isCacheValid && this.topCache !== null) {
+      cachedItems = this.topCache.items;
+    } else {
+      const topCursor = this.ctx.storage.sql.exec<{
         rank: number;
+        uid: string;
+        nickname: string;
         wins: number;
+        frame: string | null;
       }>(
         `WITH ranked AS (
           SELECT
             uid,
+            nickname,
             wins,
             losses,
             reached_at,
+            frame,
             ROW_NUMBER() OVER (
               ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
             ) as rank
           FROM week_wins
           WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
         )
-        SELECT rank, wins FROM ranked WHERE uid = ? LIMIT 1`,
-        weekKey,
-        callerUid.trim()
+        SELECT rank, uid, nickname, wins, frame FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
+        weekKey
       );
-      const meRows = meCursor.toArray();
-      if (meRows.length > 0) {
+
+      const topRows = topCursor.toArray();
+      cachedItems = topRows.map((r) => ({
+        rank: Number(r.rank),
+        uid: String(r.uid),
+        nickname: resolveDisplayName({
+          nickname: r.nickname,
+          uid: r.uid,
+        }),
+        wins: Number(r.wins),
+        frame: r.frame || 'classic',
+      }));
+
+      this.topCache = {
+        weekKey,
+        cachedAtMs: nowMs,
+        items: cachedItems,
+      };
+    }
+
+    const top: LeaderboardEntry[] = cachedItems.map((item) => ({
+      rank: item.rank,
+      uid: item.uid,
+      nickname: item.nickname,
+      wins: item.wins,
+      isMe: callerUid ? item.uid === callerUid : false,
+      frame: item.frame,
+    }));
+
+    let me: LeaderboardMe | null = null;
+    const cleanCallerUid = callerUid?.trim();
+    if (cleanCallerUid && cleanCallerUid.length > 0) {
+      const topMatch = cachedItems.find((item) => item.uid === cleanCallerUid);
+      if (topMatch) {
         me = {
-          rank: Number(meRows[0].rank),
-          wins: Number(meRows[0].wins),
+          rank: topMatch.rank,
+          wins: topMatch.wins,
         };
+      } else {
+        const userRows = this.ctx.storage.sql
+          .exec<{
+            wins: number;
+            losses: number;
+            reached_at: number;
+            nickname: string | null;
+          }>(
+            'SELECT wins, losses, reached_at, nickname FROM week_wins WHERE week_key = ? AND uid = ? LIMIT 1',
+            weekKey,
+            cleanCallerUid
+          )
+          .toArray();
+
+        if (userRows.length > 0) {
+          const userRow = userRows[0];
+          const uWins = Number(userRow.wins);
+          const uLosses = Number(userRow.losses);
+          const uReachedAt = Number(userRow.reached_at);
+          const hasValidNickname =
+            userRow.nickname !== null && userRow.nickname.trim().length > 0;
+
+          if (uWins > 0 && hasValidNickname) {
+            const aheadRows = this.ctx.storage.sql
+              .exec<{ aheadCount: number }>(
+                `SELECT COUNT(*) as aheadCount
+                FROM week_wins
+                WHERE week_key = ?
+                  AND wins > 0
+                  AND nickname IS NOT NULL
+                  AND TRIM(nickname) != ''
+                  AND (
+                    wins > ?
+                    OR (wins = ? AND losses < ?)
+                    OR (wins = ? AND losses = ? AND reached_at < ?)
+                    OR (wins = ? AND losses = ? AND reached_at = ? AND uid < ?)
+                  )`,
+                weekKey,
+                uWins,
+                uWins,
+                uLosses,
+                uWins,
+                uLosses,
+                uReachedAt,
+                uWins,
+                uLosses,
+                uReachedAt,
+                cleanCallerUid
+              )
+              .toArray();
+
+            me = {
+              rank: 1 + Number(aheadRows[0]?.aheadCount ?? 0),
+              wins: uWins,
+            };
+          }
+        }
       }
     }
 

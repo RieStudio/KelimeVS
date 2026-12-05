@@ -12,7 +12,12 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { Leaderboard, getIstanbulWeekInfo, LEADERBOARD_TOP_LIMIT } from '../src/leaderboard';
+import {
+  Leaderboard,
+  getIstanbulWeekInfo,
+  LEADERBOARD_TOP_LIMIT,
+  LEADERBOARD_TOP_CACHE_TTL_MS,
+} from '../src/leaderboard';
 import type { Env } from '../src/index';
 
 function createMockCtx() {
@@ -803,6 +808,330 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
     expect(afterClear.top).toHaveLength(1);
     expect(afterClear.top[0].nickname).toBe('GercekOyuncu');
     expect(afterClear.top[0].isMe).toBe(true);
+  });
+});
+
+describe('Leaderboard - ME Optimizasyonu, DO Top Önbelleği ve Eşdeğerlik', () => {
+  function createSpiedMockCtx() {
+    const ctx = createMockCtx();
+    const queries: string[] = [];
+    const origExec = (ctx.storage as any).sql.exec;
+    (ctx.storage as any).sql.exec = function (query: string, ...bindings: any[]) {
+      queries.push(query.trim());
+      return origExec.call(this, query, ...bindings);
+    };
+    return { ctx, queries };
+  }
+
+  function runLegacyReferenceQuery(
+    ctx: DurableObjectState,
+    weekKey: string,
+    callerUid?: string
+  ) {
+    const sql = (ctx.storage as any).sql;
+    const topRows = sql
+      .exec(
+        `WITH ranked AS (
+          SELECT
+            uid,
+            nickname,
+            wins,
+            losses,
+            reached_at,
+            frame,
+            ROW_NUMBER() OVER (
+              ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
+            ) as rank
+          FROM week_wins
+          WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
+        )
+        SELECT rank, uid, nickname, wins, frame FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
+        weekKey
+      )
+      .toArray() as Array<{
+      rank: number;
+      uid: string;
+      nickname: string;
+      wins: number;
+      frame: string | null;
+    }>;
+
+    const top = topRows.map((r) => ({
+      rank: Number(r.rank),
+      uid: String(r.uid),
+      nickname: r.nickname,
+      wins: Number(r.wins),
+      isMe: callerUid ? r.uid === callerUid : false,
+      frame: r.frame || 'classic',
+    }));
+
+    let me: { rank: number; wins: number } | null = null;
+    if (callerUid && callerUid.trim().length > 0) {
+      const meRows = sql
+        .exec(
+          `WITH ranked AS (
+            SELECT
+              uid,
+              wins,
+              losses,
+              reached_at,
+              ROW_NUMBER() OVER (
+                ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
+              ) as rank
+            FROM week_wins
+            WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
+          )
+          SELECT rank, wins FROM ranked WHERE uid = ? LIMIT 1`,
+          weekKey,
+          callerUid.trim()
+        )
+        .toArray() as Array<{ rank: number; wins: number }>;
+
+      if (meRows.length > 0) {
+        me = {
+          rank: Number(meRows[0].rank),
+          wins: Number(meRows[0].wins),
+        };
+      }
+    }
+
+    return { top, me };
+  }
+
+  it('1. Eşdeğerlik: beraberlikler (wins/losses/reached_at/uid), wins=0, boş takma ad ve çoklu haftada eski sorgu ile birebir aynı sonuç döner', async () => {
+    const ctx = createMockCtx();
+    const env = createEnv();
+    const lb = new Leaderboard(ctx, env);
+    const week1Ms = new Date('2026-10-14T12:00:00Z').getTime();
+    const week2Ms = new Date('2026-10-21T12:00:00Z').getTime();
+
+    // Şema oluşsun
+    await lb.getLeaderboard(undefined, week1Ms);
+
+    const sql = (ctx.storage as any).sql;
+    const week1Key = getIstanbulWeekInfo(new Date(week1Ms)).weekKey;
+    const week2Key = getIstanbulWeekInfo(new Date(week2Ms)).weekKey;
+
+    // 105 uygun oyuncu + wins=0 + boş/whitespace nickname + 2. hafta oyuncuları
+    for (let i = 1; i <= 105; i++) {
+      const uid = `u_${String(i).padStart(3, '0')}`;
+      // Çeşitli eşitlik grupları oluştur
+      let wins = 20;
+      let losses = 5;
+      let reachedAt = week1Ms + i * 100;
+
+      if (i <= 5) {
+        wins = 50;
+        losses = i % 2; // 0 ve 1 beraberlikleri
+        reachedAt = week1Ms + (i <= 3 ? 1000 : 2000); // Aynı wins+losses+reached_at -> uid ayrımı
+      } else if (i <= 15) {
+        wins = 40;
+        losses = 2;
+        reachedAt = week1Ms + 5000; // Tamamı uid ASC ile ayrışır
+      } else {
+        wins = Math.max(1, 35 - Math.floor(i / 4));
+        losses = i % 4;
+      }
+
+      sql.exec(
+        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        week1Key,
+        uid,
+        `Player_${i}`,
+        wins,
+        losses,
+        reachedAt,
+        i % 2 === 0 ? 'sakura' : 'classic'
+      );
+    }
+
+    // Uygun olmayan kayıtlar
+    sql.exec(
+      `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
+       VALUES (?, 'zero_wins', 'ZeroPlayer', 0, 5, ?, 'classic')`,
+      week1Key,
+      week1Ms
+    );
+    sql.exec(
+      `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
+       VALUES (?, 'blank_nick', '   ', 99, 0, ?, 'classic')`,
+      week1Key,
+      week1Ms
+    );
+    sql.exec(
+      `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
+       VALUES (?, 'null_nick', NULL, 99, 0, ?, 'classic')`,
+      week1Key,
+      week1Ms
+    );
+
+    // 2. hafta kaydı
+    sql.exec(
+      `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
+       VALUES (?, 'w2_user', 'Week2Player', 10, 0, ?, 'vine')`,
+      week2Key,
+      week2Ms
+    );
+
+    const callersToCheck = [
+      undefined,
+      'u_001',
+      'u_004',
+      'u_010',
+      'u_100',
+      'u_101',
+      'u_105',
+      'zero_wins',
+      'blank_nick',
+      'null_nick',
+      'non_existent',
+    ];
+
+    for (let idx = 0; idx < callersToCheck.length; idx++) {
+      const caller = callersToCheck[idx];
+      // Her kontrolü önbellek dışından taze okumayla da doğrulamak için TTL aşımıyla çağır
+      const t = week1Ms + (idx + 1) * (LEADERBOARD_TOP_CACHE_TTL_MS + 1000);
+      const actual = await lb.getLeaderboard(caller, t);
+      const expected = runLegacyReferenceQuery(ctx, week1Key, caller);
+
+      expect(actual.weekKey).toBe(week1Key);
+      expect(actual.top).toEqual(expected.top);
+      expect(actual.me).toEqual(expected.me);
+    }
+
+    // 2. hafta kontrolü
+    const actualW2 = await lb.getLeaderboard('w2_user', week2Ms);
+    const expectedW2 = runLegacyReferenceQuery(ctx, week2Key, 'w2_user');
+    expect(actualW2.weekKey).toBe(week2Key);
+    expect(actualW2.top).toEqual(expectedW2.top);
+    expect(actualW2.me).toEqual(expectedW2.me);
+  });
+
+  it('2. ME sorgusu: top içindeki kullanıcı için ikinci SQL çalışmaz, top dışı için doğru sıra döner, uygunsuz kullanıcıda me null olur', async () => {
+    const { ctx, queries } = createSpiedMockCtx();
+    const env = createEnv();
+    const lb = new Leaderboard(ctx, env);
+    const nowMs = new Date('2026-10-14T12:00:00Z').getTime();
+
+    const entries = Array.from({ length: 105 }, (_, i) => ({
+      uid: `seed_${String(i + 1).padStart(3, '0')}`,
+      nickname: `Test ${i + 1}`,
+      wins: 200 - i,
+      losses: 0,
+      reachedAt: nowMs + i,
+      frame: 'classic',
+    }));
+    await lb.seedUsers(entries, nowMs);
+
+    // İlk 100 içinde (seed_005 -> rank 5): cache miss olduğu için sadece 1 adet top sorgusu çalışmalı, me sorgusu çalışmamalı
+    queries.length = 0;
+    const resInTop = await lb.getLeaderboard('seed_005', nowMs);
+    expect(resInTop.me).toEqual({ rank: 5, wins: 196 });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('ROW_NUMBER()');
+
+    // Aynı kullanıcı tekrar çağrıldığında (cache hit): 0 SQL sorgusu
+    queries.length = 0;
+    const resInTopCached = await lb.getLeaderboard('seed_005', nowMs + 1000);
+    expect(resInTopCached.me).toEqual({ rank: 5, wins: 196 });
+    expect(queries).toHaveLength(0);
+
+    // Top dışında (seed_103 -> rank 103): top cache hit olur, sadece PK + COUNT(*) çalışır (ROW_NUMBER çalışmaz)
+    queries.length = 0;
+    const resOutTop = await lb.getLeaderboard('seed_103', nowMs + 2000);
+    expect(resOutTop.me).toEqual({ rank: 103, wins: 98 });
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain('SELECT wins, losses, reached_at, nickname FROM week_wins');
+    expect(queries[1]).toContain('SELECT COUNT(*) as aheadCount');
+
+    // Olmayan kullanıcı: top cache hit + sadece PK sorgusu (COUNT çalışmaz)
+    queries.length = 0;
+    const resMissing = await lb.getLeaderboard('missing_user', nowMs + 3000);
+    expect(resMissing.me).toBeNull();
+    expect(queries).toHaveLength(1);
+  });
+
+  it('3. Önbellek: TTL, hafta değişimi, isMe ayrımı ve tüm yazma metotlarında geçersiz kılma', async () => {
+    const { ctx, queries } = createSpiedMockCtx();
+    const env = createEnv();
+    const lb = new Leaderboard(ctx, env);
+    const nowMs = new Date('2026-10-14T12:00:00Z').getTime();
+
+    await lb.recordMatchResult({
+      matchId: 'm1',
+      winnerUid: 'alice',
+      winnerNickname: 'Alice',
+      loserUid: 'bob',
+      loserNickname: 'Bob',
+      finishedAtMs: nowMs,
+      winnerFrame: 'classic',
+    });
+
+    // 1. çağrı (cache miss -> 1 SQL)
+    queries.length = 0;
+    const r1 = await lb.getLeaderboard('alice', nowMs);
+    expect(queries).toHaveLength(1);
+    expect(r1.top[0].isMe).toBe(true);
+    expect(r1.me).toEqual({ rank: 1, wins: 1 });
+
+    // 2. çağrı farklı kullanıcı ile (cache hit -> 0 top SQL, isMe doğru ayrılır)
+    queries.length = 0;
+    const r2 = await lb.getLeaderboard('bob', nowMs + 5000);
+    // bob top'ta olmadığı için (0 win) sadece PK sorgusu çalışır, top sorgusu çalışmaz
+    expect(queries.some((q) => q.includes('ROW_NUMBER()'))).toBe(false);
+    expect(r2.top[0].isMe).toBe(false);
+    expect(r2.me).toBeNull();
+
+    // Başka bir top-100 kullanıcısı eklemeden önce bob'a maç kazandır -> recordMatchResult cache'i sıfırlar
+    await lb.recordMatchResult({
+      matchId: 'm2',
+      winnerUid: 'bob',
+      winnerNickname: 'Bob',
+      loserUid: 'alice',
+      loserNickname: 'Alice',
+      finishedAtMs: nowMs + 6000,
+    });
+    queries.length = 0;
+    const rAfterMatch = await lb.getLeaderboard('bob', nowMs + 7000);
+    expect(queries.some((q) => q.includes('ROW_NUMBER()'))).toBe(true);
+    expect(rAfterMatch.top).toHaveLength(2);
+    expect(rAfterMatch.top.find((e) => e.uid === 'bob')?.isMe).toBe(true);
+    expect(rAfterMatch.top.find((e) => e.uid === 'alice')?.isMe).toBe(false);
+
+    // updateNickname -> cache'i sıfırlar
+    await lb.updateNickname('bob', 'Bobby');
+    const rAfterNick = await lb.getLeaderboard('bob', nowMs + 8000);
+    expect(rAfterNick.top.find((e) => e.uid === 'bob')?.nickname).toBe('Bobby');
+
+    // updateFrame -> cache'i sıfırlar
+    await lb.updateFrame('bob', 'sakura');
+    const rAfterFrame = await lb.getLeaderboard('bob', nowMs + 9000);
+    expect(rAfterFrame.top.find((e) => e.uid === 'bob')?.frame).toBe('sakura');
+
+    // deleteUserData -> cache'i sıfırlar
+    await lb.deleteUserData('bob');
+    const rAfterDelete = await lb.getLeaderboard('alice', nowMs + 10000);
+    expect(rAfterDelete.top).toHaveLength(1);
+    expect(rAfterDelete.top[0].uid).toBe('alice');
+
+    // TTL dolunca (30 sn) yeniden SQL çalışır
+    queries.length = 0;
+    await lb.getLeaderboard('alice', nowMs + 10000 + LEADERBOARD_TOP_CACHE_TTL_MS - 1);
+    expect(queries).toHaveLength(0);
+
+    queries.length = 0;
+    await lb.getLeaderboard('alice', nowMs + 10000 + LEADERBOARD_TOP_CACHE_TTL_MS);
+    expect(queries).toHaveLength(1);
+
+    // Hafta değişince eski hafta önbelleği kullanılmaz (top sorgusu + alice top'ta olmadığı için PK sorgusu)
+    const nextWeekMs = nowMs + 7 * 86400 * 1000;
+    queries.length = 0;
+    const rNextWeek = await lb.getLeaderboard('alice', nextWeekMs);
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain('ROW_NUMBER()');
+    expect(rNextWeek.weekKey).not.toBe(rAfterDelete.weekKey);
+    expect(rNextWeek.top).toEqual([]);
   });
 });
 
