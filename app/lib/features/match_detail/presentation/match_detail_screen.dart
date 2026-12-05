@@ -18,6 +18,7 @@ import '../../../../core/widgets/result_badge.dart';
 import '../../game/application/match_providers.dart';
 import '../../game/application/objection_provider.dart';
 import '../../game/domain/attempt_text_sanitizer.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../game/domain/history/match_history_entry.dart';
 import '../../game/domain/match/match_events.dart';
 import '../../game/domain/match/match_state.dart';
@@ -344,10 +345,12 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
               final isSelf = oppUid != null &&
                   oppUid.isNotEmpty &&
                   ref.read(isCurrentUserProvider(oppUid));
-              final canOpenProfile = oppUid != null &&
-                  oppUid.trim().isNotEmpty &&
-                  !isBot &&
-                  !isSelf;
+              final effectiveProfileUid = isBot
+                  ? BotProfileGenerator.syntheticUid(oppDisplayName)
+                  : oppUid;
+              final canOpenProfile = effectiveProfileUid != null &&
+                  effectiveProfileUid.trim().isNotEmpty &&
+                  (isBot || !isSelf);
 
               final opponentColumn = Column(
                 mainAxisSize: MainAxisSize.min,
@@ -409,7 +412,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                 label: AppStrings.openProfileSemantic(oppDisplayName),
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => openPublicProfile(context, oppUid),
+                  onTap: () => openPublicProfile(context, effectiveProfileUid),
                   child: opponentColumn,
                 ),
               );

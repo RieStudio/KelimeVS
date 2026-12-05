@@ -11,6 +11,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/empty_state_card.dart';
 import '../../../core/widgets/secondary_button.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../application/blocked_users_notifier.dart';
 import '../domain/blocked_user_model.dart';
 
@@ -140,7 +141,10 @@ class BlockedUsersScreen extends ConsumerWidget {
                         user: user,
                         formattedDate: _formatDate(user.blockedAt),
                         onUnblock: () async {
-                          if (!ensureNetworkConnected(context, ref)) return;
+                          if (!BotProfileGenerator.isBotProfileUid(user.id) &&
+                              !ensureNetworkConnected(context, ref)) {
+                            return;
+                          }
                           final success = await ref
                               .read(blockedUsersProvider.notifier)
                               .unblock(user.id);

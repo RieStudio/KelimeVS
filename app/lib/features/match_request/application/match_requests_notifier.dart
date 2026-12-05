@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../data/match_request_messages.dart';
 import '../data/user_inbox_client.dart';
 import '../domain/match_request_models.dart';
@@ -94,6 +95,14 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
   }) async {
     if (toUid.trim().isEmpty) {
       throw ArgumentError.value(toUid, 'toUid', 'toUid cannot be empty');
+    }
+    if (BotProfileGenerator.isBotProfileUid(toUid)) {
+      state = state.copyWith(
+        lastError: const MatchRequestErrorInfo(
+          code: MatchRequestErrorCode.unavailable,
+        ),
+      );
+      return false;
     }
     if (origin == MatchRequestOrigin.rematch) {
       if (matchId == null || matchId.trim().isEmpty) {

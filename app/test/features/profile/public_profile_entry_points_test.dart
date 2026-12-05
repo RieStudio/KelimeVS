@@ -410,13 +410,13 @@ void main() {
     );
 
     testWidgets(
-      '7. Maç detayında bot maçı ise (botlaOynandi: true) pasiftir ve PublicProfileScreen açılmaz',
+      '7. Maç detayında bot maçı ise (botlaOynandi: true) sentetik profil linki görünür ve dokunulunca PublicProfileScreen açılır',
       (tester) async {
         const match = MatchHistoryEntry(
           id: 'test_bot',
           matchId: 'bot_002',
           opponentName: 'M-1234',
-          opponentUid: 'bot_fake_uid',
+          opponentUid: null,
           finishedAtMs: 1729452000000,
           myScore: 2,
           opponentScore: 0,
@@ -439,8 +439,12 @@ void main() {
         await tester.tap(find.text('M-1234'));
         await tester.pumpAndSettle();
 
-        // Profil açılmamalı
-        expect(find.byType(PublicProfileScreen), findsNothing);
+        // Sentetik bot profili açılmalı
+        expect(find.byType(PublicProfileScreen), findsOneWidget);
+        final screen = tester.widget<PublicProfileScreen>(
+          find.byType(PublicProfileScreen),
+        );
+        expect(screen.uid, 'bot_local:M-1234');
       },
     );
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import '../../../core/config/server_config.dart';
 import '../../../core/network/auth_http_executor.dart';
 import '../../../core/strings/app_strings.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../domain/public_profile_model.dart';
 
@@ -26,8 +27,15 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
   }) : authTokenProvider =
             authTokenProvider ?? const FirebaseAuthTokenProvider();
 
+  void _assertNotBotUid(String uid) {
+    if (BotProfileGenerator.isBotProfileUid(uid)) {
+      throw StateError('Bot profile UID must never be sent to server: $uid');
+    }
+  }
+
   @override
   Future<PublicProfile> getPublicProfile(String uid) async {
+    _assertNotBotUid(uid);
     final uri = Uri.parse(
       ServerConfig.joinUrl(ServerConfig.serverUrl, '/users/$uid/public'),
     );
@@ -97,6 +105,7 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
 
   @override
   Future<String> blockUser(String uid) async {
+    _assertNotBotUid(uid);
     final uri = Uri.parse(
       ServerConfig.joinUrl(ServerConfig.serverUrl, '/users/$uid/block'),
     );
@@ -188,6 +197,7 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
 
   @override
   Future<void> unblockUser(String uid) async {
+    _assertNotBotUid(uid);
     final uri = Uri.parse(
       ServerConfig.joinUrl(ServerConfig.serverUrl, '/users/$uid/block'),
     );
@@ -245,6 +255,7 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
 
   @override
   Future<String> reportUser(String uid, String reason) async {
+    _assertNotBotUid(uid);
     final uri = Uri.parse(
       ServerConfig.joinUrl(ServerConfig.serverUrl, '/users/$uid/report'),
     );

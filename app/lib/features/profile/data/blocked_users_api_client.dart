@@ -7,6 +7,7 @@ import '../../../core/config/server_config.dart';
 import '../../../core/network/auth_http_executor.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../auth/application/auth_notifier.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../domain/blocked_user_model.dart';
 
@@ -103,6 +104,9 @@ class HttpBlockedUsersApiClient implements BlockedUsersApiClient {
 
   @override
   Future<bool> unblockUser(String id) async {
+    if (BotProfileGenerator.isBotProfileUid(id)) {
+      return false;
+    }
     final uri = Uri.parse(ServerConfig.joinUrl(ServerConfig.serverUrl, '/me/blocks/$id'));
 
     try {

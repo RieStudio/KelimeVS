@@ -19,6 +19,8 @@ import '../domain/bot/bot_config.dart';
 import '../domain/bot/bot_decision.dart';
 import '../domain/bot/bot_opponent_names.dart';
 import '../domain/bot/bot_player.dart';
+import '../domain/bot/bot_profile_generator.dart';
+import '../../profile/data/local_bot_block_repository.dart';
 import '../domain/match/match_config.dart';
 import '../domain/match/match_engine.dart';
 import '../domain/match/match_events.dart';
@@ -482,6 +484,9 @@ class MatchController extends Notifier<MatchUiState>
         recentNames: _injectedPrefs != null
             ? BotOpponentNames.loadRecentNames(_injectedPrefs)
             : const [],
+        blockedNames: _injectedPrefs != null
+            ? LocalBotBlockRepository.loadBlockedNamesSync(_injectedPrefs)
+            : const [],
         excludeName: selfNickname,
       );
     }
@@ -528,7 +533,7 @@ class MatchController extends Notifier<MatchUiState>
       _activeBotConfig = providedConfig;
     } else {
       _activeBotConfig = BotConfig.forPersona(
-        BotPersona.values[random.nextInt(BotPersona.values.length)],
+        BotProfileGenerator.personaForName(chosenOpponent),
       );
     }
 

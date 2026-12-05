@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_notifier.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
+import '../data/local_bot_block_repository.dart';
 import '../data/public_profile_api_client.dart';
 import '../domain/public_profile_model.dart';
 import 'blocked_users_notifier.dart';
@@ -16,6 +18,14 @@ final publicProfileApiClientProvider =
 
 final publicProfileProvider =
     FutureProvider.family<PublicProfile, String>((ref, uid) async {
+  if (BotProfileGenerator.isBotProfileUid(uid)) {
+    final botName = BotProfileGenerator.botNameFromUid(uid) ?? 'M-1000';
+    // Gerçek profil yükleme hissiyatıyla uyumlu çok kısa doğal gecikme
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final isBlocked = await LocalBotBlockRepository.isBlocked(botName);
+    return BotProfileGenerator.generate(botName, isBlocked: isBlocked);
+  }
+
   final timer = Timer(const Duration(seconds: 60), () {
     ref.invalidateSelf();
   });
@@ -30,6 +40,16 @@ class PublicProfileService {
   const PublicProfileService(this._ref);
 
   Future<String> blockUser(String uid) async {
+    if (BotProfileGenerator.isBotProfileUid(uid)) {
+      final botName = BotProfileGenerator.botNameFromUid(uid);
+      if (botName != null) {
+        await LocalBotBlockRepository.block(botName);
+      }
+      _ref.invalidate(publicProfileProvider(uid));
+      _ref.invalidate(blockedUsersProvider);
+      return 'local_${botName ?? ''}';
+    }
+
     final client = _ref.read(publicProfileApiClientProvider);
     final blockId = await client.blockUser(uid);
     _ref.invalidate(publicProfileProvider(uid));
@@ -38,6 +58,16 @@ class PublicProfileService {
   }
 
   Future<void> unblockUser(String uid) async {
+    if (BotProfileGenerator.isBotProfileUid(uid)) {
+      final botName = BotProfileGenerator.botNameFromUid(uid);
+      if (botName != null) {
+        await LocalBotBlockRepository.unblock(botName);
+      }
+      _ref.invalidate(publicProfileProvider(uid));
+      _ref.invalidate(blockedUsersProvider);
+      return;
+    }
+
     final client = _ref.read(publicProfileApiClientProvider);
     await client.unblockUser(uid);
     _ref.invalidate(publicProfileProvider(uid));

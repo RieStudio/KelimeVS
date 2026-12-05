@@ -35,15 +35,17 @@ abstract final class BotOpponentNames {
   }
 
   /// Misafir formatında ("M-" + 1000-9999 arası 4 basamaklı sayı, örn. M-4821)
-  /// son rakipleri ve oyuncunun kendi adını (özellikle oyuncu da misafirse)
+  /// son rakipleri, engellenmiş adları ve oyuncunun kendi adını (özellikle oyuncu da misafirse)
   /// dışlayarak rastgele bir bot adı üretir.
   static String pickOpponentName({
     required math.Random random,
     List<String> recentNames = const [],
+    List<String> blockedNames = const [],
     String? excludeName,
   }) {
     final excluded = <String>{
       for (final r in recentNames) r.trim().toUpperCase(),
+      for (final b in blockedNames) b.trim().toUpperCase(),
       if (excludeName != null && excludeName.trim().isNotEmpty)
         excludeName.trim().toUpperCase(),
     };

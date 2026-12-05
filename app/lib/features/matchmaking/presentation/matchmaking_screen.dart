@@ -33,6 +33,7 @@ import '../../match_request/application/presence_controller.dart';
 import '../../online/data/matchmaking_client.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../../profile/application/public_profile_provider.dart';
+import '../../profile/data/local_bot_block_repository.dart';
 import '../../profile/domain/energy_state.dart';
 import '../domain/match_tip_selector.dart';
 
@@ -143,9 +144,11 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
       SharedPreferences.getInstance().then((prefs) {
         if (!mounted || _isOpponentFound || _isOnlineMatch) return;
         final recent = BotOpponentNames.loadRecentNames(prefs);
+        final blocked = LocalBotBlockRepository.loadBlockedNamesSync(prefs);
         final refinedName = BotOpponentNames.pickOpponentName(
           random: rng,
           recentNames: recent,
+          blockedNames: blocked,
           excludeName: myNickname,
         );
         setState(() {

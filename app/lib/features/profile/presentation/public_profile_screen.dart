@@ -15,6 +15,9 @@ import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/stat_card.dart';
 import '../../achievements/domain/achievement_ui_manifest.dart';
 import '../../achievements/presentation/widgets/achievement_badges_row.dart';
+import '../../game/application/bot_rematch_controller.dart';
+import '../../game/application/match_end_rematch_state.dart';
+import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../match_request/application/match_requests_notifier.dart';
 import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
@@ -47,6 +50,51 @@ class PublicProfileScreen extends ConsumerStatefulWidget {
 class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   bool? _localBlockedState;
   bool _isBusy = false;
+  BotRematchController? _botRequestController;
+
+  bool get _isBotProfile => BotProfileGenerator.isBotProfileUid(widget.uid);
+
+  @override
+  void dispose() {
+    _botRequestController?.removeListener(_onBotRequestChanged);
+    _botRequestController?.dispose();
+    super.dispose();
+  }
+
+  void _onBotRequestChanged() {
+    final controller = _botRequestController;
+    if (controller == null || !mounted) return;
+    final currentState = controller.state;
+    if (currentState is MatchEndRematchDeclined ||
+        currentState is MatchEndRematchExpired) {
+      final toastMsg = currentState is MatchEndRematchDeclined
+          ? AppStrings.matchRequestDeclinedToast
+          : AppStrings.matchRequestExpiredToast;
+      ref.read(matchRequestToastProvider.notifier).showToast(toastMsg);
+      controller.removeListener(_onBotRequestChanged);
+      controller.dispose();
+      _botRequestController = null;
+    }
+    setState(() {});
+  }
+
+  void _startBotMatchRequest() {
+    _botRequestController?.removeListener(_onBotRequestChanged);
+    _botRequestController?.dispose();
+    final controller = BotRematchController(isNormalEnd: true);
+    controller.addListener(_onBotRequestChanged);
+    _botRequestController = controller;
+    controller.offerRematch();
+    setState(() {});
+  }
+
+  void _cancelBotMatchRequest() {
+    _botRequestController?.cancelRematch();
+    _botRequestController?.removeListener(_onBotRequestChanged);
+    _botRequestController?.dispose();
+    _botRequestController = null;
+    setState(() {});
+  }
 
   @override
   void initState() {
@@ -79,7 +127,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   }
 
   Future<void> _handleBlock(BuildContext context, String nickname) async {
-    if (!ensureNetworkConnected(context, ref)) return;
+    if (!_isBotProfile && !ensureNetworkConnected(context, ref)) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -143,7 +191,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   }
 
   Future<void> _handleUnblock(BuildContext context) async {
-    if (!ensureNetworkConnected(context, ref)) return;
+    if (!_isBotProfile && !ensureNetworkConnected(context, ref)) return;
 
     setState(() => _isBusy = true);
     try {
@@ -489,7 +537,25 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                           ),
                         ] else ...[
                           // Maç İsteği Alanı
-                          if (matchRequests.outgoing != null &&
+                          if (_isBotProfile) ...[
+                            if (_botRequestController?.state
+                                is MatchEndRematchPendingSent) ...[
+                              const PrimaryButton(
+                                text: AppStrings.matchRequestWaitingAction,
+                                onPressed: null,
+                              ),
+                              const SizedBox(height: AppDimens.space8),
+                              SecondaryButton.danger(
+                                text: AppStrings.matchRequestCancel,
+                                onPressed: _cancelBotMatchRequest,
+                              ),
+                            ] else ...[
+                              PrimaryButton(
+                                text: AppStrings.matchRequestSendAction,
+                                onPressed: _isBusy ? null : _startBotMatchRequest,
+                              ),
+                            ],
+                          ] else if (matchRequests.outgoing != null &&
                               matchRequests.outgoing!.toUid == widget.uid) ...[
                             // Bu kullanıcıya bekleyen bir istek var
                             const PrimaryButton(
