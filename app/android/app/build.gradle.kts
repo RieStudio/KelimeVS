@@ -122,10 +122,26 @@ gradle.taskGraph.whenReady {
         val isTestAppId = releaseAdmobAppId == "ca-app-pub-3940256099942544~3347511713"
         val wantsAdsEnabled = admobEnabledDefine == "true" ||
             (admobEnabledDefine != "false" && (hasDartBanner || hasDartRewarded))
+        val allowNoAds = (project.findProperty("allowNoAds")?.toString()?.trim()?.lowercase() == "true") ||
+            (System.getenv("ALLOW_NO_ADS")?.trim()?.lowercase() == "true")
 
-        if (admobEnabledDefine == "false") {
-            logger.lifecycle("[AdMob] Release derlemesi reklamlar kapalı (ADMOB_ENABLED=false) olarak yapılıyor.")
-        } else if (wantsAdsEnabled && (releaseAdmobAppId == null || isTestAppId)) {
+        if (!wantsAdsEnabled) {
+            if (allowNoAds) {
+                logger.lifecycle("[AdMob] UYARI: Reklamsız release derlemesine allowNoAds ile izin verildi.")
+            } else {
+                throw GradleException(
+                    "\n" +
+                    "========================================================================\n" +
+                    "[HATA] Android Release Derlemesi Durduruldu!\n" +
+                    "Sebep: Reklam kimlikleri verilmeden release üretilemez (--dart-define-from-file=admob_ids.json eksik).\n" +
+                    "\n" +
+                    "Çözüm:\n" +
+                    "- Desteklenen release komutu için 'scripts/build_release.ps1' betiğini kullanın.\n" +
+                    "- Bilerek reklamsız release derlemesi gerekiyorsa '-PallowNoAds=true' veya 'ALLOW_NO_ADS=true' ortam değişkenini verin.\n" +
+                    "========================================================================\n"
+                )
+            }
+        } else if (releaseAdmobAppId == null || isTestAppId) {
             throw GradleException(
                 "\n" +
                 "========================================================================\n" +
@@ -136,11 +152,9 @@ gradle.taskGraph.whenReady {
                 "Çözüm Adımları:\n" +
                 "1. 'app/android/admob.properties.example' dosyasını 'app/android/admob.properties' " +
                 "olarak kopyalayıp ADMOB_APP_ID=... değerini girin (veya ADMOB_APP_ID ortam değişkenini ayarlayın).\n" +
-                "2. Reklamsız release derlemesi için --dart-define=ADMOB_ENABLED=false kullanın.\n" +
+                "2. Bilerek reklamsız release derlemesi için '-PallowNoAds=true' veya 'ALLOW_NO_ADS=true' kullanın.\n" +
                 "========================================================================\n"
             )
-        } else if (releaseAdmobAppId == null) {
-            logger.warn("[AdMob] UYARI: ADMOB_APP_ID tanımlı değil; release derlemesinde reklamlar Dart kill-switch ile kapalı kalacak.")
         }
     }
     if (isReleaseTask && !hasKeyProperties) {
