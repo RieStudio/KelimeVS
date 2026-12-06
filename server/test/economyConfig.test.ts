@@ -36,11 +36,16 @@ describe('economyConfig', () => {
       },
       energy: {
         enabled: false,
-        max: 5,
+        max: 6,
+        overflowMax: 8,
         regenMinutes: 20,
         costPerMatch: 1,
-        packOneCost: 20,
-        packFullCost: 80,
+        perEnergyCost: 30,
+        packOneCost: 30,
+        packFullCost: 180,
+        coinPurchaseDailyCap: 6,
+        winRefundMatches: [1, 4],
+        lossBreathStreak: 3,
       },
       ads: {
         enabled: true,
@@ -54,7 +59,7 @@ describe('economyConfig', () => {
         extraTimeCost: 30,
         extraTimeSeconds: 5,
         extraTimeMaxUses: 1,
-        giveAnswerCost: 50,
+        giveAnswerCost: 60,
         giveAnswerMaxUses: 1,
       },
       solo: {
@@ -98,11 +103,16 @@ describe('economyConfig', () => {
     expect(cfg.coins.lossCoins).toBe(12);
     expect(cfg.energy).toEqual({
       enabled: false,
-      max: 5,
+      max: 6,
+      overflowMax: 8,
       regenMinutes: 20,
       costPerMatch: 1,
-      packOneCost: 20,
-      packFullCost: 80,
+      perEnergyCost: 30,
+      packOneCost: 30,
+      packFullCost: 180,
+      coinPurchaseDailyCap: 6,
+      winRefundMatches: [1, 4],
+      lossBreathStreak: 3,
     });
     expect(cfg.ads).toEqual({
       enabled: false,
@@ -116,7 +126,7 @@ describe('economyConfig', () => {
       extraTimeCost: 30,
       extraTimeSeconds: 5,
       extraTimeMaxUses: 1,
-      giveAnswerCost: 50,
+      giveAnswerCost: 60,
       giveAnswerMaxUses: 1,
     });
     expect(cfg.leaderboard.pairWinCap).toBe(60);
@@ -186,10 +196,15 @@ describe('economyConfig', () => {
       },
       energy: {
         max: 6,
+        overflowMax: 8,
         regenSeconds: 900,
         costPerMatch: 2,
+        perEnergyCost: 25,
         packOneCost: 25,
-        packFullCost: 90,
+        packFullCost: 150,
+        coinPurchaseDailyCap: 6,
+        winRefundMatches: [1, 4],
+        lossBreathStreak: 3,
       },
       ads: {
         enabled: true,

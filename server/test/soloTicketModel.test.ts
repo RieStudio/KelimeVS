@@ -379,7 +379,7 @@ describe('Bilet Modeli - POST /matches/solo & applyBotMatchReward Doğrulamalar�
     expect(data.counted).toBe(true);
     expect(data.coinsAwarded).toBe(44);
     expect(data.coins).toBe(144);
-    expect(data.energy.current).toBe(4); // 4 olarak kaldı, ikinci kez düşülmedi!
+    expect(data.energy.current).toBe(5); // 5 -> 4 -> 5 (1. galibiyet iadesi ile, ikinci kez düşülmedi!)
 
     const p = await profile.getProfile(uid);
     expect(p.stats.played).toBe(1);

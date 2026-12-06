@@ -147,7 +147,7 @@ describe('Energy HTTP & Vector Contract Compliance', () => {
     expect(Array.isArray(body.energy.packs)).toBe(true);
     expect(body.energy.packs).toHaveLength(2);
     expect(body.energy.packs[0]).toMatchObject({ id: 'one', cost: 20, energy: 1 });
-    expect(body.energy.packs[1]).toMatchObject({ id: 'full', cost: 80, energy: 5 });
+    expect(body.energy.packs[1]).toMatchObject({ id: 'full', cost: 0, energy: 0 });
   });
 
   it('GET /me dönerken energy_disabled vektör şemasını tam karşılar', async () => {

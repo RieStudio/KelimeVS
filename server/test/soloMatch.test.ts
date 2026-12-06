@@ -517,7 +517,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(result.alreadyProcessed).toBeFalsy();
     expect(result.coinsAwarded).toBe(44);
     expect(result.coins).toBe(144); // 100 + 24 + 20
-    expect(result.energy.current).toBe(4); // 5 - 1
+    expect(result.energy.current).toBe(6); // 6 - 1 + 1 (1. galibiyet iadesi)
     expect(result.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
     // Profil istatistiklerini doğrula
@@ -584,7 +584,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(lossResult.counted).toBe(true);
     expect(lossResult.coinsAwarded).toBe(12);
     expect(lossResult.coins).toBe(156); // 100 + 44 + 12
-    expect(lossResult.energy.current).toBe(3); // 5 - 1 - 1
+    expect(lossResult.energy.current).toBe(5); // 6 - 1 + 1 (1. galibiyet) - 1 (mağlubiyet)
     expect(lossResult.unlockedAchievements).toEqual([]);
 
     const profile = await profileDO.getProfile('user_2');
@@ -607,8 +607,8 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
 
     await profileDO.getProfile('user_no_energy');
 
-    // 5 enerjiyi tüket
-    for (let i = 0; i < 5; i++) {
+    // 6 enerjiyi tüket
+    for (let i = 0; i < 6; i++) {
       await profileDO.spendEnergy({ uid: 'user_no_energy', matchId: 'mock_m_' + i });
     }
 
@@ -670,7 +670,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(r1.ok).toBe(true);
     expect(r1.alreadyProcessed).toBeFalsy();
     expect(r1.coins).toBe(144);
-    expect(r1.energy.current).toBe(4);
+    expect(r1.energy.current).toBe(6);
     expect(r1.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
     // 2. Çağrı (aynı matchId) - Bilet used=1 olsa bile 400 değil idempotent döner
@@ -690,7 +690,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(r2.alreadyProcessed).toBe(true);
     expect(r2.coinsAwarded).toBe(44);
     expect(r2.coins).toBe(144); // Jeton İKİNCİ KEZ ARTMAZ
-    expect(r2.energy.current).toBe(4); // Enerji İKİNCİ KEZ DÜŞMEZ
+    expect(r2.energy.current).toBe(6); // Enerji İKİNCİ KEZ DÜŞMEZ/ARTMAZ
     expect(r2.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
     const profile = await profileDO.getProfile('user_retry');
@@ -773,7 +773,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(result.counted).toBe(false);
     expect(result.coinsAwarded).toBe(0);
     expect(result.coins).toBe(100);
-    expect(result.energy.current).toBe(4); // Bilet düzenlenirken düştü, burada tekrar düşmez
+    expect(result.energy.current).toBe(5); // Bilet düzenlenirken 6 -> 5 düştü, burada tekrar düşmez
     expect(result.unlockedAchievements).toEqual([]);
 
     const profile = await profileDO.getProfile('user_safety');
@@ -1124,7 +1124,7 @@ describe('HTTP Endpoint Entegrasyonu (POST /matches/solo & /matches/solo/result)
       streakAfter: 1,
       lossStreakAfter: 0,
     });
-    expect(data.energy.current).toBe(4);
+    expect(data.energy.current).toBe(6);
     expect(data.unlockedAchievements).toEqual(['first_match', 'first_win']);
   });
 
@@ -1159,7 +1159,7 @@ describe('HTTP Endpoint Entegrasyonu (POST /matches/solo & /matches/solo/result)
     expect(data.ok).toBe(true);
     expect(data.counted).toBe(true);
     expect(data.coinsAwarded).toBe(12);
-    expect(data.energy.current).toBe(4);
+    expect(data.energy.current).toBe(5);
   });
 
   it('6. Silinmiş kullanıcı için 410 döner', async () => {
@@ -1258,15 +1258,15 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
 
     const beforeProfile = await profileDO.getProfile(uid, 0, undefined, baseMs + 25_000);
     const beforeEnergy = await profileDO.getEnergyState(uid, baseMs + 25_000);
-    expect(beforeEnergy.current).toBe(4);
+    expect(beforeEnergy.current).toBe(6);
     expect(beforeProfile.currentStreak).toBe(1);
     expect(beforeProfile.coins).toBe(144);
 
-    // Yeni bilet al -> enerji 3'e düşer
+    // Yeni bilet al -> enerji 5'e düşer
     const tVoid = await profileDO.issueSoloTicket(uid, baseMs + 30_000);
-    expect(tVoid.energy?.current).toBe(3);
+    expect(tVoid.energy?.current).toBe(5);
 
-    // Void bildirimi -> enerji 4'e iade edilir, sayaç/seri/başarım/jeton değişmez
+    // Void bildirimi -> enerji 6'ya iade edilir, sayaç/seri/başarım/jeton değişmez
     const voidRes = await profileDO.applyBotMatchReward({
       uid,
       ticketId: tVoid.ticketId!,
@@ -1278,7 +1278,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     expect(voidRes.counted).toBe(false);
     expect(voidRes.voided).toBe(true);
     expect(voidRes.refunded).toBe(true);
-    expect(voidRes.energy.current).toBe(4);
+    expect(voidRes.energy.current).toBe(6);
     expect(voidRes.unlockedAchievements).toEqual([]);
 
     const afterProfile = await profileDO.getProfile(uid, 0, undefined, baseMs + 35_000);
@@ -1313,7 +1313,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     // 2 bilet al -> enerji 5 -> 3 (2. bilet alınırken 1. bilet solo_abandoned olur; toplam 2 harcanır)
     const t1 = await profileDO.issueSoloTicket(uid, baseMs);
     const t2 = await profileDO.issueSoloTicket(uid, baseMs + 1000);
-    expect(t2.energy?.current).toBe(3);
+    expect(t2.energy?.current).toBe(4);
     expect(t1.ticketId).toBeDefined();
 
     const firstVoid = await profileDO.applyBotMatchReward({
@@ -1324,9 +1324,9 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     });
     expect(firstVoid.refunded).toBe(true);
     expect(firstVoid.alreadyProcessed).toBeUndefined();
-    expect(firstVoid.energy.current).toBe(4);
+    expect(firstVoid.energy.current).toBe(5);
 
-    // Aynı biletle ikinci void çağrısı -> idempotent, enerji 4 olarak kalır (5 olmaz!)
+    // Aynı biletle ikinci void çağrısı -> idempotent, enerji 5 olarak kalır (6 olmaz!)
     const secondVoid = await profileDO.applyBotMatchReward({
       uid,
       ticketId: t2.ticketId!,
@@ -1338,7 +1338,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     expect(secondVoid.voided).toBe(true);
     expect(secondVoid.refunded).toBe(false);
     expect(secondVoid.alreadyProcessed).toBe(true);
-    expect(secondVoid.energy.current).toBe(4);
+    expect(secondVoid.energy.current).toBe(5);
   });
 
   it('4. Günlük iade sınırı (SOLO_VOID_DAILY_REFUND_CAP = 5) aşılınca bilet solo_abandoned gibi kapanır (kayıp + seri sıfırlama + başarım, iade ve jeton yok)', async () => {
@@ -1363,10 +1363,10 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     expect(preProf.currentStreak).toBe(2);
     const coinsBeforeVoid = preProf.coins;
 
-    // İlk 5 void işleminde iade gerçekleşir, sayaç ve seri değişmez (enerji 5 -> 4 -> 5)
+    // İlk 5 void işleminde iade gerçekleşir, sayaç ve seri değişmez (pre-match breath + win_refund ile enerji 8 -> 7 -> 8)
     for (let i = 0; i < 5; i++) {
       const t = await profileDO.issueSoloTicket(uid, baseMs + i * 2000);
-      expect(t.energy?.current).toBe(4);
+      expect(t.energy?.current).toBe(7);
       const r = await profileDO.applyBotMatchReward({
         uid,
         ticketId: t.ticketId!,
@@ -1377,13 +1377,13 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
       expect(r.counted).toBe(false);
       expect(r.voided).toBe(true);
       expect(r.refunded).toBe(true);
-      expect(r.energy.current).toBe(5);
+      expect(r.energy.current).toBe(8);
       expect(r.unlockedAchievements).toEqual([]);
     }
 
     // 6. void işleminde günlük sınır aşılmış -> solo_abandoned gibi kapatılır
     const t6 = await profileDO.issueSoloTicket(uid, baseMs + 20_000);
-    expect(t6.energy?.current).toBe(4);
+    expect(t6.energy?.current).toBe(7);
     const r6 = await profileDO.applyBotMatchReward({
       uid,
       ticketId: t6.ticketId!,
@@ -1394,7 +1394,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     expect(r6.counted).toBe(true);
     expect(r6.voided).toBe(false);
     expect(r6.refunded).toBe(false);
-    expect(r6.energy.current).toBe(4);
+    expect(r6.energy.current).toBe(7);
     expect(r6.unlockedAchievements).toEqual(['matches_10']);
 
     const afterProf = await profileDO.getProfile(uid, 0, undefined, baseMs + 21_000);

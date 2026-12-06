@@ -732,22 +732,22 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         ['coins', 100, 100, 'start_grant'],
         ['coins', 24, 124, 'match_win'],
         ['coins', 20, 144, 'first_win_bonus'],
+        ['energy', 1, 7, 'energy_win_refund'],
         ['coins', 12, 156, 'match_loss'],
         ['coins', 24, 180, 'match_disconnect_win'],
-        ['energy', -1, 4, 'energy_spend'],
-        ['energy', 1, 5, 'energy_refund'],
-        ['energy', -1, 4, 'energy_spend'],
+        ['energy', -1, 6, 'energy_spend'],
+        ['energy', 1, 7, 'energy_refund'],
+        ['energy', -1, 6, 'energy_spend'],
         ['coins', 24, 204, 'solo_win'],
         ['coins', -30, 174, 'powerup_spend'],
         ['coins', 30, 204, 'powerup_refund'],
         ['coins', -100, 104, 'store_purchase'],
-        ['energy', -1, 3, 'energy_spend'],
-        ['coins', -20, 84, 'energy_purchase'],
-        ['energy', 1, 4, 'energy_purchase'],
-        ['coins', 15, 99, 'ad_reward_coins'],
-        ['energy', 1, 5, 'ad_reward_energy'],
-        ['coins', 50, 149, 'admin_grant'],
-        ['energy', -2, 3, 'admin_grant'],
+        ['energy', -1, 5, 'energy_spend'],
+        ['coins', -30, 74, 'energy_purchase'],
+        ['energy', 1, 6, 'energy_purchase'],
+        ['coins', 15, 89, 'ad_reward_coins'],
+        ['coins', 50, 139, 'admin_grant'],
+        ['energy', -3, 3, 'admin_grant'],
       ]);
     });
 
@@ -834,6 +834,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         { reason: 'start_grant', delta: 100, ref_id: uid },
         { reason: 'match_win', delta: 24, ref_id: 'idem_m1' },
         { reason: 'first_win_bonus', delta: 20, ref_id: 'idem_m1' },
+        { reason: 'energy_win_refund', delta: 1, ref_id: 'idem_m1' },
         { reason: 'energy_spend', delta: -1, ref_id: ticket.matchId },
         { reason: 'ad_reward_coins', delta: 15, ref_id: 'idem_claim_1' },
       ]);
@@ -945,11 +946,12 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       expect(authRes.status).toBe(200);
       const body = (await authRes.json()) as any;
       expect(body.uid).toBe('admin_ledger_u1');
-      expect(body.totals).toEqual({ coins: 144, energy: 0 });
-      expect(body.entries.length).toBe(3);
-      expect(body.entries[0].reason).toBe('first_win_bonus');
-      expect(body.entries[1].reason).toBe('match_win');
-      expect(body.entries[2].reason).toBe('start_grant');
+      expect(body.totals).toEqual({ coins: 144, energy: 1 });
+      expect(body.entries.length).toBe(4);
+      expect(body.entries[0].reason).toBe('energy_win_refund');
+      expect(body.entries[1].reason).toBe('first_win_bonus');
+      expect(body.entries[2].reason).toBe('match_win');
+      expect(body.entries[3].reason).toBe('start_grant');
     });
   });
 });

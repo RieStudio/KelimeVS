@@ -509,7 +509,7 @@ describe('Cevap Ver (give_answer) Güçlendiricisi - MatchRoom Turn & Race Condi
         return { success: true, coins: 50 };
       },
       refundPowerup: async (params: any) => {
-        if (params.powerup === 'give_answer' && params.amount === 50) {
+        if (params.powerup === 'give_answer' && params.amount === 60) {
           refunded = true;
         }
         return { ok: true, refunded: true, coins: 100 };

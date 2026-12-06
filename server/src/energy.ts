@@ -6,6 +6,11 @@ export interface EnergyPack {
   readonly energy: number;
 }
 
+export interface EnergyCoinPurchaseInfo {
+  readonly remainingToday: number;
+  readonly cap: number;
+}
+
 export interface EnergyState {
   readonly enabled: boolean;
   readonly current: number;
@@ -13,6 +18,7 @@ export interface EnergyState {
   readonly nextEnergyAtMs: number | null;
   readonly regenSeconds: number;
   readonly packs: readonly EnergyPack[];
+  readonly coinPurchase?: EnergyCoinPurchaseInfo;
 }
 
 export interface EnergyEnv {
@@ -48,6 +54,14 @@ export function getEnergyCostPerMatch(env: EnergyEnv): number {
   return getEconomyConfig(env).energy.costPerMatch;
 }
 
+export function getEnergyOverflowMax(env: EnergyEnv): number {
+  return getEconomyConfig(env).energy.overflowMax;
+}
+
+export function getEnergyPerEnergyCost(env: EnergyEnv): number {
+  return getEconomyConfig(env).energy.perEnergyCost;
+}
+
 export function getEnergyPackOneCost(env: EnergyEnv): number {
   return getEconomyConfig(env).energy.packOneCost;
 }
@@ -56,10 +70,25 @@ export function getEnergyPackFullCost(env: EnergyEnv): number {
   return getEconomyConfig(env).energy.packFullCost;
 }
 
-export function buildEnergyPacks(env: EnergyEnv): readonly EnergyPack[] {
+export function buildEnergyPacks(
+  env: EnergyEnv,
+  currentEnergy?: number,
+  remainingDailyCap?: number
+): readonly EnergyPack[] {
+  const cfg = getEconomyConfig(env).energy;
+  const perCost = cfg.perEnergyCost;
+  const maxEnergy = cfg.max;
+  const missing =
+    currentEnergy !== undefined
+      ? Math.max(0, maxEnergy - currentEnergy)
+      : maxEnergy;
+  const fullAmount =
+    remainingDailyCap !== undefined
+      ? Math.min(missing, Math.max(0, remainingDailyCap))
+      : missing;
   return [
-    { id: 'one', cost: getEnergyPackOneCost(env), energy: 1 },
-    { id: 'full', cost: getEnergyPackFullCost(env), energy: getEnergyMax(env) },
+    { id: 'one', cost: perCost, energy: 1 },
+    { id: 'full', cost: fullAmount * perCost, energy: fullAmount },
   ];
 }
 
@@ -83,7 +112,16 @@ export function calculateRegeneratedEnergy(
   maxEnergy: number,
   regenMinutes: number
 ): RegenCalculationResult {
-  if (savedUpdatedAtMs <= 0 || savedEnergy >= maxEnergy) {
+  if (savedEnergy >= maxEnergy) {
+    return {
+      current: savedEnergy,
+      updatedAtMs: nowMs,
+      nextEnergyAtMs: null,
+      gained: 0,
+    };
+  }
+
+  if (savedUpdatedAtMs <= 0) {
     return {
       current: maxEnergy,
       updatedAtMs: nowMs,

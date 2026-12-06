@@ -167,7 +167,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     expect(data2.alreadySpent).toBe(true);
   });
 
-  it('3) Aynı matchId ile farklı powerup: ikisi de ayrı düşer (30 ve 50)', async () => {
+  it('3) Aynı matchId ile farklı powerup: ikisi de ayrı düşer (30 ve 60)', async () => {
     const { env } = createEnv({ START_COINS: '100' });
     const matchId = 'bot:combo-match-5678';
 
@@ -185,7 +185,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     const data1 = (await res1.json()) as any;
     expect(data1.coins).toBe(70);
 
-    // 2. Cevap Ver (50 jeton)
+    // 2. Cevap Ver (60 jeton)
     const req2 = new Request('http://127.0.0.1/powerups/spend', {
       method: 'POST',
       headers: {
@@ -198,7 +198,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     expect(res2.status).toBe(200);
     const data2 = (await res2.json()) as any;
     expect(data2.ok).toBe(true);
-    expect(data2.coins).toBe(20); // 70 - 50 = 20
+    expect(data2.coins).toBe(10); // 70 - 60 = 10
     expect(data2.alreadySpent).toBe(false);
   });
 
@@ -275,7 +275,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     }
   });
 
-  it('6) Gövdedeki amount alanı fiyatı etkilemez (örn. amount:1 gönderilse de 30/50 düşer)', async () => {
+  it('6) Gövdedeki amount alanı fiyatı etkilemez (örn. amount:1 gönderilse de 30/60 düşer)', async () => {
     const { env } = createEnv({ START_COINS: '100' });
 
     // amount: 1 gönderiliyor ama extra_time 30 düşmeli
@@ -296,7 +296,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     const data1 = (await res1.json()) as any;
     expect(data1.coins).toBe(70); // 100 - 30 = 70 (1 değil 30 düştü)
 
-    // amount: 99999 gönderiliyor ama give_answer 50 düşmeli
+    // amount: 99999 gönderiliyor ama give_answer 60 düşmeli
     const req2 = new Request('http://127.0.0.1/powerups/spend', {
       method: 'POST',
       headers: {
@@ -312,7 +312,7 @@ describe('POST /powerups/spend - Bot Maçı Joker Harcama Endpoint Testleri', ()
     const res2 = await worker.fetch(req2, env);
     expect(res2.status).toBe(200);
     const data2 = (await res2.json()) as any;
-    expect(data2.coins).toBe(20); // 70 - 50 = 20
+    expect(data2.coins).toBe(10); // 70 - 60 = 10
   });
 
   it('7) Hesabı silinmiş kullanıcı: 410. Kimliksiz istek: 401.', async () => {

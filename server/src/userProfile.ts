@@ -6,6 +6,7 @@ import { validateNickname, isGuestPatternNickname } from './engine/nicknameValid
 import { generateGuestNickname, resolveDisplayName } from './displayName';
 export { generateGuestNickname, resolveDisplayName };
 import {
+  type EnergyBreakdown,
   type UserClientMessage,
   type UserServerMessage,
   parseUserClientMessage,
@@ -24,14 +25,15 @@ import {
 import {
   calculateRegeneratedEnergy,
   getEnergyMax,
+  getEnergyOverflowMax,
   getEnergyRegenMinutes,
   getEnergyCostPerMatch,
-  getEnergyPackOneCost,
-  getEnergyPackFullCost,
+  getEnergyPerEnergyCost,
   buildEnergyPacks,
   isEnergyEnabledForUser,
   type EnergyState,
   type EnergyPack,
+  type EnergyCoinPurchaseInfo,
 } from './energy';
 import {
   getAdRewardCoinsAmount,
@@ -156,6 +158,7 @@ export interface ApplyBotMatchRewardResult {
   readonly coinsAwarded?: number;
   readonly coins?: number;
   readonly rewardBreakdown?: RewardBreakdown;
+  readonly energyBreakdown?: EnergyBreakdown;
   readonly energy: EnergyState;
   readonly unlockedAchievements: readonly string[];
 }
@@ -234,6 +237,7 @@ export interface MatchRewardResult {
   readonly coinsAwarded: number;
   readonly coins: number;
   readonly rewardBreakdown?: RewardBreakdown;
+  readonly energyBreakdown?: EnergyBreakdown;
   readonly nickname?: string | null;
   readonly alreadyProcessed?: boolean;
   readonly unlockedAchievements?: readonly string[];
@@ -313,12 +317,19 @@ export type PurchaseEnergyResult =
       readonly max: number;
       readonly nextEnergyAtMs: number | null;
       readonly serverNowMs: number;
+      readonly coinPurchase: EnergyCoinPurchaseInfo;
     }
   | {
       readonly success: false;
-      readonly error: 'not_enough_coins' | 'energy_full' | 'energy_disabled' | 'invalid_pack';
+      readonly error:
+        | 'not_enough_coins'
+        | 'energy_full'
+        | 'energy_disabled'
+        | 'invalid_pack'
+        | 'daily_limit_reached';
       readonly coins?: number;
       readonly energy?: number;
+      readonly coinPurchase?: EnergyCoinPurchaseInfo;
     };
 
 export type LedgerCurrency = 'coins' | 'energy';
@@ -341,6 +352,8 @@ export const LEDGER_REASONS = [
   'store_purchase',
   'energy_spend',
   'energy_refund',
+  'energy_win_refund',
+  'energy_breath',
   'energy_purchase',
   'ad_reward_coins',
   'ad_reward_energy',
@@ -555,7 +568,7 @@ export class UserProfile extends DurableObject<Env> {
     const hasEnergy = profileCols.some((c) => c.name === 'energy');
     if (!hasEnergy) {
       this.ctx.storage.sql.exec(
-        'ALTER TABLE profiles ADD COLUMN energy INTEGER NOT NULL DEFAULT 5'
+        'ALTER TABLE profiles ADD COLUMN energy INTEGER NOT NULL DEFAULT 6'
       );
     }
 
@@ -801,9 +814,33 @@ export class UserProfile extends DurableObject<Env> {
         first_win_claimed INTEGER NOT NULL DEFAULT 0,
         streak_bonus_coins INTEGER NOT NULL DEFAULT 0,
         comeback_count INTEGER NOT NULL DEFAULT 0,
-        draw_count INTEGER NOT NULL DEFAULT 0
+        draw_count INTEGER NOT NULL DEFAULT 0,
+        wins INTEGER NOT NULL DEFAULT 0,
+        breath_claimed INTEGER NOT NULL DEFAULT 0,
+        energy_bought INTEGER NOT NULL DEFAULT 0
       );
     `);
+
+    const dpCols = this.ctx.storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(daily_progress)')
+      .toArray();
+    if (dpCols.length > 0) {
+      if (!dpCols.some((c) => c.name === 'wins')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE daily_progress ADD COLUMN wins INTEGER NOT NULL DEFAULT 0'
+        );
+      }
+      if (!dpCols.some((c) => c.name === 'breath_claimed')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE daily_progress ADD COLUMN breath_claimed INTEGER NOT NULL DEFAULT 0'
+        );
+      }
+      if (!dpCols.some((c) => c.name === 'energy_bought')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE daily_progress ADD COLUMN energy_bought INTEGER NOT NULL DEFAULT 0'
+        );
+      }
+    }
 
     this.initialized = true;
   }
@@ -1744,6 +1781,16 @@ export class UserProfile extends DurableObject<Env> {
         nowMs,
       });
 
+      const energyBreakdown = this.applyMatchEnergyBonusesInTransaction({
+        uid: profile.uid,
+        matchId: params.matchId,
+        isWin,
+        isNormalLoss: params.outcome === 'loss',
+        lossStreakAfter: counterRes.lossStreak ?? 0,
+        nowMs,
+        dayKey,
+      });
+
       // İŞLEMİN EN SONUNDA: İşlenen maçı kaydet
       this.ctx.storage.sql.exec(
         `INSERT INTO processed_matches (match_id, applied_at, outcome, coins_awarded)
@@ -1767,6 +1814,7 @@ export class UserProfile extends DurableObject<Env> {
       return {
         counterRes,
         rewardRes,
+        energyBreakdown,
       };
     });
 
@@ -1780,6 +1828,7 @@ export class UserProfile extends DurableObject<Env> {
         streakAfter: txRes.counterRes.currentStreak,
         lossStreakAfter: txRes.counterRes.lossStreak ?? 0,
       },
+      energyBreakdown: txRes.energyBreakdown,
       nickname: updatedProfile.nickname,
       unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };
@@ -1939,6 +1988,168 @@ export class UserProfile extends DurableObject<Env> {
     return {
       total: computed.total,
       breakdown: computed.breakdown,
+    };
+  }
+
+  private grantEnergyInTransaction(params: {
+    readonly uid: string;
+    readonly amount: number;
+    readonly reason: LedgerReason;
+    readonly refId: string;
+    readonly nowMs: number;
+  }): { readonly gained: number; readonly current: number } {
+    if (params.amount <= 0) {
+      return { gained: 0, current: 0 };
+    }
+    const maxEnergy = getEnergyMax(this.env);
+    const overflowMax = getEnergyOverflowMax(this.env);
+    const regenMinutes = getEnergyRegenMinutes(this.env);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ energy?: number; energy_updated_at?: number }>(
+        'SELECT energy, energy_updated_at FROM profiles LIMIT 1'
+      )
+      .toArray();
+
+    const savedEnergy =
+      rows.length > 0 && rows[0].energy !== undefined && rows[0].energy !== null
+        ? Number(rows[0].energy)
+        : maxEnergy;
+    const savedUpdatedAt =
+      rows.length > 0 &&
+      rows[0].energy_updated_at !== undefined &&
+      rows[0].energy_updated_at !== null
+        ? Number(rows[0].energy_updated_at)
+        : 0;
+
+    const regen = calculateRegeneratedEnergy(
+      savedEnergy,
+      savedUpdatedAt,
+      params.nowMs,
+      maxEnergy,
+      regenMinutes
+    );
+
+    const newEnergy = Math.min(overflowMax, regen.current + params.amount);
+    const gained = Math.max(0, newEnergy - regen.current);
+
+    if (gained > 0) {
+      const newUpdatedAtMs = newEnergy >= maxEnergy ? params.nowMs : regen.updatedAtMs;
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET energy = ?, energy_updated_at = ?',
+        newEnergy,
+        newUpdatedAtMs
+      );
+      this.recordLedgerEntry(
+        'energy',
+        gained,
+        newEnergy,
+        params.reason,
+        params.refId,
+        params.nowMs
+      );
+    }
+
+    return { gained, current: newEnergy };
+  }
+
+  private applyMatchEnergyBonusesInTransaction(params: {
+    readonly uid: string;
+    readonly matchId: string;
+    readonly isWin: boolean;
+    readonly isNormalLoss: boolean;
+    readonly lossStreakAfter: number;
+    readonly nowMs: number;
+    readonly dayKey: string;
+  }): EnergyBreakdown {
+    const energyCfg = getEconomyConfig(this.env).energy;
+    const energyEnabled = isEnergyEnabledForUser(this.env, params.uid);
+
+    let winRefund: 0 | 1 = 0;
+    let breath: 0 | 1 = 0;
+
+    if (params.isWin) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO daily_progress (day_key, wins)
+         VALUES (?, 1)
+         ON CONFLICT(day_key) DO UPDATE SET wins = wins + 1`,
+        params.dayKey
+      );
+      const cutoffDayKey = getIstanbulDayKey(
+        params.nowMs - 7 * 24 * 60 * 60 * 1000
+      );
+      this.ctx.storage.sql.exec(
+        'DELETE FROM daily_progress WHERE day_key < ?',
+        cutoffDayKey
+      );
+    }
+
+    const dpRow = this.ctx.storage.sql
+      .exec<{ wins: number; breath_claimed: number }>(
+        'SELECT wins, breath_claimed FROM daily_progress WHERE day_key = ? LIMIT 1',
+        params.dayKey
+      )
+      .toArray()[0];
+
+    const winsToday = dpRow?.wins ?? 0;
+    const breathClaimed = (dpRow?.breath_claimed ?? 0) === 1;
+
+    if (
+      energyEnabled &&
+      params.isWin &&
+      energyCfg.winRefundMatches.includes(winsToday)
+    ) {
+      const spendRow = this.ctx.storage.sql
+        .exec<{ refunded_at: number | null }>(
+          'SELECT refunded_at FROM energy_spends WHERE match_id = ? AND uid = ? LIMIT 1',
+          params.matchId,
+          params.uid
+        )
+        .toArray()[0];
+
+      const alreadyRefunded = spendRow !== undefined && spendRow.refunded_at !== null;
+      if (!alreadyRefunded) {
+        const granted = this.grantEnergyInTransaction({
+          uid: params.uid,
+          amount: 1,
+          reason: 'energy_win_refund',
+          refId: params.matchId,
+          nowMs: params.nowMs,
+        });
+        if (granted.gained > 0) {
+          winRefund = 1;
+        }
+      }
+    }
+
+    if (
+      energyEnabled &&
+      params.isNormalLoss &&
+      params.lossStreakAfter === energyCfg.lossBreathStreak &&
+      !breathClaimed
+    ) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO daily_progress (day_key, breath_claimed)
+         VALUES (?, 1)
+         ON CONFLICT(day_key) DO UPDATE SET breath_claimed = 1`,
+        params.dayKey
+      );
+      const granted = this.grantEnergyInTransaction({
+        uid: params.uid,
+        amount: 1,
+        reason: 'energy_breath',
+        refId: params.matchId,
+        nowMs: params.nowMs,
+      });
+      if (granted.gained > 0) {
+        breath = 1;
+      }
+    }
+
+    return {
+      winRefund,
+      breath,
+      winsToday,
     };
   }
 
@@ -2491,6 +2702,16 @@ export class UserProfile extends DurableObject<Env> {
         nowMs,
       });
 
+      const energyBreakdown = this.applyMatchEnergyBonusesInTransaction({
+        uid: effectiveUid,
+        matchId,
+        isWin,
+        isNormalLoss: !isForfeit && !isShortSoloLoss && params.outcome === 'loss',
+        lossStreakAfter: counterRes.lossStreak ?? 0,
+        nowMs,
+        dayKey,
+      });
+
       this.ctx.storage.sql.exec(
         `INSERT INTO processed_matches (match_id, applied_at, outcome, coins_awarded)
          VALUES (?, ?, ?, ?)`,
@@ -2512,6 +2733,7 @@ export class UserProfile extends DurableObject<Env> {
       return {
         counterRes,
         rewardRes,
+        energyBreakdown,
       };
     });
 
@@ -2528,6 +2750,7 @@ export class UserProfile extends DurableObject<Env> {
         streakAfter: txRes.counterRes.currentStreak,
         lossStreakAfter: txRes.counterRes.lossStreak ?? 0,
       },
+      energyBreakdown: txRes.energyBreakdown,
       energy: energyState,
       unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };
@@ -3104,13 +3327,28 @@ export class UserProfile extends DurableObject<Env> {
       };
     }
 
+    const energyCfg = getEconomyConfig(this.env).energy;
+    const dayKey = getIstanbulDayKey(nowMs);
+    const dpRow = this.ctx.storage.sql
+      .exec<{ energy_bought: number }>(
+        'SELECT energy_bought FROM daily_progress WHERE day_key = ? LIMIT 1',
+        dayKey
+      )
+      .toArray()[0];
+    const boughtToday = dpRow?.energy_bought ?? 0;
+    const remainingToday = Math.max(0, energyCfg.coinPurchaseDailyCap - boughtToday);
+
     return {
       enabled: true,
       current: regen.current,
       max: maxEnergy,
       nextEnergyAtMs: regen.nextEnergyAtMs,
       regenSeconds: regenMinutes * 60,
-      packs: buildEnergyPacks(this.env),
+      packs: buildEnergyPacks(this.env, regen.current, remainingToday),
+      coinPurchase: {
+        remainingToday,
+        cap: energyCfg.coinPurchaseDailyCap,
+      },
     };
   }
 
@@ -3290,7 +3528,8 @@ export class UserProfile extends DurableObject<Env> {
       params.uid
     );
 
-    const newEnergy = Math.min(maxEnergy, regen.current + refundAmount);
+    const overflowMax = getEnergyOverflowMax(this.env);
+    const newEnergy = Math.min(overflowMax, regen.current + refundAmount);
     const newUpdatedAtMs = newEnergy >= maxEnergy ? params.nowMs : regen.updatedAtMs;
 
     this.ctx.storage.sql.exec(
@@ -3371,8 +3610,11 @@ export class UserProfile extends DurableObject<Env> {
       return { success: false, error: 'invalid_pack' };
     }
 
-    const maxEnergy = getEnergyMax(this.env);
-    const regenMinutes = getEnergyRegenMinutes(this.env);
+    const energyCfg = getEconomyConfig(this.env).energy;
+    const maxEnergy = energyCfg.max;
+    const regenMinutes = energyCfg.regenMinutes;
+    const perEnergyCost = getEnergyPerEnergyCost(this.env);
+    const dayKey = getIstanbulDayKey(nowMs);
 
     return this.ctx.storage.transactionSync(() => {
       const rows = this.ctx.storage.sql
@@ -3409,10 +3651,33 @@ export class UserProfile extends DurableObject<Env> {
         };
       }
 
-      const cost =
+      const dpRow = this.ctx.storage.sql
+        .exec<{ energy_bought: number }>(
+          'SELECT energy_bought FROM daily_progress WHERE day_key = ? LIMIT 1',
+          dayKey
+        )
+        .toArray()[0];
+      const boughtToday = dpRow?.energy_bought ?? 0;
+      const remainingToday = Math.max(0, energyCfg.coinPurchaseDailyCap - boughtToday);
+
+      if (remainingToday <= 0) {
+        return {
+          success: false,
+          error: 'daily_limit_reached',
+          energy: regen.current,
+          coinPurchase: {
+            remainingToday: 0,
+            cap: energyCfg.coinPurchaseDailyCap,
+          },
+        };
+      }
+
+      const missing = maxEnergy - regen.current;
+      const energyToAdd =
         params.pack === 'one'
-          ? getEnergyPackOneCost(this.env)
-          : getEnergyPackFullCost(this.env);
+          ? 1
+          : Math.min(missing, remainingToday);
+      const cost = energyToAdd * perEnergyCost;
 
       if (currentCoins < cost) {
         return {
@@ -3420,11 +3685,12 @@ export class UserProfile extends DurableObject<Env> {
           error: 'not_enough_coins',
           coins: currentCoins,
           energy: regen.current,
+          coinPurchase: {
+            remainingToday,
+            cap: energyCfg.coinPurchaseDailyCap,
+          },
         };
       }
-
-      const energyToAdd =
-        params.pack === 'one' ? 1 : maxEnergy - regen.current;
 
       const newEnergy = Math.min(maxEnergy, regen.current + energyToAdd);
       const newUpdatedAtMs = newEnergy >= maxEnergy ? nowMs : regen.updatedAtMs;
@@ -3435,6 +3701,15 @@ export class UserProfile extends DurableObject<Env> {
         newEnergy,
         newUpdatedAtMs,
         cost
+      );
+
+      this.ctx.storage.sql.exec(
+        `INSERT INTO daily_progress (day_key, energy_bought)
+         VALUES (?, ?)
+         ON CONFLICT(day_key) DO UPDATE SET energy_bought = energy_bought + ?`,
+        dayKey,
+        energyToAdd,
+        energyToAdd
       );
 
       const purchaseId = crypto.randomUUID();
@@ -3468,6 +3743,7 @@ export class UserProfile extends DurableObject<Env> {
 
       const nextEnergyAtMs =
         newEnergy >= maxEnergy ? null : newUpdatedAtMs + regenMinutes * 60 * 1000;
+      const newRemainingToday = Math.max(0, remainingToday - energyToAdd);
 
       return {
         success: true,
@@ -3477,6 +3753,10 @@ export class UserProfile extends DurableObject<Env> {
         max: maxEnergy,
         nextEnergyAtMs,
         serverNowMs: nowMs,
+        coinPurchase: {
+          remainingToday: newRemainingToday,
+          cap: energyCfg.coinPurchaseDailyCap,
+        },
       };
     });
   }
@@ -5549,13 +5829,28 @@ export class UserProfile extends DurableObject<Env> {
       };
     }
 
+    const energyCfg = getEconomyConfig(this.env).energy;
+    const dayKey = getIstanbulDayKey(nowMs);
+    const dpRow = this.ctx.storage.sql
+      .exec<{ energy_bought: number }>(
+        'SELECT energy_bought FROM daily_progress WHERE day_key = ? LIMIT 1',
+        dayKey
+      )
+      .toArray()[0];
+    const boughtToday = dpRow?.energy_bought ?? 0;
+    const remainingToday = Math.max(0, energyCfg.coinPurchaseDailyCap - boughtToday);
+
     return {
       enabled: true,
       current: regen.current,
       max: maxEnergy,
       nextEnergyAtMs: regen.nextEnergyAtMs,
       regenSeconds: regenMinutes * 60,
-      packs: buildEnergyPacks(this.env),
+      packs: buildEnergyPacks(this.env, regen.current, remainingToday),
+      coinPurchase: {
+        remainingToday,
+        cap: energyCfg.coinPurchaseDailyCap,
+      },
     };
   }
 

@@ -14,6 +14,7 @@ import type {
   ClientFinalMessage,
   ClientRoundRecord,
   ClientStateMessage,
+  EnergyBreakdown,
 } from './protocol';
 import { maskInappropriateText } from './engine/textMasker';
 
@@ -231,10 +232,11 @@ export function buildFinalMessage(params: {
   readonly coinsAwarded?: number;
   readonly coins?: number;
   readonly rewardBreakdown?: RewardBreakdown;
+  readonly energyBreakdown?: EnergyBreakdown;
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }): ClientFinalMessage {
-  const { state, playerUid, opponentUid, opponentName, opponentFrame, coinsAwarded, coins, rewardBreakdown, rematchAvailable, unlockedAchievements } = params;
+  const { state, playerUid, opponentUid, opponentName, opponentFrame, coinsAwarded, coins, rewardBreakdown, energyBreakdown, rematchAvailable, unlockedAchievements } = params;
 
   const rounds: ClientRoundRecord[] = state.roundHistory.map((r) => ({
     questionId: r.questionId,
@@ -265,6 +267,7 @@ export function buildFinalMessage(params: {
     ...(coinsAwarded !== undefined ? { coinsAwarded } : {}),
     ...(coins !== undefined ? { coins } : {}),
     ...(rewardBreakdown !== undefined ? { rewardBreakdown } : {}),
+    ...(energyBreakdown !== undefined ? { energyBreakdown } : {}),
     ...(rematchAvailable !== undefined ? { rematchAvailable } : {}),
     ...(unlockedAchievements && unlockedAchievements.length > 0 ? { unlockedAchievements } : {}),
   };

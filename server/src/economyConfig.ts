@@ -23,10 +23,15 @@ export interface EconomyEnv {
   readonly ENERGY_ENABLED?: string;
   readonly ENERGY_TEST_UIDS?: string;
   readonly ENERGY_MAX?: string;
+  readonly ENERGY_OVERFLOW_MAX?: string;
   readonly ENERGY_REGEN_MINUTES?: string;
   readonly ENERGY_COST_PER_MATCH?: string;
+  readonly PER_ENERGY_COST?: string;
   readonly ENERGY_PACK_ONE_COST?: string;
   readonly ENERGY_PACK_FULL_COST?: string;
+  readonly ENERGY_COIN_PURCHASE_DAILY_CAP?: string;
+  readonly ENERGY_WIN_REFUND_MATCHES?: string;
+  readonly ENERGY_LOSS_BREATH_STREAK?: string;
   readonly AD_REWARDS_ENABLED?: string;
   readonly AD_REWARD_ENERGY_AMOUNT?: string;
   readonly AD_REWARD_ENERGY_DAILY_CAP?: string;
@@ -64,10 +69,15 @@ export interface EconomyConfig {
   readonly energy: {
     readonly enabled: boolean;
     readonly max: number;
+    readonly overflowMax: number;
     readonly regenMinutes: number;
     readonly costPerMatch: number;
+    readonly perEnergyCost: number;
     readonly packOneCost: number;
     readonly packFullCost: number;
+    readonly coinPurchaseDailyCap: number;
+    readonly winRefundMatches: readonly number[];
+    readonly lossBreathStreak: number;
   };
   readonly ads: {
     readonly enabled: boolean;
@@ -118,10 +128,15 @@ export interface PublicEconomyConfig {
   };
   readonly energy: {
     readonly max: number;
+    readonly overflowMax: number;
     readonly regenSeconds: number;
     readonly costPerMatch: number;
+    readonly perEnergyCost: number;
     readonly packOneCost: number;
     readonly packFullCost: number;
+    readonly coinPurchaseDailyCap: number;
+    readonly winRefundMatches: readonly number[];
+    readonly lossBreathStreak: number;
   };
   readonly ads: {
     readonly enabled: boolean;
@@ -167,11 +182,16 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
   },
   energy: {
     enabled: false,
-    max: 5,
+    max: 6,
+    overflowMax: 8,
     regenMinutes: 20,
     costPerMatch: 1,
-    packOneCost: 20,
-    packFullCost: 80,
+    perEnergyCost: 30,
+    packOneCost: 30,
+    packFullCost: 180,
+    coinPurchaseDailyCap: 6,
+    winRefundMatches: [1, 4],
+    lossBreathStreak: 3,
   },
   ads: {
     enabled: true,
@@ -185,7 +205,7 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
     extraTimeCost: 30,
     extraTimeSeconds: 5,
     extraTimeMaxUses: 1,
-    giveAnswerCost: 50,
+    giveAnswerCost: 60,
     giveAnswerMaxUses: 1,
   },
   solo: {
@@ -233,7 +253,37 @@ function parseLeaderboardPairWinCap(raw: string | undefined): number {
   return Number.isFinite(parsed) ? parsed : ECONOMY_CONFIG_DEFAULTS.leaderboard.pairWinCap;
 }
 
+function parsePositiveIntList(
+  raw: string | undefined,
+  fallback: readonly number[]
+): readonly number[] {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = raw
+    .split(',')
+    .map((part) => parseInt(part.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (parsed.length === 0) return fallback;
+  return Array.from(new Set(parsed));
+}
+
 export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
+  const energyMax = parsePositiveInt(env.ENERGY_MAX, ECONOMY_CONFIG_DEFAULTS.energy.max);
+  const energyOverflowMax = Math.max(
+    energyMax,
+    parsePositiveInt(env.ENERGY_OVERFLOW_MAX, ECONOMY_CONFIG_DEFAULTS.energy.overflowMax)
+  );
+  const perEnergyCost = parseNonNegativeInt(
+    env.PER_ENERGY_COST ?? env.ENERGY_PACK_ONE_COST,
+    ECONOMY_CONFIG_DEFAULTS.energy.perEnergyCost
+  );
+  const packOneCost = parseNonNegativeInt(
+    env.ENERGY_PACK_ONE_COST,
+    perEnergyCost
+  );
+  const packFullCost = parseNonNegativeInt(
+    env.ENERGY_PACK_FULL_COST,
+    perEnergyCost * energyMax
+  );
   return {
     version: ECONOMY_CONFIG_DEFAULTS.version,
     timezone: ECONOMY_CONFIG_DEFAULTS.timezone,
@@ -303,7 +353,8 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
     },
     energy: {
       enabled: env.ENERGY_ENABLED === 'true',
-      max: parsePositiveInt(env.ENERGY_MAX, ECONOMY_CONFIG_DEFAULTS.energy.max),
+      max: energyMax,
+      overflowMax: energyOverflowMax,
       regenMinutes: parsePositiveInt(
         env.ENERGY_REGEN_MINUTES,
         ECONOMY_CONFIG_DEFAULTS.energy.regenMinutes
@@ -312,13 +363,20 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
         env.ENERGY_COST_PER_MATCH,
         ECONOMY_CONFIG_DEFAULTS.energy.costPerMatch
       ),
-      packOneCost: parseNonNegativeInt(
-        env.ENERGY_PACK_ONE_COST,
-        ECONOMY_CONFIG_DEFAULTS.energy.packOneCost
+      perEnergyCost,
+      packOneCost,
+      packFullCost,
+      coinPurchaseDailyCap: parseNonNegativeInt(
+        env.ENERGY_COIN_PURCHASE_DAILY_CAP,
+        ECONOMY_CONFIG_DEFAULTS.energy.coinPurchaseDailyCap
       ),
-      packFullCost: parseNonNegativeInt(
-        env.ENERGY_PACK_FULL_COST,
-        ECONOMY_CONFIG_DEFAULTS.energy.packFullCost
+      winRefundMatches: parsePositiveIntList(
+        env.ENERGY_WIN_REFUND_MATCHES,
+        ECONOMY_CONFIG_DEFAULTS.energy.winRefundMatches
+      ),
+      lossBreathStreak: parsePositiveInt(
+        env.ENERGY_LOSS_BREATH_STREAK,
+        ECONOMY_CONFIG_DEFAULTS.energy.lossBreathStreak
       ),
     },
     ads: {
@@ -386,10 +444,15 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
     },
     energy: {
       max: config.energy.max,
+      overflowMax: config.energy.overflowMax,
       regenSeconds: config.energy.regenMinutes * 60,
       costPerMatch: config.energy.costPerMatch,
-      packOneCost: config.energy.packOneCost,
-      packFullCost: config.energy.packFullCost,
+      perEnergyCost: config.energy.perEnergyCost,
+      packOneCost: config.energy.perEnergyCost,
+      packFullCost: config.energy.perEnergyCost * config.energy.max,
+      coinPurchaseDailyCap: config.energy.coinPurchaseDailyCap,
+      winRefundMatches: config.energy.winRefundMatches,
+      lossBreathStreak: config.energy.lossBreathStreak,
     },
     ads: {
       enabled: config.ads.enabled,

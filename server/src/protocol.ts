@@ -92,6 +92,12 @@ export type MatchRoomClientMessage =
 
 import type { RewardBreakdown } from './matchReward';
 
+export interface EnergyBreakdown {
+  readonly winRefund: 0 | 1;
+  readonly breath: 0 | 1;
+  readonly winsToday: number;
+}
+
 export interface ClientAttempt {
   readonly mine: boolean;
   readonly text: string;
@@ -156,6 +162,7 @@ export interface ClientFinalMessage {
   readonly coinsAwarded?: number;
   readonly coins?: number;
   readonly rewardBreakdown?: RewardBreakdown;
+  readonly energyBreakdown?: EnergyBreakdown;
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }

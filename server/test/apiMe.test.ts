@@ -715,7 +715,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
         expect(body.equippedFrame).toBe('classic');
         expect(body.serverNowMs).toBeTypeOf('number');
         expect(body.energy).toBeDefined();
-        expect(body.energy.max).toBe(5);
+        expect(body.energy.max).toBe(6);
         expect(body.energy.packs).toBeDefined();
       } finally {
         fetchSpy.mockRestore();
@@ -998,11 +998,16 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
           },
         },
         energy: {
-          max: 5,
+          max: 6,
+          overflowMax: 8,
           regenSeconds: 1200,
           costPerMatch: 1,
-          packOneCost: 20,
-          packFullCost: 80,
+          perEnergyCost: 30,
+          packOneCost: 30,
+          packFullCost: 180,
+          coinPurchaseDailyCap: 6,
+          winRefundMatches: [1, 4],
+          lossBreathStreak: 3,
         },
         ads: {
           enabled: true,
@@ -1016,7 +1021,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
           extraTimeCost: 30,
           extraTimeSeconds: 5,
           extraTimeMaxUses: 1,
-          giveAnswerCost: 50,
+          giveAnswerCost: 60,
           giveAnswerMaxUses: 1,
         },
       });

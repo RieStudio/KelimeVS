@@ -271,7 +271,7 @@ describe('Energy System - UserProfile DO & Storage Operations', () => {
       expect(fullErr.error).toBe('energy_full');
     }
 
-    // 2. 2 enerji harca (3 enerji kaldı)
+    // 2. 2 enerji harca (5 - 2 = 3 enerji kaldı)
     await profile.spendEnergy({ matchId: 'p-m1', uid: 'u1', nowMs: 1000000 });
     await profile.spendEnergy({ matchId: 'p-m2', uid: 'u1', nowMs: 1000000 });
 
@@ -284,7 +284,8 @@ describe('Energy System - UserProfile DO & Storage Operations', () => {
       expect(buyOne.pack).toBe('one');
     }
 
-    // 4. 'full' paketi satın almayı dene (fiyat: 80, bakiyesi 30 -> yetersiz bakiye)
+    // 4. 1 enerji daha harca (4 -> 3, eksik 2 -> full fiyatı 2*20=40, bakiyesi 30 -> yetersiz bakiye)
+    await profile.spendEnergy({ matchId: 'p-m3', uid: 'u1', nowMs: 1000000 });
     const buyFullErr = await profile.purchaseEnergy({ pack: 'full', uid: 'u1', nowMs: 1000000 });
     expect(buyFullErr.success).toBe(false);
     if (!buyFullErr.success) {

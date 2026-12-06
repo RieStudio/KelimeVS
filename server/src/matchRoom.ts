@@ -26,6 +26,7 @@ import {
   type SerializedMatchState,
 } from './storage';
 import type { MatchRewardOutcome, SpendCoinsResult } from './userProfile';
+import type { EnergyBreakdown } from './protocol';
 import type { RewardBreakdown } from './matchReward';
 import { resolveDisplayName } from './displayName';
 import type { Env } from './index';
@@ -58,6 +59,7 @@ export interface PlayerRewardInfo {
   readonly coinsAwarded: number;
   readonly coins: number;
   readonly rewardBreakdown?: RewardBreakdown;
+  readonly energyBreakdown?: EnergyBreakdown;
   readonly unlockedAchievements?: readonly string[];
 }
 
@@ -1114,6 +1116,7 @@ export class MatchRoom extends DurableObject<Env> {
           coinsAwarded: r1.coinsAwarded,
           coins: r1.coins,
           ...(r1.rewardBreakdown !== undefined ? { rewardBreakdown: r1.rewardBreakdown } : {}),
+          ...(r1.energyBreakdown !== undefined ? { energyBreakdown: r1.energyBreakdown } : {}),
           ...(r1.unlockedAchievements && r1.unlockedAchievements.length > 0
             ? { unlockedAchievements: r1.unlockedAchievements }
             : {}),
@@ -1143,6 +1146,7 @@ export class MatchRoom extends DurableObject<Env> {
           coinsAwarded: r2.coinsAwarded,
           coins: r2.coins,
           ...(r2.rewardBreakdown !== undefined ? { rewardBreakdown: r2.rewardBreakdown } : {}),
+          ...(r2.energyBreakdown !== undefined ? { energyBreakdown: r2.energyBreakdown } : {}),
           ...(r2.unlockedAchievements && r2.unlockedAchievements.length > 0
             ? { unlockedAchievements: r2.unlockedAchievements }
             : {}),
@@ -2090,6 +2094,9 @@ export class MatchRoom extends DurableObject<Env> {
             coins: playerReward.coins,
             ...(playerReward.rewardBreakdown !== undefined
               ? { rewardBreakdown: playerReward.rewardBreakdown }
+              : {}),
+            ...(playerReward.energyBreakdown !== undefined
+              ? { energyBreakdown: playerReward.energyBreakdown }
               : {}),
             ...(playerReward.unlockedAchievements && playerReward.unlockedAchievements.length > 0
               ? { unlockedAchievements: playerReward.unlockedAchievements }

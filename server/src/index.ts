@@ -699,6 +699,16 @@ export default {
               { status: 400, headers: jsonHeaders }
             );
           }
+          if (res.error === 'daily_limit_reached') {
+            return new Response(
+              JSON.stringify({
+                error: 'daily_limit_reached',
+                message: 'Bugünkü enerji satın alma sınırına ulaştın',
+                coinPurchase: res.coinPurchase,
+              }),
+              { status: 429, headers: jsonHeaders }
+            );
+          }
           if (res.error === 'not_enough_coins') {
             return new Response(
               JSON.stringify({ error: 'not_enough_coins', message: 'Yetersiz jeton', coins: res.coins }),
