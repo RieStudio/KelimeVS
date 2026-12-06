@@ -116,6 +116,7 @@ export interface ApplyResultToCountersResult {
   readonly unlockedAchievements: readonly string[];
   readonly currentStreak: number;
   readonly maxStreak: number;
+  readonly lossStreak?: number;
   readonly played: number;
   readonly won: number;
 }
@@ -1658,6 +1659,7 @@ export class UserProfile extends DurableObject<Env> {
       unlockedAchievements: newlyUnlocked,
       currentStreak: newCurrentStreak,
       maxStreak: newMaxStreak,
+      lossStreak: newLossStreak,
       played: newPlayed,
       won: newWon,
     };
@@ -1773,7 +1775,11 @@ export class UserProfile extends DurableObject<Env> {
     return {
       coinsAwarded: txRes.rewardRes.total,
       coins: updatedProfile.coins,
-      rewardBreakdown: txRes.rewardRes.breakdown,
+      rewardBreakdown: {
+        ...txRes.rewardRes.breakdown,
+        streakAfter: txRes.counterRes.currentStreak,
+        lossStreakAfter: txRes.counterRes.lossStreak ?? 0,
+      },
       nickname: updatedProfile.nickname,
       unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };
@@ -2517,7 +2523,11 @@ export class UserProfile extends DurableObject<Env> {
       counted: true,
       coinsAwarded: txRes.rewardRes.total,
       coins: updatedProfile.coins,
-      rewardBreakdown: txRes.rewardRes.breakdown,
+      rewardBreakdown: {
+        ...txRes.rewardRes.breakdown,
+        streakAfter: txRes.counterRes.currentStreak,
+        lossStreakAfter: txRes.counterRes.lossStreak ?? 0,
+      },
       energy: energyState,
       unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };

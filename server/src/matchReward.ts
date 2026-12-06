@@ -14,6 +14,8 @@ export interface RewardBreakdown {
   readonly comeback: number;
   readonly tempoPercent: number;
   readonly matchIndexToday: number;
+  readonly streakAfter?: number;
+  readonly lossStreakAfter?: number;
 }
 
 export interface ComputeMatchRewardInput {

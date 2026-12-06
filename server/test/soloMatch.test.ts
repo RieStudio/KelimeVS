@@ -1121,6 +1121,8 @@ describe('HTTP Endpoint Entegrasyonu (POST /matches/solo & /matches/solo/result)
       comeback: 0,
       tempoPercent: 100,
       matchIndexToday: 1,
+      streakAfter: 1,
+      lossStreakAfter: 0,
     });
     expect(data.energy.current).toBe(4);
     expect(data.unlockedAchievements).toEqual(['first_match', 'first_win']);

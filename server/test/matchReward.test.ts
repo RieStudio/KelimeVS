@@ -530,4 +530,109 @@ describe('UserProfile DO - Ekonomi v2 Entegrasyon, Parite, İdempotency ve Defte
     expect(msg.coins).toBe(144);
     expect(msg.rewardBreakdown).toEqual(breakdown);
   });
+
+  it('5. streakAfter ve lossStreakAfter: galibiyet sıfırlar, yenilgi/forfeit/kısa solo/kopma 0 jetonlu maçlarda da döner ve parite korunur', async () => {
+    const rankedCtx = createMockCtx();
+    const soloCtx = createMockCtx();
+    const env = createEnv();
+    const rankedProfile = new UserProfile(rankedCtx.ctx, env);
+    const soloProfile = new UserProfile(soloCtx.ctx, env);
+    const baseMs = 1_700_000_000_000;
+
+    await rankedProfile.getProfile('u_r', 12, false, baseMs);
+    await soloProfile.getProfile('u_s', 12, false, baseMs);
+
+    // 1. yenilgi -> streakAfter: 0, lossStreakAfter: 1
+    const rLoss1 = await rankedProfile.applyMatchReward({
+      uid: 'u_r',
+      matchId: 'r_l1',
+      outcome: 'loss',
+    });
+    const t1 = await soloProfile.issueSoloTicket('u_s', baseMs + 1000);
+    const sLoss1 = await soloProfile.applyBotMatchReward({
+      uid: 'u_s',
+      ticketId: t1.ticketId!,
+      matchId: t1.matchId!,
+      outcome: 'loss',
+      myScore: 1,
+      oppScore: 2,
+      correctAnswers: 2,
+      endedBy: 'normal',
+      nowMs: baseMs + 30_000,
+    });
+    expect(rLoss1.rewardBreakdown?.streakAfter).toBe(0);
+    expect(rLoss1.rewardBreakdown?.lossStreakAfter).toBe(1);
+    expect(sLoss1.rewardBreakdown).toEqual(rLoss1.rewardBreakdown);
+
+    // 2. 0 jetonlu kayıp: ranked loss_by_disconnect vs solo forfeit -> her ikisi de lossStreakAfter: 2 döner
+    const rDisc = await rankedProfile.applyMatchReward({
+      uid: 'u_r',
+      matchId: 'r_disc',
+      outcome: 'loss_by_disconnect',
+    });
+    const t2 = await soloProfile.issueSoloTicket('u_s', baseMs + 40_000);
+    const sForfeit = await soloProfile.applyBotMatchReward({
+      uid: 'u_s',
+      ticketId: t2.ticketId!,
+      matchId: t2.matchId!,
+      outcome: 'forfeit',
+      myScore: 0,
+      oppScore: 0,
+      correctAnswers: 0,
+      endedBy: 'forfeit',
+      nowMs: baseMs + 45_000,
+    });
+    expect(rDisc.coinsAwarded).toBe(0);
+    expect(rDisc.rewardBreakdown).toEqual({
+      base: 0,
+      firstWin: 0,
+      streak: 0,
+      comeback: 0,
+      tempoPercent: 100,
+      matchIndexToday: 1,
+      streakAfter: 0,
+      lossStreakAfter: 2,
+    });
+    expect(sForfeit.coinsAwarded).toBe(0);
+    expect(sForfeit.rewardBreakdown).toEqual(rDisc.rewardBreakdown);
+
+    // 3. kısa solo yenilgisi (0 jeton) -> lossStreakAfter: 3
+    const t3 = await soloProfile.issueSoloTicket('u_s', baseMs + 50_000);
+    const sShort = await soloProfile.applyBotMatchReward({
+      uid: 'u_s',
+      ticketId: t3.ticketId!,
+      matchId: t3.matchId!,
+      outcome: 'loss',
+      myScore: 0,
+      oppScore: 2,
+      correctAnswers: 0,
+      endedBy: 'normal',
+      nowMs: baseMs + 55_000,
+    });
+    expect(sShort.coinsAwarded).toBe(0);
+    expect(sShort.rewardBreakdown?.streakAfter).toBe(0);
+    expect(sShort.rewardBreakdown?.lossStreakAfter).toBe(3);
+
+    // 4. galibiyet -> streakAfter: 1, lossStreakAfter: 0 sıfırlanır
+    const rWin = await rankedProfile.applyMatchReward({
+      uid: 'u_r',
+      matchId: 'r_w1',
+      outcome: 'win',
+    });
+    const t4 = await soloProfile.issueSoloTicket('u_s', baseMs + 60_000);
+    const sWin = await soloProfile.applyBotMatchReward({
+      uid: 'u_s',
+      ticketId: t4.ticketId!,
+      matchId: t4.matchId!,
+      outcome: 'win',
+      myScore: 2,
+      oppScore: 0,
+      correctAnswers: 5,
+      endedBy: 'normal',
+      nowMs: baseMs + 90_000,
+    });
+    expect(rWin.rewardBreakdown?.streakAfter).toBe(1);
+    expect(rWin.rewardBreakdown?.lossStreakAfter).toBe(0);
+    expect(sWin.rewardBreakdown).toEqual(rWin.rewardBreakdown);
+  });
 });
