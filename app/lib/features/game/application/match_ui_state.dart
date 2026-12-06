@@ -1,6 +1,7 @@
 import '../domain/history/match_history_entry.dart';
 import '../domain/match/match_events.dart';
 import '../domain/match/match_state.dart';
+import '../domain/reward_breakdown.dart';
 
 class MatchSummary {
   final Map<String, int> scores;
@@ -81,6 +82,7 @@ class MatchUiState {
   final bool isDisconnectedPermanent;
   final bool isDisconnectedReplaced;
   final int? coinsAwarded;
+  final RewardBreakdown? rewardBreakdown;
   final List<String> unlockedAchievements;
   final bool isFriendly;
   final int? extraTimeCost;
@@ -123,6 +125,7 @@ class MatchUiState {
     this.isDisconnectedPermanent = false,
     this.isDisconnectedReplaced = false,
     this.coinsAwarded,
+    this.rewardBreakdown,
     this.unlockedAchievements = const [],
     this.isFriendly = false,
     this.extraTimeCost,
@@ -217,6 +220,8 @@ class MatchUiState {
     bool? isDisconnectedReplaced,
     int? coinsAwarded,
     bool clearCoinsAwarded = false,
+    RewardBreakdown? rewardBreakdown,
+    bool clearRewardBreakdown = false,
     List<String>? unlockedAchievements,
     bool? isFriendly,
     int? extraTimeCost,
@@ -271,6 +276,9 @@ class MatchUiState {
       coinsAwarded: clearCoinsAwarded
           ? null
           : (coinsAwarded ?? this.coinsAwarded),
+      rewardBreakdown: clearRewardBreakdown
+          ? null
+          : (rewardBreakdown ?? this.rewardBreakdown),
       unlockedAchievements:
           unlockedAchievements ?? this.unlockedAchievements,
       isFriendly: isFriendly ?? this.isFriendly,

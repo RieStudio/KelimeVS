@@ -23,6 +23,7 @@ import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
 import '../../match_request/domain/match_request_reducer.dart';
 import '../../profile/application/profile_notifier.dart';
+import '../../profile/domain/economy_config.dart';
 import '../../store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 import '../application/bot_rematch_controller.dart';
 import '../application/match_end_rematch_state.dart';
@@ -30,6 +31,7 @@ import '../application/match_history_provider.dart';
 import '../application/match_providers.dart';
 import '../application/match_session.dart';
 import '../domain/history/match_history_entry.dart';
+import '../domain/reward_breakdown.dart';
 
 /// DESIGN.md Bölüm 7: 5) Maç Sonu Ekranı
 ///
@@ -337,6 +339,9 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     }
 
     final int? coinsAwarded = uiState.coinsAwarded;
+    final RewardBreakdown? rewardBreakdown = uiState.rewardBreakdown;
+    final profileState = ref.watch(profileProvider);
+    final EconomyCoinsConfig coinsConfig = profileState.economyConfig.coins;
     final List<String> unlockedAchievements = uiState.unlockedAchievements;
     if (unlockedAchievements.isNotEmpty) {
       _triggerAchievementsIfNeeded(unlockedAchievements);
@@ -437,30 +442,34 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
             return SingleChildScrollView(
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppDimens.screenPaddingHorizontal,
-                      vertical: AppDimens.space12,
-                    ),
-                    child: Column(
-                      children: [
-                        // 1. Üst Çubuk (Sol üstte Kapat ikonu)
-                        Row(
-                          children: [
-                            AppIconButton(
-                              icon: AppIcons.close,
-                              semanticLabel: AppStrings.close,
-                              onTap: () {
-                                Navigator.of(context)
-                                    .popUntil((route) => route.isFirst);
-                              },
-                            ),
-                            const Spacer(),
-                          ],
-                        ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.screenPaddingHorizontal,
+                    vertical: AppDimens.space12,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // 1. Üst Çubuk (Sol üstte Kapat ikonu)
+                      Row(
+                        children: [
+                          AppIconButton(
+                            icon: AppIcons.close,
+                            semanticLabel: AppStrings.close,
+                            onTap: () {
+                              Navigator.of(context)
+                                  .popUntil((route) => route.isFirst);
+                            },
+                          ),
+                          const Spacer(),
+                        ],
+                      ),
 
-                        const Spacer(flex: 3),
+                      const SizedBox(height: AppDimens.space16),
+
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
 
                         // 2. Maç Sonu SVG İkonu (116 dp)
                         MatchResultIcon(
@@ -550,59 +559,39 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                           ),
                         ),
 
-                        // 6. Jeton Ödülü ve Başarım Bildirimleri (AnimatedSize ile yumuşak geçiş)
+                        // 6. Jeton Ödülü, Ödül Dökümü ve Sonraki Hedef
                         AnimatedSize(
-                          duration: const Duration(milliseconds: 300),
+                          duration: MediaQuery.disableAnimationsOf(context)
+                              ? Duration.zero
+                              : const Duration(milliseconds: 300),
                           curve: Curves.easeOut,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (!isFriendly && coinsAwarded != null) ...[
                                 const SizedBox(height: AppDimens.space20),
-                                Semantics(
-                                  container: true,
-                                  label: 'Jeton ödülü: $coinsAwarded',
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppDimens.space20,
-                                      vertical: AppDimens.space8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.card,
-                                      borderRadius: AppDimens.borderRadiusFull,
-                                      border: Border.all(
-                                        color: AppColors.mint,
-                                        width: AppDimens.borderThin,
-                                      ),
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const CoinIcon(size: 32),
-                                          const SizedBox(width: AppDimens.space10),
-                                          Text(
-                                            AppStrings.coinReward(coinsAwarded),
-                                            style: AppTextStyles.questionText.copyWith(
-                                              fontSize: 20,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.ink,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
+                                _buildCoinRewardSection(
+                                  coinsAwarded: coinsAwarded,
+                                  rewardBreakdown: rewardBreakdown,
+                                  coinsConfig: coinsConfig,
+                                  isWinner: isWinner,
+                                  isVoided: uiState.isVoided,
+                                  isForfeit: isForfeit,
+                                  profileState: profileState,
                                 ),
                               ],
                             ],
                           ),
                         ),
+                        ],
+                      ),
 
-                        const Spacer(flex: 4),
+                      const SizedBox(height: AppDimens.space16),
 
-                        // 7. Eylem Alanı (Rövanş / Bekleme / Kabul-Red / Ana Sayfa)
+                      // 7. Eylem Alanı (Rövanş / Bekleme / Kabul-Red / Ana Sayfa)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                         _buildRematchActionArea(
                           rematchState: rematchState,
                           opponentDisplayName: opponentDisplayName,
@@ -717,8 +706,9 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                         ),
 
                         const SizedBox(height: AppDimens.space12),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -944,6 +934,224 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
             onPressed: onGoHome,
           ),
       ],
+    );
+  }
+
+  Widget _buildCoinRewardSection({
+    required int coinsAwarded,
+    required RewardBreakdown? rewardBreakdown,
+    required EconomyCoinsConfig coinsConfig,
+    required bool isWinner,
+    required bool isVoided,
+    required bool isForfeit,
+    required ProfileState profileState,
+  }) {
+    final bool showBreakdown = !isVoided &&
+        !isForfeit &&
+        coinsAwarded > 0 &&
+        rewardBreakdown != null &&
+        rewardBreakdown.total > 0;
+
+    final List<({String label, int amount})> breakdownRows = [];
+    String? dailyProgressText;
+    String? tempoNote;
+
+    if (showBreakdown) {
+      if (rewardBreakdown.base > 0) {
+        breakdownRows.add((
+          label: isWinner
+              ? AppStrings.rewardBreakdownWin
+              : AppStrings.rewardBreakdownLoss,
+          amount: rewardBreakdown.base,
+        ));
+      }
+      if (rewardBreakdown.firstWin > 0) {
+        breakdownRows.add((
+          label: AppStrings.rewardBreakdownFirstWin,
+          amount: rewardBreakdown.firstWin,
+        ));
+      }
+      if (rewardBreakdown.streak > 0) {
+        breakdownRows.add((
+          label: AppStrings.rewardBreakdownStreak,
+          amount: rewardBreakdown.streak,
+        ));
+      }
+      if (rewardBreakdown.comeback > 0) {
+        breakdownRows.add((
+          label: AppStrings.rewardBreakdownComeback,
+          amount: rewardBreakdown.comeback,
+        ));
+      }
+
+      if (rewardBreakdown.tempoPercent < 100) {
+        tempoNote =
+            AppStrings.rewardTempoReducedNote(rewardBreakdown.tempoPercent);
+      } else if (rewardBreakdown.matchIndexToday > 0 &&
+          rewardBreakdown.matchIndexToday <= coinsConfig.tempo.fullMatches) {
+        dailyProgressText = AppStrings.rewardDailyFullProgress(
+          rewardBreakdown.matchIndexToday,
+          coinsConfig.tempo.fullMatches,
+        );
+      }
+    }
+
+    String? nextGoalText;
+    if (!isVoided && !isForfeit && isWinner && profileState.isLoaded) {
+      final streak = profileState.currentStreak;
+      if (streak < 3 && coinsConfig.streak3Bonus > 0) {
+        nextGoalText = AppStrings.rewardNextGoalStreak3(
+          3 - streak,
+          coinsConfig.streak3Bonus,
+        );
+      } else if (streak >= 3 && streak < 5 && coinsConfig.streak5Bonus > 0) {
+        nextGoalText = AppStrings.rewardNextGoalStreak5(
+          5 - streak,
+          coinsConfig.streak5Bonus,
+        );
+      }
+    }
+
+    final semanticParts = <String>['Jeton ödülü: $coinsAwarded'];
+    for (final row in breakdownRows) {
+      semanticParts.add('${row.label}: +${row.amount}');
+    }
+    if (dailyProgressText != null) semanticParts.add(dailyProgressText);
+    if (tempoNote != null) semanticParts.add(tempoNote);
+    if (nextGoalText != null) semanticParts.add(nextGoalText);
+
+    return Semantics(
+      container: true,
+      label: semanticParts.join(', '),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.space20,
+              vertical: AppDimens.space8,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: AppDimens.borderRadiusFull,
+              border: Border.all(
+                color: AppColors.mint,
+                width: AppDimens.borderThin,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CoinIcon(size: 32),
+                  const SizedBox(width: AppDimens.space10),
+                  Text(
+                    AppStrings.coinReward(coinsAwarded),
+                    style: AppTextStyles.questionText.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (showBreakdown && breakdownRows.isNotEmpty) ...[
+            const SizedBox(height: AppDimens.space10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimens.space14,
+                  vertical: AppDimens.space10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: AppDimens.borderRadiusListCard,
+                  border: Border.all(
+                    color: AppColors.mint,
+                    width: AppDimens.borderThin,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (dailyProgressText != null) ...[
+                      Text(
+                        dailyProgressText,
+                        style: AppTextStyles.secondaryText.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: AppDimens.space6),
+                    ],
+                    for (int i = 0; i < breakdownRows.length; i++) ...[
+                      if (i > 0) const SizedBox(height: AppDimens.space4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              breakdownRows[i].label,
+                              style: AppTextStyles.secondaryText.copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppDimens.space8),
+                          Text(
+                            AppStrings.rewardBreakdownAmount(
+                              breakdownRows[i].amount,
+                            ),
+                            style: AppTextStyles.secondaryText.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (tempoNote != null) ...[
+                      const SizedBox(height: AppDimens.space6),
+                      Text(
+                        tempoNote,
+                        style: AppTextStyles.secondaryText.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (nextGoalText != null) ...[
+            const SizedBox(height: AppDimens.space8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Text(
+                nextGoalText,
+                style: AppTextStyles.secondaryText.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

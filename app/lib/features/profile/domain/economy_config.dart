@@ -24,21 +24,105 @@ int _parseIntWithMin(
 }
 
 @immutable
+class EconomyTempoConfig {
+  final int fullMatches;
+  final int reducedMatches;
+  final int reducedPercent;
+  final int floorPercent;
+
+  const EconomyTempoConfig({
+    required this.fullMatches,
+    required this.reducedMatches,
+    required this.reducedPercent,
+    required this.floorPercent,
+  });
+
+  const EconomyTempoConfig.fallback()
+      : fullMatches = 15,
+        reducedMatches = 30,
+        reducedPercent = 70,
+        floorPercent = 40;
+
+  factory EconomyTempoConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyTempoConfig.fallback();
+    if (json == null) return fb;
+    return EconomyTempoConfig(
+      fullMatches: _parseIntWithMin(
+        json['fullMatches'],
+        fallback: fb.fullMatches,
+        min: 1,
+      ),
+      reducedMatches: _parseIntWithMin(
+        json['reducedMatches'],
+        fallback: fb.reducedMatches,
+        min: 1,
+      ),
+      reducedPercent: _parseIntWithMin(
+        json['reducedPercent'],
+        fallback: fb.reducedPercent,
+        min: 1,
+      ),
+      floorPercent: _parseIntWithMin(
+        json['floorPercent'],
+        fallback: fb.floorPercent,
+        min: 1,
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'fullMatches': fullMatches,
+        'reducedMatches': reducedMatches,
+        'reducedPercent': reducedPercent,
+        'floorPercent': floorPercent,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyTempoConfig &&
+          runtimeType == other.runtimeType &&
+          fullMatches == other.fullMatches &&
+          reducedMatches == other.reducedMatches &&
+          reducedPercent == other.reducedPercent &&
+          floorPercent == other.floorPercent;
+
+  @override
+  int get hashCode =>
+      Object.hash(fullMatches, reducedMatches, reducedPercent, floorPercent);
+}
+
+@immutable
 class EconomyCoinsConfig {
   final int win;
   final int loss;
   final int disconnectWin;
+  final int firstWinBonus;
+  final int streak3Bonus;
+  final int streak5Bonus;
+  final int comebackBonus;
+  final EconomyTempoConfig tempo;
 
   const EconomyCoinsConfig({
     required this.win,
     required this.loss,
     required this.disconnectWin,
+    this.firstWinBonus = 20,
+    this.streak3Bonus = 10,
+    this.streak5Bonus = 15,
+    this.comebackBonus = 8,
+    this.tempo = const EconomyTempoConfig.fallback(),
   });
 
   const EconomyCoinsConfig.fallback()
       : win = AppConfig.matchWinCoinReward,
         loss = AppConfig.matchLoseCoinReward,
-        disconnectWin = AppConfig.matchWinCoinReward;
+        disconnectWin = AppConfig.matchWinCoinReward,
+        firstWinBonus = 20,
+        streak3Bonus = 10,
+        streak5Bonus = 15,
+        comebackBonus = 8,
+        tempo = const EconomyTempoConfig.fallback();
 
   factory EconomyCoinsConfig.fromJson(Map<String, dynamic>? json) {
     const fb = EconomyCoinsConfig.fallback();
@@ -51,6 +135,27 @@ class EconomyCoinsConfig {
         fallback: fb.disconnectWin,
         min: 0,
       ),
+      firstWinBonus: _parseIntWithMin(
+        json['firstWinBonus'],
+        fallback: fb.firstWinBonus,
+        min: 0,
+      ),
+      streak3Bonus: _parseIntWithMin(
+        json['streak3Bonus'],
+        fallback: fb.streak3Bonus,
+        min: 0,
+      ),
+      streak5Bonus: _parseIntWithMin(
+        json['streak5Bonus'],
+        fallback: fb.streak5Bonus,
+        min: 0,
+      ),
+      comebackBonus: _parseIntWithMin(
+        json['comebackBonus'],
+        fallback: fb.comebackBonus,
+        min: 0,
+      ),
+      tempo: EconomyTempoConfig.fromJson(_asStringMap(json['tempo'])),
     );
   }
 
@@ -58,6 +163,11 @@ class EconomyCoinsConfig {
         'win': win,
         'loss': loss,
         'disconnectWin': disconnectWin,
+        'firstWinBonus': firstWinBonus,
+        'streak3Bonus': streak3Bonus,
+        'streak5Bonus': streak5Bonus,
+        'comebackBonus': comebackBonus,
+        'tempo': tempo.toJson(),
       };
 
   @override
@@ -67,10 +177,24 @@ class EconomyCoinsConfig {
           runtimeType == other.runtimeType &&
           win == other.win &&
           loss == other.loss &&
-          disconnectWin == other.disconnectWin;
+          disconnectWin == other.disconnectWin &&
+          firstWinBonus == other.firstWinBonus &&
+          streak3Bonus == other.streak3Bonus &&
+          streak5Bonus == other.streak5Bonus &&
+          comebackBonus == other.comebackBonus &&
+          tempo == other.tempo;
 
   @override
-  int get hashCode => Object.hash(win, loss, disconnectWin);
+  int get hashCode => Object.hash(
+        win,
+        loss,
+        disconnectWin,
+        firstWinBonus,
+        streak3Bonus,
+        streak5Bonus,
+        comebackBonus,
+        tempo,
+      );
 }
 
 @immutable

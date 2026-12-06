@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import '../../../game/domain/models.dart';
+import '../../../game/domain/reward_breakdown.dart';
 import '../../../game/domain/text_normalizer.dart';
 import 'online_match_state.dart';
 
@@ -238,6 +239,7 @@ class FinalServerMessage extends ServerMessage {
   final String opponentFrame;
   final int? coinsAwarded;
   final int? coins;
+  final RewardBreakdown? rewardBreakdown;
   final bool rematchAvailable;
   final List<String>? unlockedAchievements;
 
@@ -252,13 +254,14 @@ class FinalServerMessage extends ServerMessage {
     this.opponentFrame = 'classic',
     this.coinsAwarded,
     this.coins,
+    this.rewardBreakdown,
     this.rematchAvailable = false,
     this.unlockedAchievements,
   });
 
   @override
   String toString() =>
-      'FinalServerMessage(winnerIsMe: $winnerIsMe, scores: $myScore-$opponentScore, endedBy: $endedBy, opponentName: $opponentName, opponentUid: $opponentUid, coinsAwarded: $coinsAwarded, coins: $coins, rematchAvailable: $rematchAvailable, unlockedAchievements: $unlockedAchievements)';
+      'FinalServerMessage(winnerIsMe: $winnerIsMe, scores: $myScore-$opponentScore, endedBy: $endedBy, opponentName: $opponentName, opponentUid: $opponentUid, coinsAwarded: $coinsAwarded, coins: $coins, rewardBreakdown: $rewardBreakdown, rematchAvailable: $rematchAvailable, unlockedAchievements: $unlockedAchievements)';
 }
 
 /// İptal edilen maç bildirimi (`voided`).
@@ -429,6 +432,8 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         final opponentFrame = json['opponentFrame'] as String? ?? 'classic';
         final coinsAwarded = (json['coinsAwarded'] as num?)?.toInt();
         final coins = (json['coins'] as num?)?.toInt();
+        final rewardBreakdown =
+            RewardBreakdown.tryParse(json['rewardBreakdown']);
         final rematchAvailable = json['rematchAvailable'] == true;
         final rawAchievements = json['unlockedAchievements'] as List<dynamic>?;
         final unlockedAchievements = rawAchievements?.map((e) => e.toString()).toList();
@@ -443,6 +448,7 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
           opponentFrame: opponentFrame,
           coinsAwarded: coinsAwarded,
           coins: coins,
+          rewardBreakdown: rewardBreakdown,
           rematchAvailable: rematchAvailable,
           unlockedAchievements: unlockedAchievements,
         );

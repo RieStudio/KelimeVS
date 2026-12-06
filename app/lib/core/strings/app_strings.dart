@@ -48,6 +48,24 @@ abstract final class AppStrings {
       amount <= 0 ? '0$coinSuffix' : '+$amount$coinSuffix';
   static String formatCoinReward(int amount) => coinReward(amount);
 
+  // Maç Sonu Ödül Dökümü ve Sonraki Hedef
+  static const String rewardBreakdownWin = 'Galibiyet';
+  static const String rewardBreakdownLoss = 'Mağlubiyet';
+  static const String rewardBreakdownFirstWin = 'Günün ilk galibiyeti';
+  static const String rewardBreakdownStreak = 'Galibiyet serisi';
+  static const String rewardBreakdownComeback = 'Geri dönüş';
+  static String rewardBreakdownAmount(int amount) => '+$amount';
+  static String rewardDailyFullProgress(int current, int fullMatches) =>
+      'Günlük tam ödül: $current/$fullMatches';
+  static String rewardTempoReducedNote(int percent) =>
+      'Günlük tam ödül doldu · ödüller %$percent';
+  static String rewardNextGoalStreak3(int remaining, int bonus) =>
+      '3 galibiyet serisine $remaining maç kaldı · +$bonus';
+  static String rewardNextGoalStreak5(int remaining, int bonus) =>
+      '5 galibiyet serisine $remaining maç kaldı · +$bonus';
+  static String rewardComebackGoalHint(int bonus) =>
+      'Üst üste 2 yenilgiden sonra ilk galibiyete +$bonus geri dönüş bonusu';
+
   // Butonlar ve Eylemler
   static const String matchDetail = 'Maç Detayı';
   static const String cancel = 'Vazgeç';

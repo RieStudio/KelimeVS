@@ -433,6 +433,7 @@ class MatchController extends Notifier<MatchUiState>
       isVoided: false,
       isDisconnectedPermanent: false,
       clearCoinsAwarded: true,
+      clearRewardBreakdown: true,
       unlockedAchievements: const [],
       extraTimeCost: economyPowerups.extraTimeCost,
       extraTimeSeconds: economyPowerups.extraTimeSeconds,
@@ -1531,6 +1532,7 @@ class MatchController extends Notifier<MatchUiState>
           if (res.counted && !res.voided) {
             state = state.copyWith(
               coinsAwarded: res.coinsAwarded,
+              rewardBreakdown: res.rewardBreakdown,
               unlockedAchievements: res.unlockedAchievements,
             );
             if (res.unlockedAchievements.isNotEmpty) {
@@ -1549,6 +1551,7 @@ class MatchController extends Notifier<MatchUiState>
         } else if (res.counted) {
           state = state.copyWith(
             coinsAwarded: res.coinsAwarded,
+            rewardBreakdown: res.rewardBreakdown,
             unlockedAchievements: res.unlockedAchievements,
           );
           _updateCoins(res.coins);
