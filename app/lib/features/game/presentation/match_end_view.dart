@@ -577,7 +577,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                                   isWinner: isWinner,
                                   isVoided: uiState.isVoided,
                                   isForfeit: isForfeit,
-                                  profileState: profileState,
                                 ),
                               ],
                             ],
@@ -944,7 +943,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     required bool isWinner,
     required bool isVoided,
     required bool isForfeit,
-    required ProfileState profileState,
   }) {
     final bool showBreakdown = !isVoided &&
         !isForfeit &&
@@ -997,18 +995,31 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     }
 
     String? nextGoalText;
-    if (!isVoided && !isForfeit && isWinner && profileState.isLoaded) {
-      final streak = profileState.currentStreak;
-      if (streak < 3 && coinsConfig.streak3Bonus > 0) {
-        nextGoalText = AppStrings.rewardNextGoalStreak3(
-          3 - streak,
-          coinsConfig.streak3Bonus,
-        );
-      } else if (streak >= 3 && streak < 5 && coinsConfig.streak5Bonus > 0) {
-        nextGoalText = AppStrings.rewardNextGoalStreak5(
-          5 - streak,
-          coinsConfig.streak5Bonus,
-        );
+    if (!isVoided && !isForfeit && rewardBreakdown != null) {
+      if (isWinner) {
+        final streak = rewardBreakdown.streakAfter;
+        if (streak != null) {
+          if (streak < 3 && coinsConfig.streak3Bonus > 0) {
+            nextGoalText = AppStrings.rewardNextGoalStreak3(
+              3 - streak,
+              coinsConfig.streak3Bonus,
+            );
+          } else if (streak >= 3 && streak < 5 && coinsConfig.streak5Bonus > 0) {
+            nextGoalText = AppStrings.rewardNextGoalStreak5(
+              5 - streak,
+              coinsConfig.streak5Bonus,
+            );
+          }
+        }
+      } else {
+        final lossStreak = rewardBreakdown.lossStreakAfter;
+        if (lossStreak != null &&
+            lossStreak >= coinsConfig.comebackMinLosses &&
+            coinsConfig.comebackBonus > 0) {
+          nextGoalText = AppStrings.rewardComebackNextWin(
+            coinsConfig.comebackBonus,
+          );
+        }
       }
     }
 

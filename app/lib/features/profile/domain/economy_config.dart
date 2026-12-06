@@ -101,6 +101,7 @@ class EconomyCoinsConfig {
   final int streak3Bonus;
   final int streak5Bonus;
   final int comebackBonus;
+  final int comebackMinLosses;
   final EconomyTempoConfig tempo;
 
   const EconomyCoinsConfig({
@@ -111,6 +112,7 @@ class EconomyCoinsConfig {
     this.streak3Bonus = 10,
     this.streak5Bonus = 15,
     this.comebackBonus = 8,
+    this.comebackMinLosses = 2,
     this.tempo = const EconomyTempoConfig.fallback(),
   });
 
@@ -122,6 +124,7 @@ class EconomyCoinsConfig {
         streak3Bonus = 10,
         streak5Bonus = 15,
         comebackBonus = 8,
+        comebackMinLosses = 2,
         tempo = const EconomyTempoConfig.fallback();
 
   factory EconomyCoinsConfig.fromJson(Map<String, dynamic>? json) {
@@ -155,6 +158,11 @@ class EconomyCoinsConfig {
         fallback: fb.comebackBonus,
         min: 0,
       ),
+      comebackMinLosses: _parseIntWithMin(
+        json['comebackMinLosses'],
+        fallback: fb.comebackMinLosses,
+        min: 1,
+      ),
       tempo: EconomyTempoConfig.fromJson(_asStringMap(json['tempo'])),
     );
   }
@@ -167,6 +175,7 @@ class EconomyCoinsConfig {
         'streak3Bonus': streak3Bonus,
         'streak5Bonus': streak5Bonus,
         'comebackBonus': comebackBonus,
+        'comebackMinLosses': comebackMinLosses,
         'tempo': tempo.toJson(),
       };
 
@@ -182,6 +191,7 @@ class EconomyCoinsConfig {
           streak3Bonus == other.streak3Bonus &&
           streak5Bonus == other.streak5Bonus &&
           comebackBonus == other.comebackBonus &&
+          comebackMinLosses == other.comebackMinLosses &&
           tempo == other.tempo;
 
   @override
@@ -193,6 +203,7 @@ class EconomyCoinsConfig {
         streak3Bonus,
         streak5Bonus,
         comebackBonus,
+        comebackMinLosses,
         tempo,
       );
 }

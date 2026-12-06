@@ -104,6 +104,8 @@ void main() {
           comeback: 0,
           tempoPercent: 100,
           matchIndexToday: 1,
+          streakAfter: 1,
+          lossStreakAfter: 0,
         ),
       );
 
@@ -138,13 +140,15 @@ void main() {
           comeback: 0,
           tempoPercent: 100,
           matchIndexToday: 3,
+          streakAfter: 3,
+          lossStreakAfter: 0,
         ),
       );
 
       await tester.pumpWidget(
         buildHarness(
           uiState: uiState,
-          profileState: const ProfileState(isLoaded: true, currentStreak: 3),
+          profileState: const ProfileState(isLoaded: true, currentStreak: 0),
         ),
       );
       await tester.pumpAndSettle();
@@ -168,13 +172,15 @@ void main() {
           comeback: 8,
           tempoPercent: 100,
           matchIndexToday: 7,
+          streakAfter: 5,
+          lossStreakAfter: 0,
         ),
       );
 
       await tester.pumpWidget(
         buildHarness(
           uiState: uiState,
-          profileState: const ProfileState(isLoaded: true, currentStreak: 5),
+          profileState: const ProfileState(isLoaded: true, currentStreak: 1),
         ),
       );
       await tester.pumpAndSettle();
@@ -341,6 +347,131 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text(AppStrings.coinReward(62)), findsOneWidget);
       expect(find.text(AppStrings.rewardTempoReducedNote(70)), findsOneWidget);
+    });
+
+    testWidgets('9. streakAfter 0..5 için doğru hedef satırı (profil serisinden bağımsız), alan yoksa gizli', (tester) async {
+      final cases = <int, String?>{
+        0: AppStrings.rewardNextGoalStreak3(3, 10),
+        1: AppStrings.rewardNextGoalStreak3(2, 10),
+        2: AppStrings.rewardNextGoalStreak3(1, 10),
+        3: AppStrings.rewardNextGoalStreak5(2, 15),
+        4: AppStrings.rewardNextGoalStreak5(1, 15),
+        5: null,
+      };
+
+      for (final entry in cases.entries) {
+        final uiState = MatchUiState(
+          matchState: buildMatchState(isWinner: true),
+          myPlayerId: 'me',
+          opponentName: 'Rakip',
+          coinsAwarded: 24,
+          rewardBreakdown: RewardBreakdown(
+            base: 24,
+            firstWin: 0,
+            streak: 0,
+            comeback: 0,
+            tempoPercent: 100,
+            matchIndexToday: 2,
+            streakAfter: entry.key,
+            lossStreakAfter: 0,
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildHarness(
+            uiState: uiState,
+            profileState: const ProfileState(isLoaded: true, currentStreak: 2),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        if (entry.value != null) {
+          expect(find.text(entry.value!), findsOneWidget);
+        } else {
+          expect(find.textContaining('serisine'), findsNothing);
+        }
+      }
+
+      // Eski sunucu (streakAfter yok) -> profilde currentStreak=2 olsa bile hedef satırı gizlenir
+      final legacyState = MatchUiState(
+        matchState: buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 24,
+        rewardBreakdown: const RewardBreakdown(
+          base: 24,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 2,
+        ),
+      );
+      await tester.pumpWidget(
+        buildHarness(
+          uiState: legacyState,
+          profileState: const ProfileState(isLoaded: true, currentStreak: 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('serisine'), findsNothing);
+    });
+
+    testWidgets('10. Yenilgi sonrası lossStreakAfter=1 gizli, lossStreakAfter=2 geri dönüş satırı görünür (ranked=solo)', (tester) async {
+      final loss1 = MatchUiState(
+        matchState: buildMatchState(isWinner: false),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 12,
+        rewardBreakdown: const RewardBreakdown(
+          base: 12,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 1,
+          streakAfter: 0,
+          lossStreakAfter: 1,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: loss1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('geri dönüş bonusu'), findsNothing);
+
+      final loss2 = MatchUiState(
+        matchState: buildMatchState(isWinner: false),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 12,
+        rewardBreakdown: const RewardBreakdown(
+          base: 12,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 2,
+          streakAfter: 0,
+          lossStreakAfter: 2,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: loss2, mode: MatchSessionMode.online));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.rewardComebackNextWin(8)), findsOneWidget);
+      final onlineTexts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .toList();
+
+      await tester.pumpWidget(buildHarness(uiState: loss2, mode: MatchSessionMode.bot));
+      await tester.pumpAndSettle();
+      final soloTexts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data)
+          .whereType<String>()
+          .toList();
+
+      expect(soloTexts, equals(onlineTexts));
     });
   });
 }

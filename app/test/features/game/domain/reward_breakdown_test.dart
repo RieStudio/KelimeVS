@@ -86,6 +86,47 @@ void main() {
         isNull,
       );
     });
+
+    test('streakAfter ve lossStreakAfter: var, yok ve bozuk durumlarını doğru ayrıştırır', () {
+      final withStreaks = RewardBreakdown.tryParse({
+        'base': 24,
+        'firstWin': 20,
+        'streak': 0,
+        'comeback': 0,
+        'tempoPercent': 100,
+        'matchIndexToday': 1,
+        'streakAfter': 2,
+        'lossStreakAfter': 0,
+      });
+      expect(withStreaks?.streakAfter, 2);
+      expect(withStreaks?.lossStreakAfter, 0);
+
+      final withoutStreaks = RewardBreakdown.tryParse({
+        'base': 24,
+        'firstWin': 20,
+        'streak': 0,
+        'comeback': 0,
+        'tempoPercent': 100,
+        'matchIndexToday': 1,
+      });
+      expect(withoutStreaks, isNotNull);
+      expect(withoutStreaks?.streakAfter, isNull);
+      expect(withoutStreaks?.lossStreakAfter, isNull);
+
+      final malformedStreaks = RewardBreakdown.tryParse({
+        'base': 12,
+        'firstWin': 0,
+        'streak': 0,
+        'comeback': 0,
+        'tempoPercent': 100,
+        'matchIndexToday': 2,
+        'streakAfter': 'bozuk',
+        'lossStreakAfter': -3,
+      });
+      expect(malformedStreaks, isNotNull);
+      expect(malformedStreaks?.streakAfter, isNull);
+      expect(malformedStreaks?.lossStreakAfter, isNull);
+    });
   });
 
   group('EconomyConfig Economy v2 alanları', () {

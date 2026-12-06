@@ -63,8 +63,8 @@ abstract final class AppStrings {
       '3 galibiyet serisine $remaining maç kaldı · +$bonus';
   static String rewardNextGoalStreak5(int remaining, int bonus) =>
       '5 galibiyet serisine $remaining maç kaldı · +$bonus';
-  static String rewardComebackGoalHint(int bonus) =>
-      'Üst üste 2 yenilgiden sonra ilk galibiyete +$bonus geri dönüş bonusu';
+  static String rewardComebackNextWin(int bonus) =>
+      'Sıradaki galibiyette +$bonus geri dönüş bonusu';
 
   // Butonlar ve Eylemler
   static const String matchDetail = 'Maç Detayı';

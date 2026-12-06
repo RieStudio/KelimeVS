@@ -9,6 +9,8 @@ class RewardBreakdown {
   final int comeback;
   final int tempoPercent;
   final int matchIndexToday;
+  final int? streakAfter;
+  final int? lossStreakAfter;
 
   const RewardBreakdown({
     required this.base,
@@ -17,6 +19,8 @@ class RewardBreakdown {
     required this.comeback,
     required this.tempoPercent,
     required this.matchIndexToday,
+    this.streakAfter,
+    this.lossStreakAfter,
   });
 
   int get total => base + firstWin + streak + comeback;
@@ -52,6 +56,8 @@ class RewardBreakdown {
       comeback: comeback,
       tempoPercent: tempoPercent,
       matchIndexToday: matchIndexToday,
+      streakAfter: _parseNonNegInt(map['streakAfter']),
+      lossStreakAfter: _parseNonNegInt(map['lossStreakAfter']),
     );
   }
 
@@ -69,6 +75,8 @@ class RewardBreakdown {
         'comeback': comeback,
         'tempoPercent': tempoPercent,
         'matchIndexToday': matchIndexToday,
+        if (streakAfter != null) 'streakAfter': streakAfter,
+        if (lossStreakAfter != null) 'lossStreakAfter': lossStreakAfter,
       };
 
   @override
@@ -81,7 +89,9 @@ class RewardBreakdown {
           streak == other.streak &&
           comeback == other.comeback &&
           tempoPercent == other.tempoPercent &&
-          matchIndexToday == other.matchIndexToday;
+          matchIndexToday == other.matchIndexToday &&
+          streakAfter == other.streakAfter &&
+          lossStreakAfter == other.lossStreakAfter;
 
   @override
   int get hashCode => Object.hash(
@@ -91,9 +101,11 @@ class RewardBreakdown {
         comeback,
         tempoPercent,
         matchIndexToday,
+        streakAfter,
+        lossStreakAfter,
       );
 
   @override
   String toString() =>
-      'RewardBreakdown(base: $base, firstWin: $firstWin, streak: $streak, comeback: $comeback, tempoPercent: $tempoPercent, matchIndexToday: $matchIndexToday)';
+      'RewardBreakdown(base: $base, firstWin: $firstWin, streak: $streak, comeback: $comeback, tempoPercent: $tempoPercent, matchIndexToday: $matchIndexToday, streakAfter: $streakAfter, lossStreakAfter: $lossStreakAfter)';
 }
