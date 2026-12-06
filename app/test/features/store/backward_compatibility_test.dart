@@ -3,6 +3,7 @@ import 'package:app/features/game/data/local_match_history_repository.dart';
 import 'package:app/features/leaderboard/domain/models/leaderboard_models.dart';
 import 'package:app/features/online/domain/models/online_messages.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
 
 void main() {
@@ -23,6 +24,32 @@ void main() {
       expect(profile.nickname, 'Ali');
       expect(profile.coins, 250);
       expect(profile.equippedFrame, 'gold');
+      expect(profile.economy, isNull);
+    });
+
+    test('UserProfileModel parses economy when present and falls back cleanly if omitted', () {
+      final jsonWithEconomy = {
+        'uid': 'user_eco',
+        'nickname': 'Veli',
+        'coins': 100,
+        'economy': {
+          'version': 1,
+          'coins': {'win': 24, 'loss': 12, 'disconnectWin': 24},
+          'energy': {
+            'max': 6,
+            'regenSeconds': 1200,
+            'costPerMatch': 1,
+            'packOneCost': 20,
+            'packFullCost': 80,
+          },
+        },
+      };
+
+      final parsed = UserProfileModel.fromJson(jsonWithEconomy);
+      expect(parsed.economy, isNotNull);
+      expect(parsed.economy!.coins.win, 24);
+      expect(parsed.economy!.energy.max, 6);
+      expect(parsed.economy!.powerups, const EconomyPowerupsConfig.fallback());
     });
 
     test('LeaderboardEntry handles extra unknown fields and missing frame', () {

@@ -195,9 +195,14 @@ class _EnergyDepletedBottomSheetState
 
   @override
   Widget build(BuildContext context) {
+    final economyEnergy = ref.watch(economyConfigProvider).energy;
     final packOne = widget.energy.packs.firstWhere(
       (p) => p.id == 'one',
-      orElse: () => const EnergyPack(id: 'one', cost: 20, energy: 1),
+      orElse: () => EnergyPack(
+        id: 'one',
+        cost: economyEnergy.packOneCost,
+        energy: 1,
+      ),
     );
     final countdownStr = _formatRemainingCountdown(
       widget.energy.nextEnergyAtMs,

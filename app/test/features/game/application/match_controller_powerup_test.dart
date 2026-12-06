@@ -15,6 +15,8 @@ import 'package:app/features/game/domain/bot/bot_config.dart';
 import 'package:app/features/game/domain/match/match_config.dart';
 import 'package:app/features/game/domain/match/match_state.dart';
 import 'package:app/features/game/domain/models.dart';
+import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
 
 class FakeClock implements GameClock {
   final Object _asyncObject;
@@ -78,9 +80,12 @@ ProviderContainer createContainer({
   MatchConfig matchConfig = const MatchConfig(answerSeconds: 15),
   BotConfig botConfig = const BotConfig(thinkMinMs: 1500, thinkMaxMs: 1500),
   List<Question>? questions,
+  EconomyConfig? economyConfig,
 }) {
   return ProviderContainer(
     overrides: [
+      if (economyConfig != null)
+        economyConfigProvider.overrideWithValue(economyConfig),
       gameClockProvider.overrideWithValue(clock),
       randomProvider.overrideWithValue(random),
       questionRepositoryProvider.overrideWithValue(
@@ -652,6 +657,62 @@ void main() {
 
         // Dispose sonrası bakiye veya state manipülasyonu yapılmamalı
         expect(userCoins, equals(100)); // updateCoins çağrılmadı
+      });
+    });
+
+    test('12. economyConfigProvider üzerinden özel giveAnswerCost=60 geldiğinde ön kontrol ve düşüm 60 kullanır', () {
+      fakeAsync((async) {
+        final clock = FakeClock(async);
+        final random = math.Random(42);
+        int userCoins = 55; // 50'den büyük ama 60'tan küçük!
+        final fakeApiClient = FakePowerupApiClient(
+          onSpend: (matchId, powerup) async =>
+              SpendPowerupSuccess(coins: userCoins - 60, alreadySpent: false),
+        );
+
+        final customEconomy = EconomyConfig.fromJson({
+          'powerups': {
+            'extraTimeCost': 30,
+            'extraTimeSeconds': 5,
+            'extraTimeMaxUses': 1,
+            'giveAnswerCost': 60,
+            'giveAnswerMaxUses': 1,
+          },
+        });
+
+        final container = createContainer(
+          clock: clock,
+          random: random,
+          apiClient: fakeApiClient,
+          coinsProvider: () => userCoins,
+          onCoinsUpdated: (c) => userCoins = c,
+          economyConfig: customEconomy,
+        );
+
+        final controller = container.read(matchControllerProvider.notifier);
+        controller.startMatch(
+          questions: [testQuestion],
+          initialTurnPlayerId: 'me',
+        );
+        async.elapse(const Duration(milliseconds: 50));
+
+        expect(container.read(matchControllerProvider).giveAnswerCost, 60);
+
+        // 55 jeton ile 60 jetonluk joker ön kontrolden geçmemeli
+        controller.useGiveAnswer();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(fakeApiClient.spendCalls, 0);
+        expect(
+          container.read(matchControllerProvider).powerupErrorNotice,
+          AppStrings.notEnoughCoinsForGiveAnswer(60),
+        );
+
+        // 100 jeton ile 60 düşülerek başarılı olmalı
+        userCoins = 100;
+        controller.useGiveAnswer();
+        async.elapse(const Duration(milliseconds: 50));
+        expect(fakeApiClient.spendCalls, 1);
+        expect(userCoins, 40);
       });
     });
   });

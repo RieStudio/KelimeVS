@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../game/domain/match/match_config.dart';
+import '../../profile/domain/economy_config.dart';
 
 /// Maç öncesi ipucu seçici mantığı.
 ///
@@ -56,12 +57,19 @@ abstract final class MatchTipSelector {
   static String selectTip({
     List<String>? tips,
     int? answerSeconds,
+    EconomyConfig? economyConfig,
     SharedPreferences? prefs,
     math.Random? random,
   }) {
+    final eco = economyConfig ?? const EconomyConfig.fallback();
     final pool = tips ??
         AppStrings.getMatchTips(
           answerSeconds: answerSeconds ?? const MatchConfig().answerSeconds,
+          winCoins: eco.coins.win,
+          lossCoins: eco.coins.loss,
+          extraTimeSeconds: eco.powerups.extraTimeSeconds,
+          energyCostPerMatch: eco.energy.costPerMatch,
+          energyRegenMinutes: eco.energy.regenMinutes,
         );
 
     if (pool.isEmpty) return '';

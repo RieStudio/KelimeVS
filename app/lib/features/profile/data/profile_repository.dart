@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../domain/economy_config.dart';
 import 'profile_api_client.dart';
 
 abstract class ProfileRepository {
@@ -14,6 +17,8 @@ abstract class ProfileRepository {
   Future<void> setNicknameSyncPending(bool pending);
   Future<UserStats> getStats({String? uid});
   Future<void> setStats(String uid, UserStats stats);
+  Future<EconomyConfig?> getEconomyConfig() async => null;
+  Future<void> setEconomyConfig(EconomyConfig config) async {}
   Future<void> clear({String? uid});
 }
 
@@ -23,6 +28,7 @@ class LocalProfileRepository implements ProfileRepository {
   static const String keyEquippedFrame = 'user_equipped_frame';
   static const String keyNicknameSyncPending = 'user_nickname_sync_pending';
   static const String keyLastStatsUid = 'user_stats_last_uid';
+  static const String keyEconomyConfig = 'economy_config_v1';
 
   static String keyStatsPlayed(String uid) => 'user_stats_played_$uid';
   static String keyStatsWon(String uid) => 'user_stats_won_$uid';
@@ -127,6 +133,26 @@ class LocalProfileRepository implements ProfileRepository {
     await p.setInt(keyStatsWon(uid), stats.won);
     await p.setInt(keyStatsLost(uid), stats.lost);
     await p.setInt(keyStatsCorrectAnswers(uid), stats.correctAnswers);
+  }
+
+  @override
+  Future<EconomyConfig?> getEconomyConfig() async {
+    try {
+      final p = await _getPrefs();
+      final raw = p.getString(keyEconomyConfig);
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return EconomyConfig.fromJson(Map<String, dynamic>.from(decoded));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> setEconomyConfig(EconomyConfig config) async {
+    final p = await _getPrefs();
+    await p.setString(keyEconomyConfig, jsonEncode(config.toJson()));
   }
 
   @override

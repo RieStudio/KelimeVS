@@ -119,7 +119,10 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
       curve: Curves.easeOutCubic,
     );
     _searchStopwatch = Stopwatch()..start();
-    _tipText = MatchTipSelector.selectTip(random: widget.random);
+    _tipText = MatchTipSelector.selectTip(
+      economyConfig: ref.read(economyConfigProvider),
+      random: widget.random,
+    );
     _suppressionNotifier = ref.read(bannerSuppressionProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {

@@ -12,6 +12,7 @@ import 'package:app/features/auth/domain/auth_link_result.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
 import 'package:app/features/profile/presentation/onboarding_nickname_screen.dart';
 import 'package:app/features/profile/presentation/profile_screen.dart';
 
@@ -107,6 +108,12 @@ class FakeProfileRepository implements ProfileRepository {
     _nickname = null;
     _syncPending = false;
   }
+
+  @override
+  Future<EconomyConfig?> getEconomyConfig() async => null;
+
+  @override
+  Future<void> setEconomyConfig(EconomyConfig config) async {}
 
   @override
   Future<void> clear({String? uid}) async {

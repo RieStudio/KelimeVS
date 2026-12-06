@@ -673,12 +673,20 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                   hasGiveAnswer: hasGiveAnswer,
                   isMyTurn: isMyTurn,
                   extraTimeRemainingUses:
-                      uiState.extraTimeRemainingUses ?? 1,
-                  extraTimeCost: uiState.extraTimeCost ?? 30,
-                  extraTimeSeconds: uiState.extraTimeSeconds ?? 5,
+                      uiState.extraTimeRemainingUses ??
+                      ref.watch(economyConfigProvider).powerups.extraTimeMaxUses,
+                  extraTimeCost:
+                      uiState.extraTimeCost ??
+                      ref.watch(economyConfigProvider).powerups.extraTimeCost,
+                  extraTimeSeconds:
+                      uiState.extraTimeSeconds ??
+                      ref.watch(economyConfigProvider).powerups.extraTimeSeconds,
                   giveAnswerRemainingUses:
-                      uiState.giveAnswerRemainingUses ?? 1,
-                  giveAnswerCost: uiState.giveAnswerCost ?? 50,
+                      uiState.giveAnswerRemainingUses ??
+                      ref.watch(economyConfigProvider).powerups.giveAnswerMaxUses,
+                  giveAnswerCost:
+                      uiState.giveAnswerCost ??
+                      ref.watch(economyConfigProvider).powerups.giveAnswerCost,
                   isUsingPowerup: uiState.isUsingPowerup,
                   userCoins: profile.coins,
                 ),

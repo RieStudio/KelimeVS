@@ -33,6 +33,9 @@ class AdRewardQuota {
 /// `GET /me` yanıtındaki `adRewards` alanı.
 @immutable
 class AdRewardsInfo {
+  static const int defaultEnergyAmount = 1;
+  static const int defaultCoinsAmount = 15;
+
   final bool enabled;
   final AdRewardQuota energy;
   final AdRewardQuota coins;
@@ -45,8 +48,8 @@ class AdRewardsInfo {
     required this.energy,
     required this.coins,
     this.nextClaimAtMs,
-    this.energyAmount = 1,
-    this.coinsAmount = 15,
+    this.energyAmount = defaultEnergyAmount,
+    this.coinsAmount = defaultCoinsAmount,
   });
 
   const AdRewardsInfo.disabled()
@@ -54,11 +57,25 @@ class AdRewardsInfo {
         energy = const AdRewardQuota(remaining: 0, cap: 0),
         coins = const AdRewardQuota(remaining: 0, cap: 0),
         nextClaimAtMs = null,
-        energyAmount = 1,
-        coinsAmount = 15;
+        energyAmount = defaultEnergyAmount,
+        coinsAmount = defaultCoinsAmount;
 
-  factory AdRewardsInfo.fromJson(Map<String, dynamic>? json) {
-    if (json == null) return const AdRewardsInfo.disabled();
+  factory AdRewardsInfo.fromJson(
+    Map<String, dynamic>? json, {
+    int? fallbackEnergyAmount,
+    int? fallbackCoinsAmount,
+  }) {
+    final fbEnergy = fallbackEnergyAmount ?? defaultEnergyAmount;
+    final fbCoins = fallbackCoinsAmount ?? defaultCoinsAmount;
+    if (json == null) {
+      return AdRewardsInfo(
+        enabled: false,
+        energy: const AdRewardQuota(remaining: 0, cap: 0),
+        coins: const AdRewardQuota(remaining: 0, cap: 0),
+        energyAmount: fbEnergy,
+        coinsAmount: fbCoins,
+      );
+    }
     final enabledRaw = json['enabled'];
     final enabled = enabledRaw is bool ? enabledRaw : false;
     final energyMap = json['energy'] is Map
@@ -73,8 +90,8 @@ class AdRewardsInfo {
       energy: AdRewardQuota.fromJson(energyMap),
       coins: AdRewardQuota.fromJson(coinsMap),
       nextClaimAtMs: (json['nextClaimAtMs'] as num?)?.toInt(),
-      energyAmount: (json['energyAmount'] as num?)?.toInt() ?? 1,
-      coinsAmount: (json['coinsAmount'] as num?)?.toInt() ?? 15,
+      energyAmount: (json['energyAmount'] as num?)?.toInt() ?? fbEnergy,
+      coinsAmount: (json['coinsAmount'] as num?)?.toInt() ?? fbCoins,
     );
   }
 

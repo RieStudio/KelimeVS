@@ -415,6 +415,8 @@ class MatchController extends Notifier<MatchUiState>
       ref.read(presenceControllerProvider.notifier).acquireBusy('bot_match');
     } catch (_) {}
 
+    final economyPowerups = ref.read(economyConfigProvider).powerups;
+
     state = state.copyWith(
       connectionStatus: ConnectionStatus.connected,
       isPaused: false,
@@ -432,11 +434,11 @@ class MatchController extends Notifier<MatchUiState>
       isDisconnectedPermanent: false,
       clearCoinsAwarded: true,
       unlockedAchievements: const [],
-      extraTimeCost: PowerupConstants.defaultExtraTimeCost,
-      extraTimeSeconds: PowerupConstants.defaultExtraTimeSeconds,
-      extraTimeRemainingUses: PowerupConstants.defaultExtraTimeInitialUses,
-      giveAnswerCost: PowerupConstants.defaultGiveAnswerCost,
-      giveAnswerRemainingUses: PowerupConstants.defaultGiveAnswerInitialUses,
+      extraTimeCost: economyPowerups.extraTimeCost,
+      extraTimeSeconds: economyPowerups.extraTimeSeconds,
+      extraTimeRemainingUses: economyPowerups.extraTimeMaxUses,
+      giveAnswerCost: economyPowerups.giveAnswerCost,
+      giveAnswerRemainingUses: economyPowerups.giveAnswerMaxUses,
       isUsingPowerup: false,
       powerupErrorNotice: null,
       // Yeni maç başlarken önceki maçtan kalan boardScores kesinlikle temizlenir.
@@ -700,14 +702,15 @@ class MatchController extends Notifier<MatchUiState>
     if ((state.extraTimeRemainingUses ?? 0) <= 0) return;
     if (!state.isMyTurn) return;
 
+    final economyPowerups = ref.read(economyConfigProvider).powerups;
     _executePowerup(
       powerup: 'extra_time',
-      cost: state.extraTimeCost ?? PowerupConstants.defaultExtraTimeCost,
+      cost: state.extraTimeCost ?? economyPowerups.extraTimeCost,
       getRemainingUses: () => state.extraTimeRemainingUses ?? 0,
       notEnoughCoinsMessage: (cost) => AppStrings.notEnoughCoinsForExtraTime(cost),
       onSuccess: (activeMatch, unpausedDeadlineMs, now, coins, alreadySpent) async {
         final extendedDeadlineMs = unpausedDeadlineMs +
-            (state.extraTimeSeconds ?? PowerupConstants.defaultExtraTimeSeconds) * 1000;
+            (state.extraTimeSeconds ?? economyPowerups.extraTimeSeconds) * 1000;
         final newRemainingMs = math.max(0, extendedDeadlineMs - now);
         state = state.copyWith(
           isUsingPowerup: false,
@@ -736,9 +739,10 @@ class MatchController extends Notifier<MatchUiState>
       }
     }
 
+    final economyPowerups = ref.read(economyConfigProvider).powerups;
     _executePowerup(
       powerup: 'give_answer',
-      cost: state.giveAnswerCost ?? PowerupConstants.defaultGiveAnswerCost,
+      cost: state.giveAnswerCost ?? economyPowerups.giveAnswerCost,
       getRemainingUses: () => state.giveAnswerRemainingUses ?? 0,
       notEnoughCoinsMessage: (cost) => AppStrings.notEnoughCoinsForGiveAnswer(cost),
       onSuccess: (activeMatch, unpausedDeadlineMs, now, coins, alreadySpent) async {

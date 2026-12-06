@@ -141,7 +141,8 @@ class HomeScreen extends ConsumerWidget {
                                 profile.energy!.enabled)
                             ? profile.energy!.current
                             : null,
-                        energyMax: profile.energy?.max ?? EnergyState.defaultMax,
+                        energyMax: profile.energy?.max ??
+                            ref.watch(economyConfigProvider).energy.max,
                         onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
                         onEnergyTap: () => _openStoreTab(ref, StoreTab.energy),
                       ),

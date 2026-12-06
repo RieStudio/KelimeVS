@@ -49,6 +49,7 @@ bool _parseBool(dynamic val, {bool defaultValue = false}) {
 @immutable
 class EnergyState {
   static const int defaultMax = 5;
+  static const int defaultRegenSeconds = 1200;
 
   final bool enabled;
   final int current;
@@ -62,20 +63,26 @@ class EnergyState {
     required this.current,
     required this.max,
     this.nextEnergyAtMs,
-    this.regenSeconds = 1200,
+    this.regenSeconds = defaultRegenSeconds,
     this.packs = const [],
   });
 
-  factory EnergyState.fromJson(Map<String, dynamic> json) {
+  factory EnergyState.fromJson(
+    Map<String, dynamic> json, {
+    int? fallbackMax,
+    int? fallbackRegenSeconds,
+  }) {
     final rawPacks = json['packs'] is List ? (json['packs'] as List) : const [];
     final regenSec = (json['regenSeconds'] as num?)?.toInt() ??
         ((json['regenMinutes'] as num?) != null
             ? ((json['regenMinutes'] as num) * 60).toInt()
-            : 1200);
+            : (fallbackRegenSeconds ?? defaultRegenSeconds));
+    final resolvedMax =
+        (json['max'] as num?)?.toInt() ?? (fallbackMax ?? defaultMax);
     return EnergyState(
       enabled: _parseBool(json['enabled']),
-      current: (json['current'] as num?)?.toInt() ?? defaultMax,
-      max: (json['max'] as num?)?.toInt() ?? defaultMax,
+      current: (json['current'] as num?)?.toInt() ?? resolvedMax,
+      max: resolvedMax,
       nextEnergyAtMs: (json['nextEnergyAtMs'] ?? json['next_energy_at_ms'] as num?)?.toInt(),
       regenSeconds: regenSec,
       packs: rawPacks.map((e) {

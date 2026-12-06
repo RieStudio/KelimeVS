@@ -8,6 +8,7 @@ import '../../../core/network/auth_http_executor.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../auth/application/auth_notifier.dart';
 import '../../online/data/auth_token_provider.dart';
+import '../../profile/application/profile_notifier.dart';
 import '../../profile/domain/energy_state.dart';
 import '../domain/models/store_item.dart';
 
@@ -155,11 +156,13 @@ class HttpStoreApiClient implements StoreApiClient {
   final AuthTokenProvider authTokenProvider;
   final HttpClient Function()? clientFactory;
   final void Function()? onAccountDeleted;
+  final int? fallbackMaxEnergy;
 
   const HttpStoreApiClient({
     required this.authTokenProvider,
     this.clientFactory,
     this.onAccountDeleted,
+    this.fallbackMaxEnergy,
   });
 
   @override
@@ -324,7 +327,10 @@ class HttpStoreApiClient implements StoreApiClient {
         return StorePurchaseEnergySuccess(
           coins: (decoded['coins'] as num?)?.toInt() ?? 0,
           energy: (decoded['energy'] as num?)?.toInt() ?? 0,
-          max: (decoded['max'] as num?)?.toInt() ?? EnergyState.defaultMax,
+          max:
+              (decoded['max'] as num?)?.toInt() ??
+              fallbackMaxEnergy ??
+              EnergyState.defaultMax,
           nextEnergyAtMs: (decoded['nextEnergyAtMs'] as num?)?.toInt(),
           serverNowMs:
               (decoded['serverNowMs'] as num?)?.toInt() ??
@@ -363,8 +369,12 @@ class HttpStoreApiClient implements StoreApiClient {
 
 final storeApiClientProvider = Provider<StoreApiClient>((ref) {
   final onDeleted = ref.watch(accountDeletedHandlerProvider);
+  final fallbackMaxEnergy = ref.watch(
+    economyConfigProvider.select((e) => e.energy.max),
+  );
   return HttpStoreApiClient(
     authTokenProvider: const FirebaseAuthTokenProvider(),
     onAccountDeleted: onDeleted,
+    fallbackMaxEnergy: fallbackMaxEnergy,
   );
 });

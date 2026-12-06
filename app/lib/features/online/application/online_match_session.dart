@@ -893,7 +893,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
             errorMsg = AppStrings.powerupTemporaryError;
           case 'not_enough_coins':
             errorMsg = AppStrings.notEnoughCoinsForGiveAnswer(
-              state.giveAnswerCost ?? 50,
+              state.giveAnswerCost ??
+                  ref.read(economyConfigProvider).powerups.giveAnswerCost,
             );
           case 'already_used':
             errorMsg = AppStrings.giveAnswerAlreadyUsed;
@@ -912,7 +913,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
             errorMsg = AppStrings.powerupTemporaryError;
           case 'not_enough_coins':
             errorMsg = AppStrings.notEnoughCoinsForExtraTime(
-              state.extraTimeCost ?? 30,
+              state.extraTimeCost ??
+                  ref.read(economyConfigProvider).powerups.extraTimeCost,
             );
           case 'already_used':
             errorMsg = AppStrings.extraTimeAlreadyUsed;

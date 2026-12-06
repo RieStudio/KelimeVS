@@ -1,0 +1,387 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../core/ads/ad_rewards_state.dart';
+import '../../../core/config/app_config.dart';
+import '../../game/data/powerup_api_client.dart';
+import 'energy_state.dart';
+
+Map<String, dynamic>? _asStringMap(dynamic value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) return Map<String, dynamic>.from(value);
+  return null;
+}
+
+int _parseIntWithMin(
+  dynamic value, {
+  required int fallback,
+  required int min,
+}) {
+  if (value is num) {
+    final v = value.toInt();
+    if (v >= min) return v;
+  }
+  return fallback;
+}
+
+@immutable
+class EconomyCoinsConfig {
+  final int win;
+  final int loss;
+  final int disconnectWin;
+
+  const EconomyCoinsConfig({
+    required this.win,
+    required this.loss,
+    required this.disconnectWin,
+  });
+
+  const EconomyCoinsConfig.fallback()
+      : win = AppConfig.matchWinCoinReward,
+        loss = AppConfig.matchLoseCoinReward,
+        disconnectWin = AppConfig.matchWinCoinReward;
+
+  factory EconomyCoinsConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyCoinsConfig.fallback();
+    if (json == null) return fb;
+    return EconomyCoinsConfig(
+      win: _parseIntWithMin(json['win'], fallback: fb.win, min: 0),
+      loss: _parseIntWithMin(json['loss'], fallback: fb.loss, min: 0),
+      disconnectWin: _parseIntWithMin(
+        json['disconnectWin'],
+        fallback: fb.disconnectWin,
+        min: 0,
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'win': win,
+        'loss': loss,
+        'disconnectWin': disconnectWin,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyCoinsConfig &&
+          runtimeType == other.runtimeType &&
+          win == other.win &&
+          loss == other.loss &&
+          disconnectWin == other.disconnectWin;
+
+  @override
+  int get hashCode => Object.hash(win, loss, disconnectWin);
+}
+
+@immutable
+class EconomyEnergyConfig {
+  final int max;
+  final int regenSeconds;
+  final int costPerMatch;
+  final int packOneCost;
+  final int packFullCost;
+
+  const EconomyEnergyConfig({
+    required this.max,
+    required this.regenSeconds,
+    required this.costPerMatch,
+    required this.packOneCost,
+    required this.packFullCost,
+  });
+
+  const EconomyEnergyConfig.fallback()
+      : max = EnergyState.defaultMax,
+        regenSeconds = EnergyState.defaultRegenSeconds,
+        costPerMatch = 1,
+        packOneCost = 20,
+        packFullCost = 80;
+
+  int get regenMinutes => (regenSeconds / 60).round().clamp(1, 1440);
+
+  factory EconomyEnergyConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyEnergyConfig.fallback();
+    if (json == null) return fb;
+    return EconomyEnergyConfig(
+      max: _parseIntWithMin(json['max'], fallback: fb.max, min: 1),
+      regenSeconds: _parseIntWithMin(
+        json['regenSeconds'],
+        fallback: fb.regenSeconds,
+        min: 1,
+      ),
+      costPerMatch: _parseIntWithMin(
+        json['costPerMatch'],
+        fallback: fb.costPerMatch,
+        min: 1,
+      ),
+      packOneCost: _parseIntWithMin(
+        json['packOneCost'],
+        fallback: fb.packOneCost,
+        min: 0,
+      ),
+      packFullCost: _parseIntWithMin(
+        json['packFullCost'],
+        fallback: fb.packFullCost,
+        min: 0,
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'max': max,
+        'regenSeconds': regenSeconds,
+        'costPerMatch': costPerMatch,
+        'packOneCost': packOneCost,
+        'packFullCost': packFullCost,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyEnergyConfig &&
+          runtimeType == other.runtimeType &&
+          max == other.max &&
+          regenSeconds == other.regenSeconds &&
+          costPerMatch == other.costPerMatch &&
+          packOneCost == other.packOneCost &&
+          packFullCost == other.packFullCost;
+
+  @override
+  int get hashCode =>
+      Object.hash(max, regenSeconds, costPerMatch, packOneCost, packFullCost);
+}
+
+@immutable
+class EconomyAdsConfig {
+  final bool enabled;
+  final int energyAmount;
+  final int energyDailyCap;
+  final int coinsAmount;
+  final int coinsDailyCap;
+  final int minIntervalSeconds;
+
+  const EconomyAdsConfig({
+    required this.enabled,
+    required this.energyAmount,
+    required this.energyDailyCap,
+    required this.coinsAmount,
+    required this.coinsDailyCap,
+    required this.minIntervalSeconds,
+  });
+
+  const EconomyAdsConfig.fallback()
+      : enabled = true,
+        energyAmount = AdRewardsInfo.defaultEnergyAmount,
+        energyDailyCap = 10,
+        coinsAmount = AdRewardsInfo.defaultCoinsAmount,
+        coinsDailyCap = 10,
+        minIntervalSeconds = 60;
+
+  factory EconomyAdsConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyAdsConfig.fallback();
+    if (json == null) return fb;
+    final enabledRaw = json['enabled'];
+    return EconomyAdsConfig(
+      enabled: enabledRaw is bool ? enabledRaw : fb.enabled,
+      energyAmount: _parseIntWithMin(
+        json['energyAmount'],
+        fallback: fb.energyAmount,
+        min: 1,
+      ),
+      energyDailyCap: _parseIntWithMin(
+        json['energyDailyCap'],
+        fallback: fb.energyDailyCap,
+        min: 0,
+      ),
+      coinsAmount: _parseIntWithMin(
+        json['coinsAmount'],
+        fallback: fb.coinsAmount,
+        min: 1,
+      ),
+      coinsDailyCap: _parseIntWithMin(
+        json['coinsDailyCap'],
+        fallback: fb.coinsDailyCap,
+        min: 0,
+      ),
+      minIntervalSeconds: _parseIntWithMin(
+        json['minIntervalSeconds'],
+        fallback: fb.minIntervalSeconds,
+        min: 0,
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'energyAmount': energyAmount,
+        'energyDailyCap': energyDailyCap,
+        'coinsAmount': coinsAmount,
+        'coinsDailyCap': coinsDailyCap,
+        'minIntervalSeconds': minIntervalSeconds,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyAdsConfig &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          energyAmount == other.energyAmount &&
+          energyDailyCap == other.energyDailyCap &&
+          coinsAmount == other.coinsAmount &&
+          coinsDailyCap == other.coinsDailyCap &&
+          minIntervalSeconds == other.minIntervalSeconds;
+
+  @override
+  int get hashCode => Object.hash(
+        enabled,
+        energyAmount,
+        energyDailyCap,
+        coinsAmount,
+        coinsDailyCap,
+        minIntervalSeconds,
+      );
+}
+
+@immutable
+class EconomyPowerupsConfig {
+  final int extraTimeCost;
+  final int extraTimeSeconds;
+  final int extraTimeMaxUses;
+  final int giveAnswerCost;
+  final int giveAnswerMaxUses;
+
+  const EconomyPowerupsConfig({
+    required this.extraTimeCost,
+    required this.extraTimeSeconds,
+    required this.extraTimeMaxUses,
+    required this.giveAnswerCost,
+    required this.giveAnswerMaxUses,
+  });
+
+  const EconomyPowerupsConfig.fallback()
+      : extraTimeCost = PowerupConstants.defaultExtraTimeCost,
+        extraTimeSeconds = PowerupConstants.defaultExtraTimeSeconds,
+        extraTimeMaxUses = PowerupConstants.defaultExtraTimeInitialUses,
+        giveAnswerCost = PowerupConstants.defaultGiveAnswerCost,
+        giveAnswerMaxUses = PowerupConstants.defaultGiveAnswerInitialUses;
+
+  factory EconomyPowerupsConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyPowerupsConfig.fallback();
+    if (json == null) return fb;
+    return EconomyPowerupsConfig(
+      extraTimeCost: _parseIntWithMin(
+        json['extraTimeCost'],
+        fallback: fb.extraTimeCost,
+        min: 0,
+      ),
+      extraTimeSeconds: _parseIntWithMin(
+        json['extraTimeSeconds'],
+        fallback: fb.extraTimeSeconds,
+        min: 1,
+      ),
+      extraTimeMaxUses: _parseIntWithMin(
+        json['extraTimeMaxUses'],
+        fallback: fb.extraTimeMaxUses,
+        min: 0,
+      ),
+      giveAnswerCost: _parseIntWithMin(
+        json['giveAnswerCost'],
+        fallback: fb.giveAnswerCost,
+        min: 0,
+      ),
+      giveAnswerMaxUses: _parseIntWithMin(
+        json['giveAnswerMaxUses'],
+        fallback: fb.giveAnswerMaxUses,
+        min: 0,
+      ),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'extraTimeCost': extraTimeCost,
+        'extraTimeSeconds': extraTimeSeconds,
+        'extraTimeMaxUses': extraTimeMaxUses,
+        'giveAnswerCost': giveAnswerCost,
+        'giveAnswerMaxUses': giveAnswerMaxUses,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyPowerupsConfig &&
+          runtimeType == other.runtimeType &&
+          extraTimeCost == other.extraTimeCost &&
+          extraTimeSeconds == other.extraTimeSeconds &&
+          extraTimeMaxUses == other.extraTimeMaxUses &&
+          giveAnswerCost == other.giveAnswerCost &&
+          giveAnswerMaxUses == other.giveAnswerMaxUses;
+
+  @override
+  int get hashCode => Object.hash(
+        extraTimeCost,
+        extraTimeSeconds,
+        extraTimeMaxUses,
+        giveAnswerCost,
+        giveAnswerMaxUses,
+      );
+}
+
+/// Sunucudan gelen (`GET /me -> economy`) veya önbellekten/yedekten üretilen
+/// değişmez istemci ekonomi yapılandırması.
+@immutable
+class EconomyConfig {
+  final int version;
+  final EconomyCoinsConfig coins;
+  final EconomyEnergyConfig energy;
+  final EconomyAdsConfig ads;
+  final EconomyPowerupsConfig powerups;
+
+  const EconomyConfig({
+    required this.version,
+    required this.coins,
+    required this.energy,
+    required this.ads,
+    required this.powerups,
+  });
+
+  const EconomyConfig.fallback()
+      : version = 1,
+        coins = const EconomyCoinsConfig.fallback(),
+        energy = const EconomyEnergyConfig.fallback(),
+        ads = const EconomyAdsConfig.fallback(),
+        powerups = const EconomyPowerupsConfig.fallback();
+
+  factory EconomyConfig.fromJson(Map<String, dynamic>? json) {
+    const fb = EconomyConfig.fallback();
+    if (json == null) return fb;
+    return EconomyConfig(
+      version: _parseIntWithMin(json['version'], fallback: fb.version, min: 1),
+      coins: EconomyCoinsConfig.fromJson(_asStringMap(json['coins'])),
+      energy: EconomyEnergyConfig.fromJson(_asStringMap(json['energy'])),
+      ads: EconomyAdsConfig.fromJson(_asStringMap(json['ads'])),
+      powerups: EconomyPowerupsConfig.fromJson(_asStringMap(json['powerups'])),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'version': version,
+        'coins': coins.toJson(),
+        'energy': energy.toJson(),
+        'ads': ads.toJson(),
+        'powerups': powerups.toJson(),
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EconomyConfig &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          coins == other.coins &&
+          energy == other.energy &&
+          ads == other.ads &&
+          powerups == other.powerups;
+
+  @override
+  int get hashCode => Object.hash(version, coins, energy, ads, powerups);
+}

@@ -15,6 +15,7 @@ import 'package:app/features/home/presentation/home_screen.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
 import 'package:app/features/store/application/store_notifier.dart';
 import 'package:app/features/store/data/store_api_client.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
@@ -180,6 +181,10 @@ class FakeProfileRepository implements ProfileRepository {
   Future<UserStats> getStats({String? uid}) async => const UserStats();
   @override
   Future<void> setStats(String uid, UserStats stats) async {}
+  @override
+  Future<EconomyConfig?> getEconomyConfig() async => null;
+  @override
+  Future<void> setEconomyConfig(EconomyConfig config) async {}
   @override
   Future<void> clear({String? uid}) async {}
 }

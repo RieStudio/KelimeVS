@@ -141,8 +141,8 @@ abstract final class AppStrings {
       'Maçı terk edersen rakibin maçı kazanır.';
   static const String matchTipReconnection =
       'Bağlantın koparsa 30 saniye içinde geri dönüp maça kaldığın yerden devam edebilirsin.';
-  static const String matchTipRankedCoins =
-      'Sıralamalı maçlarda galibiyete +30, mağlubiyete +5 jeton kazanırsın.';
+  static String matchTipRankedCoins({int winCoins = 30, int lossCoins = 5}) =>
+      'Sıralamalı maçlarda galibiyete +$winCoins, mağlubiyete +$lossCoins jeton kazanırsın.';
   static const String matchTipFriendlyNoCoins =
       'Arkadaş düellosu enerji harcamaz; jeton kazandırmaz ve sıralamaya sayılmaz.';
   static const String matchTipStoreFrames =
@@ -157,12 +157,15 @@ abstract final class AppStrings {
       '"Çok yakın!" uyarısı alırsan harfleri kontrol et; doğru kelimeye çok az kalmış demektir.';
   static const String matchTipOpponentMistakesVisible =
       'Rakibinin hatalı denemelerini sen de görürsün.';
-  static const String matchTipRankedPowerup =
-      'Sıralamalı maçlarda jetonla Süre (+5 sn) veya Cevap Ver jokerini birer kez kullanabilirsin.';
+  static String matchTipRankedPowerup({int extraTimeSeconds = 5}) =>
+      'Sıralamalı maçlarda jetonla Süre (+$extraTimeSeconds sn) veya Cevap Ver jokerini birer kez kullanabilirsin.';
   static const String matchTipLeaderboardReset =
       'Haftalık sıralama her pazartesi sıfırlanır.';
-  static const String matchTipEnergyCostAndRegen =
-      'Sıralamalı maç 1 enerji harcar; enerjin her 20 dakikada bir yenilenir.';
+  static String matchTipEnergyCostAndRegen({
+    int costPerMatch = 1,
+    int regenMinutes = 20,
+  }) =>
+      'Sıralamalı maç $costPerMatch enerji harcar; enerjin her $regenMinutes dakikada bir yenilenir.';
   static const String matchTipRematchRules =
       'Maç bitince rakibine rövanş isteği gönderebilirsin. İstek 45 saniye geçerli; her maç için tek hakkın var.';
   static const String matchTipDisableMatchRequests =
@@ -178,7 +181,14 @@ abstract final class AppStrings {
 
   /// Maç öncesi ipucu havuzundaki tüm metinlerin listesi.
   /// [answerSeconds] değeri MatchConfig'ten dinamik geçirilebilir.
-  static List<String> getMatchTips({int answerSeconds = 20}) => [
+  static List<String> getMatchTips({
+    int answerSeconds = 20,
+    int winCoins = 30,
+    int lossCoins = 5,
+    int extraTimeSeconds = 5,
+    int energyCostPerMatch = 1,
+    int energyRegenMinutes = 20,
+  }) => [
         matchTipBestOfThree,
         matchTipAnswerSeconds(answerSeconds),
         matchTipWrongDoesNotLose,
@@ -188,7 +198,7 @@ abstract final class AppStrings {
         matchTipAliasesAccepted,
         matchTipForfeit,
         matchTipReconnection,
-        matchTipRankedCoins,
+        matchTipRankedCoins(winCoins: winCoins, lossCoins: lossCoins),
         matchTipFriendlyNoCoins,
         matchTipStoreFrames,
         matchTipExhaustedDraw,
@@ -196,9 +206,12 @@ abstract final class AppStrings {
         matchTipPunctuationCleaned,
         matchTipNearMiss,
         matchTipOpponentMistakesVisible,
-        matchTipRankedPowerup,
+        matchTipRankedPowerup(extraTimeSeconds: extraTimeSeconds),
         matchTipLeaderboardReset,
-        matchTipEnergyCostAndRegen,
+        matchTipEnergyCostAndRegen(
+          costPerMatch: energyCostPerMatch,
+          regenMinutes: energyRegenMinutes,
+        ),
         matchTipRematchRules,
         matchTipDisableMatchRequests,
         matchTipBlockUser,

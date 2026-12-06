@@ -11,6 +11,7 @@ import '../../../core/strings/app_strings.dart';
 import '../../achievements/domain/user_achievement.dart';
 export '../../achievements/domain/user_achievement.dart';
 import '../../online/data/auth_token_provider.dart';
+import '../domain/economy_config.dart';
 import '../domain/energy_state.dart';
 
 class UserStats {
@@ -135,6 +136,7 @@ class UserProfileModel {
   final int currentStreak;
   final int maxStreak;
   final AdRewardsInfo adRewards;
+  final EconomyConfig? economy;
 
   const UserProfileModel({
     required this.uid,
@@ -152,6 +154,7 @@ class UserProfileModel {
     this.currentStreak = 0,
     this.maxStreak = 0,
     this.adRewards = const AdRewardsInfo.disabled(),
+    this.economy,
   });
 
   int get played => stats.played;
@@ -178,6 +181,9 @@ class UserProfileModel {
     final maxStreak =
         (json['maxStreak'] ?? json['max_streak'] as num?)?.toInt() ?? 0;
     final adRewardsJson = _asMap(json['adRewards'] ?? json['ad_rewards']);
+    final economyJson = _asMap(json['economy']);
+    final parsedEconomy =
+        economyJson != null ? EconomyConfig.fromJson(economyJson) : null;
 
     return UserProfileModel(
       uid: json['uid'] as String? ?? '',
@@ -186,7 +192,13 @@ class UserProfileModel {
       stats: UserStats.fromJson(statsJson ?? json),
       createdAt: (json['createdAt'] ?? json['created_at'] as num?)?.toInt() ?? 0,
       equippedFrame: (json['equippedFrame'] ?? json['equipped_frame']) as String? ?? 'classic',
-      energy: energyJson != null ? EnergyState.fromJson(energyJson) : null,
+      energy: energyJson != null
+          ? EnergyState.fromJson(
+              energyJson,
+              fallbackMax: parsedEconomy?.energy.max,
+              fallbackRegenSeconds: parsedEconomy?.energy.regenSeconds,
+            )
+          : null,
       serverNowMs: (json['serverNowMs'] ?? json['server_now_ms'] as num?)?.toInt(),
       frameMigration: migrationJson != null
           ? FrameMigrationInfo.fromJson(migrationJson)
@@ -199,7 +211,12 @@ class UserProfileModel {
       achievements: achievements,
       currentStreak: currentStreak,
       maxStreak: maxStreak,
-      adRewards: AdRewardsInfo.fromJson(adRewardsJson),
+      adRewards: AdRewardsInfo.fromJson(
+        adRewardsJson,
+        fallbackEnergyAmount: parsedEconomy?.ads.energyAmount,
+        fallbackCoinsAmount: parsedEconomy?.ads.coinsAmount,
+      ),
+      economy: parsedEconomy,
     );
   }
 }

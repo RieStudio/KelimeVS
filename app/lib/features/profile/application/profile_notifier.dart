@@ -10,6 +10,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../data/profile_api_client.dart';
 import '../data/profile_repository.dart';
+import '../domain/economy_config.dart';
 import '../domain/energy_state.dart';
 
 class ProfileState {
@@ -29,6 +30,7 @@ class ProfileState {
   final int currentStreak;
   final int maxStreak;
   final AdRewardsInfo adRewards;
+  final EconomyConfig economyConfig;
 
   const ProfileState({
     this.nickname,
@@ -47,6 +49,7 @@ class ProfileState {
     this.currentStreak = 0,
     this.maxStreak = 0,
     this.adRewards = const AdRewardsInfo.disabled(),
+    this.economyConfig = const EconomyConfig.fallback(),
   });
 
   bool get hasNickname => nickname != null && nickname!.trim().isNotEmpty;
@@ -71,6 +74,7 @@ class ProfileState {
     int? currentStreak,
     int? maxStreak,
     AdRewardsInfo? adRewards,
+    EconomyConfig? economyConfig,
   }) {
     return ProfileState(
       nickname: clearNickname ? null : (nickname ?? this.nickname),
@@ -91,9 +95,14 @@ class ProfileState {
       currentStreak: currentStreak ?? this.currentStreak,
       maxStreak: maxStreak ?? this.maxStreak,
       adRewards: adRewards ?? this.adRewards,
+      economyConfig: economyConfig ?? this.economyConfig,
     );
   }
 }
+
+final economyConfigProvider = Provider<EconomyConfig>((ref) {
+  return ref.watch(profileProvider.select((s) => s.economyConfig));
+});
 
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
   return const LocalProfileRepository();
@@ -162,6 +171,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
     final coins = await repo.getCoins(defaultCoins: 100);
     final frame = await repo.getEquippedFrame(defaultFrame: 'classic');
     final stats = await repo.getStats();
+    final cachedEconomy = await repo.getEconomyConfig();
 
     if (!ref.mounted) return;
     state = state.copyWith(
@@ -169,6 +179,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
       coins: state.coins == 100 ? coins : state.coins,
       equippedFrame: frame,
       stats: stats,
+      economyConfig: cachedEconomy ?? state.economyConfig,
       isLoaded: true,
     );
 
@@ -214,6 +225,9 @@ class ProfileNotifier extends Notifier<ProfileState> {
         await repo.setCoins(remote.coins);
         await repo.setEquippedFrame(remote.equippedFrame);
         await repo.setStats(remote.uid, remote.stats);
+        if (remote.economy != null) {
+          await repo.setEconomyConfig(remote.economy!);
+        }
         if (!ref.mounted) return false;
         final isTogglingSettings =
             _isUpdatingAllowMatchRequests || _pendingAllowMatchRequests != null;
@@ -231,6 +245,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
           currentStreak: remote.currentStreak,
           maxStreak: remote.maxStreak,
           adRewards: remote.adRewards,
+          economyConfig: remote.economy ?? state.economyConfig,
           clearSyncError: true,
           pendingMigrationNotice: remote.frameMigration,
           isLoaded: true,

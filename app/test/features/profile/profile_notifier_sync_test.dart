@@ -6,6 +6,7 @@ import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
 
 class _SyncTestAuthRepo implements AuthRepository {
   @override
@@ -76,6 +77,12 @@ class FakeProfileRepository implements ProfileRepository {
   Future<void> setStats(String uid, UserStats stats) async {
     _stats = stats;
   }
+
+  @override
+  Future<EconomyConfig?> getEconomyConfig() async => null;
+
+  @override
+  Future<void> setEconomyConfig(EconomyConfig config) async {}
 
   @override
   Future<void> clear({String? uid}) async {

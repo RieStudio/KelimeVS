@@ -59,4 +59,32 @@ void main() {
       expect(AppStrings.formatCoinReward(0), equals('0 jeton'));
     });
   });
+
+  group('AppStrings Dynamic Economy Tips Tests', () {
+    test('matchTipRankedCoins ve getMatchTips verilen ekonomi değerlerini yansıtır', () {
+      expect(
+        AppStrings.matchTipRankedCoins(winCoins: 24, lossCoins: 12),
+        equals('Sıralamalı maçlarda galibiyete +24, mağlubiyete +12 jeton kazanırsın.'),
+      );
+      final tips = AppStrings.getMatchTips(
+        winCoins: 24,
+        lossCoins: 12,
+        extraTimeSeconds: 7,
+        energyCostPerMatch: 2,
+        energyRegenMinutes: 15,
+      );
+      expect(
+        tips,
+        contains('Sıralamalı maçlarda galibiyete +24, mağlubiyete +12 jeton kazanırsın.'),
+      );
+      expect(
+        tips,
+        contains('Sıralamalı maçlarda jetonla Süre (+7 sn) veya Cevap Ver jokerini birer kez kullanabilirsin.'),
+      );
+      expect(
+        tips,
+        contains('Sıralamalı maç 2 enerji harcar; enerjin her 15 dakikada bir yenilenir.'),
+      );
+    });
+  });
 }
