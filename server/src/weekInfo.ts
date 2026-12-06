@@ -8,6 +8,25 @@ const daysMap: Record<string, number> = {
   Sun: 6,
 };
 
+const istanbulDayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Istanbul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Verilen timestamp (ms) için Türkiye (Europe/Istanbul) saat dilimindeki
+ * gün anahtarını (`YYYY-MM-DD`) döndürür.
+ */
+export function getIstanbulDayKey(nowMs: number = Date.now()): string {
+  const map: Record<string, string> = {};
+  for (const p of istanbulDayFormatter.formatToParts(new Date(nowMs))) {
+    map[p.type] = p.value;
+  }
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
 export interface IstanbulWeekInfo {
   readonly weekKey: string;
   readonly startOfWeekMs: number;

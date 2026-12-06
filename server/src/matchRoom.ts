@@ -986,6 +986,7 @@ export class MatchRoom extends DurableObject<Env> {
 
   private async handleDrawLimitVoided(totalRounds: number): Promise<void> {
     if (!this.data) return;
+    const nowMs = Date.now();
     console.log(
       JSON.stringify({
         event: 'match_voided',
@@ -998,7 +999,9 @@ export class MatchRoom extends DurableObject<Env> {
       ...this.data,
       status: 'voided',
       voidedReason: 'draw_limit_reached',
-      schedule: {},
+      schedule: {
+        cleanupAtMs: nowMs + this.durations.cleanupMs,
+      },
     };
     const voidedMsg: ClientVoidedMessage = { t: 'voided', reason: 'draw_limit_reached' };
     this.broadcastAll(JSON.stringify(voidedMsg));

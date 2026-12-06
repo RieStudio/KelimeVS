@@ -13,6 +13,7 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import { UserProfile } from '../src/userProfile';
+import { getIstanbulDayKey } from '../src/weekInfo';
 import { Matchmaker } from '../src/matchmaker';
 import { filterStateForPlayer } from '../src/storage';
 import worker, { type Env } from '../src/index';
@@ -683,7 +684,7 @@ describe('Bilet Modeli - Jeton Tavanı (DAILY_MATCH_COIN_CAP = unlimited) & Güv
 
     // Günlük solo maç tablosuna doğrudan 1000 maç yazalım
     const ctx = ctxMap.get(uid);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getIstanbulDayKey();
     ctx.rawDb
       .prepare('INSERT INTO daily_solo_matches (day_key, count) VALUES (?, ?)')
       .run(today, 1000);

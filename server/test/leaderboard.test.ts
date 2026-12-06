@@ -260,14 +260,14 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
     expect(res.me).toEqual({ rank: 2, wins: 2 });
   });
 
-  it('4. Anti-farming kuralı: Aynı rakibe karşı haftada en fazla varsayılan 20 galibiyet yazılır', async () => {
+  it('4. Anti-farming kuralı: Aynı rakibe karşı haftada en fazla varsayılan 60 galibiyet yazılır', async () => {
     const ctx = createMockCtx();
     const env = createEnv();
     const lb = new Leaderboard(ctx, env);
     const baseTime = new Date('2026-10-14T12:00:00Z').getTime();
 
-    // A, B'yi 1'den 20'ye kadar yeniyor
-    for (let i = 1; i <= 20; i++) {
+    // A, B'yi 1'den 60'a kadar yeniyor
+    for (let i = 1; i <= 60; i++) {
       const res = await lb.recordMatchResult({
         matchId: `farm_${i}`,
         winnerUid: 'uid_farmer',
@@ -279,22 +279,22 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
       expect(res.capped).toBe(false);
     }
 
-    let check = await lb.getLeaderboard('uid_farmer', baseTime + 21000);
-    expect(check.me?.wins).toBe(20);
+    let check = await lb.getLeaderboard('uid_farmer', baseTime + 61000);
+    expect(check.me?.wins).toBe(60);
 
-    // 21. galibiyet aynı rakibe karşı -> capped
-    const res21 = await lb.recordMatchResult({
-      matchId: 'farm_21',
+    // 61. galibiyet aynı rakibe karşı -> capped
+    const res61 = await lb.recordMatchResult({
+      matchId: 'farm_61',
       winnerUid: 'uid_farmer',
       winnerNickname: 'Farmer',
       loserUid: 'uid_alt',
       loserNickname: 'AltAcc',
-      finishedAtMs: baseTime + 22000,
+      finishedAtMs: baseTime + 62000,
     });
-    expect(res21.capped).toBe(true);
+    expect(res61.capped).toBe(true);
 
-    check = await lb.getLeaderboard('uid_farmer', baseTime + 23000);
-    expect(check.me?.wins).toBe(20); // Galibiyet 20'de kalır!
+    check = await lb.getLeaderboard('uid_farmer', baseTime + 63000);
+    expect(check.me?.wins).toBe(60); // Galibiyet 60'ta kalır!
 
     // Farklı bir rakibe karşı galibiyet -> artar
     const resDifferent = await lb.recordMatchResult({
@@ -303,12 +303,12 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
       winnerNickname: 'Farmer',
       loserUid: 'uid_other',
       loserNickname: 'OtherPlayer',
-      finishedAtMs: baseTime + 24000,
+      finishedAtMs: baseTime + 64000,
     });
     expect(resDifferent.capped).toBe(false);
 
-    check = await lb.getLeaderboard('uid_farmer', baseTime + 25000);
-    expect(check.me?.wins).toBe(21);
+    check = await lb.getLeaderboard('uid_farmer', baseTime + 65000);
+    expect(check.me?.wins).toBe(61);
   });
 
   it('4b. Anti-farming kuralı: LEADERBOARD_PAIR_WIN_CAP=5 iken 5 galibiyet sayılır, 6. galibiyet sınırlandırılır', async () => {
@@ -386,14 +386,14 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
     expect(checkNeg.me?.wins).toBe(25);
   });
 
-  it('4d. Anti-farming kuralı: LEADERBOARD_PAIR_WIN_CAP geçersiz ("abc", "") iken varsayılan 20 geçerlidir', async () => {
+  it('4d. Anti-farming kuralı: LEADERBOARD_PAIR_WIN_CAP geçersiz ("abc", "") iken varsayılan 60 geçerlidir', async () => {
     // "abc" geçersiz string testi
     const ctxAbc = createMockCtx();
     const envAbc = createEnv({ LEADERBOARD_PAIR_WIN_CAP: 'abc' });
     const lbAbc = new Leaderboard(ctxAbc, envAbc);
     const baseTime = new Date('2026-10-14T12:00:00Z').getTime();
 
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= 60; i++) {
       const res = await lbAbc.recordMatchResult({
         matchId: `invalid_abc_${i}`,
         winnerUid: 'uid_abc',
@@ -404,22 +404,22 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
       });
       expect(res.capped).toBe(false);
     }
-    const res21Abc = await lbAbc.recordMatchResult({
-      matchId: 'invalid_abc_21',
+    const res61Abc = await lbAbc.recordMatchResult({
+      matchId: 'invalid_abc_61',
       winnerUid: 'uid_abc',
       winnerNickname: 'AbcWinner',
       loserUid: 'uid_loser',
       loserNickname: 'Loser',
-      finishedAtMs: baseTime + 21000,
+      finishedAtMs: baseTime + 61000,
     });
-    expect(res21Abc.capped).toBe(true);
+    expect(res61Abc.capped).toBe(true);
 
     // "" boş string testi
     const ctxEmpty = createMockCtx();
     const envEmpty = createEnv({ LEADERBOARD_PAIR_WIN_CAP: '' });
     const lbEmpty = new Leaderboard(ctxEmpty, envEmpty);
 
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= 60; i++) {
       const res = await lbEmpty.recordMatchResult({
         matchId: `empty_${i}`,
         winnerUid: 'uid_empty',
@@ -430,15 +430,15 @@ describe('Leaderboard Durable Object - SQLite, Eşitlik Sıralaması, Anti-Farmi
       });
       expect(res.capped).toBe(false);
     }
-    const res21Empty = await lbEmpty.recordMatchResult({
-      matchId: 'empty_21',
+    const res61Empty = await lbEmpty.recordMatchResult({
+      matchId: 'empty_61',
       winnerUid: 'uid_empty',
       winnerNickname: 'EmptyWinner',
       loserUid: 'uid_loser',
       loserNickname: 'Loser',
-      finishedAtMs: baseTime + 21000,
+      finishedAtMs: baseTime + 61000,
     });
-    expect(res21Empty.capped).toBe(true);
+    expect(res61Empty.capped).toBe(true);
   });
 
   it('5. İdempotentlik: Aynı matchId ikinci kez sayılmaz', async () => {

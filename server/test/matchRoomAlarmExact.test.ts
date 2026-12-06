@@ -353,5 +353,46 @@ describe('MatchRoom Exact-Time Alarm & Self-Heal Tests (Madde 6)', () => {
     expect(getDeleteAlarmCallCount()).toBeGreaterThan(0);
     expect(getAlarmTime()).toBeNull();
   });
+
+  it('6f) draw_limit_reached ile void edilen odada cleanupAtMs temizlik alarmı kurulmalı ve süre dolunca oda temizlenmelidir', async () => {
+    const { ctx, getAlarmTime } = createMockRoomCtx();
+    const env = {
+      FAST_TIMERS: 'false',
+    } as unknown as Env;
+
+    const room = new MatchRoom(ctx as any, env);
+    await room.initMatch({
+      matchId: 'm_draw_limit_cleanup',
+      p1: { uid: 'p1', name: 'Player 1' },
+      p2: { uid: 'p2', name: 'Player 2' },
+      questions: sampleQuestions,
+      questionOrder: ['q1', 'q2', 'q3'],
+      matchType: 'ranked',
+    });
+
+    const ws1 = createMockSocket('p1');
+    const ws2 = createMockSocket('p2');
+    ctx.acceptWebSocket(ws1, ['p1']);
+    ctx.acceptWebSocket(ws2, ['p2']);
+
+    await (room as any).handlePlayerConnected('p1');
+    await (room as any).handlePlayerConnected('p2');
+
+    await (room as any).handleDrawLimitVoided(5);
+
+    const expectedCleanupAt = t0 + (room as any).durations.cleanupMs;
+    expect((room as any).data.status).toBe('voided');
+    expect((room as any).data.voidedReason).toBe('draw_limit_reached');
+    expect((room as any).data.schedule.cleanupAtMs).toBe(expectedCleanupAt);
+    expect(getAlarmTime()).toBe(expectedCleanupAt);
+    expect(await ctx.storage.get('roomData')).toBeDefined();
+
+    // Temizlik alarmı vadesinde tetiklenir -> oda storage'dan temizlenir
+    vi.setSystemTime(expectedCleanupAt);
+    await room.alarm();
+
+    expect(await ctx.storage.get('roomData')).toBeUndefined();
+    expect((room as any).data).toBeNull();
+  });
 });
 

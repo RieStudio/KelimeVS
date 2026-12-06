@@ -1,3 +1,5 @@
+import { getIstanbulDayKey } from './weekInfo';
+
 export type AdRewardType = 'energy' | 'coins';
 
 export interface AdRewardsEnv {
@@ -54,8 +56,8 @@ export function isValidAdClaimId(claimId: unknown): claimId is string {
 }
 
 /**
- * Günlük reklam ödülü ve günlük jeton limitleri için ortak UTC gün anahtarı (`YYYY-MM-DD`).
+ * Günlük reklam ödülü ve günlük jeton limitleri için ortak Europe/Istanbul gün anahtarı (`YYYY-MM-DD`).
  */
 export function getAdRewardDayKey(nowMs: number): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
+  return getIstanbulDayKey(nowMs);
 }

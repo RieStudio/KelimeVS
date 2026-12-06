@@ -13,6 +13,7 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import { UserProfile } from '../src/userProfile';
+import { getIstanbulDayKey } from '../src/weekInfo';
 import worker, { type Env } from '../src/index';
 import {
   validateSoloMatchResult,
@@ -628,7 +629,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     await profileDO.getProfile('user_cap');
 
     // Kullanıcının günlük jeton sayacını 280 yapalım
-    const dayKey = new Date().toISOString().slice(0, 10);
+    const dayKey = getIstanbulDayKey();
     rawDb.exec(`INSERT INTO daily_coins (day_key, earned) VALUES ('${dayKey}', 280)`);
 
     const t1 = await profileDO.issueSoloTicket('user_cap', Date.now() - 25000);
@@ -675,7 +676,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     await profileDO.getProfile('user_safety');
 
     // Günlük solo maç sayısını doğrudan güvenlik tavanına çekelim
-    const dayKey = new Date().toISOString().slice(0, 10);
+    const dayKey = getIstanbulDayKey();
     rawDb.exec(`INSERT INTO daily_solo_matches (day_key, count) VALUES ('${dayKey}', ${SOLO_DAILY_SAFETY_CAP})`);
 
     const ticket = await profileDO.issueSoloTicket('user_safety', Date.now() - 25000);
@@ -1210,7 +1211,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     ).rejects.toThrow('ticket_already_used');
 
     // Void iadeleri SOLO_DAILY_SAFETY_CAP (1000) sayacını tüketmemelidir
-    const dayKey = new Date(baseMs).toISOString().slice(0, 10);
+    const dayKey = getIstanbulDayKey(baseMs);
     const dailyRow = rawDb
       .prepare('SELECT count, void_refund_count FROM daily_solo_matches WHERE day_key = ?')
       .get(dayKey) as { count: number; void_refund_count: number };
@@ -1315,9 +1316,9 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
 
     const thirtyOneDaysAgo = nowMs - 31 * 24 * 60 * 60 * 1000;
     const fiveDaysAgo = nowMs - 5 * 24 * 60 * 60 * 1000;
-    const eightDaysAgoKey = new Date(nowMs - 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const twoDaysAgoKey = new Date(nowMs - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const todayKey = new Date(nowMs).toISOString().slice(0, 10);
+    const eightDaysAgoKey = getIstanbulDayKey(nowMs - 8 * 24 * 60 * 60 * 1000);
+    const twoDaysAgoKey = getIstanbulDayKey(nowMs - 2 * 24 * 60 * 60 * 1000);
+    const todayKey = getIstanbulDayKey(nowMs);
 
     rawDb
       .prepare('INSERT INTO solo_tickets (ticket_id, match_id, issued_at, expires_at, used) VALUES (?, ?, ?, ?, 1)')
@@ -1389,5 +1390,45 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     const data = (await res.json()) as any;
     expect(data.ok).toBe(false);
     expect(data.error).toBe('account_deleted');
+  });
+
+  it('8. Europe/Istanbul 00:00 (UTC 20:59 -> 21:00) sınırında solo günlük sayaçlar sıfırlanır', async () => {
+    const { env } = createEnv();
+    const { ctx, rawDb } = createMockCtx();
+    const profileDO = new UserProfile(ctx, env);
+    const uid = 'solo_istanbul_boundary_user';
+
+    const beforeMidnightTrt = Date.UTC(2026, 10, 25, 20, 59, 0); // 2026-11-25 23:59 TRT
+    const atMidnightTrt = Date.UTC(2026, 10, 25, 21, 0, 0); // 2026-11-26 00:00 TRT
+
+    expect(getIstanbulDayKey(beforeMidnightTrt)).toBe('2026-11-25');
+    expect(getIstanbulDayKey(atMidnightTrt)).toBe('2026-11-26');
+
+    await profileDO.getProfile(uid, 0, undefined, beforeMidnightTrt);
+
+    // 2026-11-25 gününün void iade hakkını dolduralım
+    rawDb
+      .prepare('INSERT INTO daily_solo_matches (day_key, count, void_refund_count) VALUES (?, 0, ?)')
+      .run('2026-11-25', SOLO_VOID_DAILY_REFUND_CAP);
+
+    // UTC 20:59 (Istanbul 23:59) -> hâlâ aynı gün, iade reddedilir (refunded: false)
+    const tBefore = await profileDO.issueSoloTicket(uid, beforeMidnightTrt - 30_000);
+    const voidBefore = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tBefore.ticketId!,
+      outcome: 'void',
+      nowMs: beforeMidnightTrt,
+    });
+    expect(voidBefore.refunded).toBe(false);
+
+    // UTC 21:00 (Istanbul 00:00) -> yeni gün, iade hakkı sıfırlanır (refunded: true)
+    const tAfter = await profileDO.issueSoloTicket(uid, atMidnightTrt - 30_000);
+    const voidAfter = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tAfter.ticketId!,
+      outcome: 'void',
+      nowMs: atMidnightTrt,
+    });
+    expect(voidAfter.refunded).toBe(true);
   });
 });

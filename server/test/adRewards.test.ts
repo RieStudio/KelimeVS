@@ -13,6 +13,7 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import worker, { type Env } from '../src/index';
+import { getAdRewardDayKey } from '../src/adRewards';
 import { UserProfile } from '../src/userProfile';
 import { GOOGLE_JWK_URL, resetDefaultKeyCache, type JwkKey } from '../src/auth';
 
@@ -245,11 +246,12 @@ describe('Ad Rewards DO & HTTP API', () => {
     });
   });
 
-  it('günlük sınır dolunca daily_limit_reached döner ve ertesi UTC gün sıfırlanır', async () => {
+  it('günlük sınır dolunca daily_limit_reached döner ve ertesi Europe/Istanbul günü sıfırlanır', async () => {
     const { ctx } = createMockCtx();
     const env = createTestEnv({ AD_REWARD_COINS_DAILY_CAP: '2' });
     const profile = new UserProfile(ctx, env);
-    const day1 = Date.UTC(2026, 10, 25, 23, 50, 0);
+    // 2026-11-25 20:50 UTC = 2026-11-25 23:50 Europe/Istanbul
+    const day1 = Date.UTC(2026, 10, 25, 20, 50, 0);
 
     await profile.claimAdReward({ type: 'coins', claimId: 'claim_d1_01', uid: 'u1', nowMs: day1 });
     await profile.claimAdReward({
@@ -271,7 +273,8 @@ describe('Ad Rewards DO & HTTP API', () => {
       expect(capped.remainingToday?.coins).toBe(0);
     }
 
-    const day2 = Date.UTC(2026, 10, 26, 0, 5, 0);
+    // 2026-11-25 21:05 UTC = 2026-11-26 00:05 Europe/Istanbul
+    const day2 = Date.UTC(2026, 10, 25, 21, 5, 0);
     const nextDay = await profile.claimAdReward({
       type: 'coins',
       claimId: 'claim_d2_01',
@@ -281,6 +284,51 @@ describe('Ad Rewards DO & HTTP API', () => {
     expect(nextDay.ok).toBe(true);
     if (nextDay.ok) {
       expect(nextDay.remainingToday.coins).toBe(1);
+    }
+  });
+
+  it('Europe/Istanbul 00:00 (UTC 20:59 -> 21:00) sınırında gün anahtarı değişir ve günlük limit sıfırlanır', async () => {
+    const { ctx } = createMockCtx();
+    const env = createTestEnv({
+      AD_REWARD_COINS_DAILY_CAP: '1',
+      AD_REWARD_MIN_INTERVAL_SECONDS: '0',
+    });
+    const profile = new UserProfile(ctx, env);
+
+    const beforeMidnightTrt = Date.UTC(2026, 10, 25, 20, 59, 0); // 23:59 TRT
+    const atMidnightTrt = Date.UTC(2026, 10, 25, 21, 0, 0); // 00:00 TRT
+
+    expect(getAdRewardDayKey(beforeMidnightTrt)).toBe('2026-11-25');
+    expect(getAdRewardDayKey(atMidnightTrt)).toBe('2026-11-26');
+
+    const first = await profile.claimAdReward({
+      type: 'coins',
+      claimId: 'claim_tr_01',
+      uid: 'u1',
+      nowMs: Date.UTC(2026, 10, 25, 20, 58, 0),
+    });
+    expect(first.ok).toBe(true);
+
+    const stillCapped = await profile.claimAdReward({
+      type: 'coins',
+      claimId: 'claim_tr_02',
+      uid: 'u1',
+      nowMs: beforeMidnightTrt,
+    });
+    expect(stillCapped.ok).toBe(false);
+    if (!stillCapped.ok) {
+      expect(stillCapped.error).toBe('daily_limit_reached');
+    }
+
+    const resetAtMidnight = await profile.claimAdReward({
+      type: 'coins',
+      claimId: 'claim_tr_03',
+      uid: 'u1',
+      nowMs: atMidnightTrt,
+    });
+    expect(resetAtMidnight.ok).toBe(true);
+    if (resetAtMidnight.ok) {
+      expect(resetAtMidnight.remainingToday.coins).toBe(0);
     }
   });
 

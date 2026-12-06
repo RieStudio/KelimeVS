@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { getIstanbulDayKey } from './weekInfo';
 import { validateNickname, isGuestPatternNickname } from './engine/nicknameValidator';
 import { generateGuestNickname, resolveDisplayName } from './displayName';
 export { generateGuestNickname, resolveDisplayName };
@@ -1657,7 +1658,7 @@ export class UserProfile extends DurableObject<Env> {
       }
     }
 
-    const dayKey = new Date(nowMs).toISOString().slice(0, 10);
+    const dayKey = getIstanbulDayKey(nowMs);
     const dailyCursor = this.ctx.storage.sql.exec<DailyCoinsRow>(
       'SELECT day_key, earned FROM daily_coins WHERE day_key = ? LIMIT 1',
       dayKey
@@ -1876,9 +1877,7 @@ export class UserProfile extends DurableObject<Env> {
         'DELETE FROM solo_tickets WHERE used = 1 AND issued_at < ?',
         ticketPruneCutoffMs
       );
-      const dailySoloCutoffKey = new Date(nowMs - 7 * 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10);
+      const dailySoloCutoffKey = getIstanbulDayKey(nowMs - 7 * 24 * 60 * 60 * 1000);
       this.ctx.storage.sql.exec(
         'DELETE FROM daily_solo_matches WHERE day_key < ?',
         dailySoloCutoffKey
@@ -1970,7 +1969,7 @@ export class UserProfile extends DurableObject<Env> {
         throw new Error('ticket_already_used');
       }
 
-      const dayKey = new Date(nowMs).toISOString().slice(0, 10);
+      const dayKey = getIstanbulDayKey(nowMs);
       const voidTxResult = this.runInTransaction(() => {
         const dailyRow = this.ctx.storage.sql
           .exec<{ void_refund_count: number }>(
@@ -2136,7 +2135,7 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     // 4. Günlük güvenlik tavanı kontrolü (SOLO_DAILY_SAFETY_CAP = 1000)
-    const dayKey = new Date(nowMs).toISOString().slice(0, 10);
+    const dayKey = getIstanbulDayKey(nowMs);
     const safetyCursor = this.ctx.storage.sql.exec<{ count: number }>(
       'SELECT count FROM daily_solo_matches WHERE day_key = ? LIMIT 1',
       dayKey

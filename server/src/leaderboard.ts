@@ -7,7 +7,7 @@ export { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry }
 
 export const LEADERBOARD_TOP_LIMIT = 100;
 export const LEADERBOARD_TOP_CACHE_TTL_MS = 30_000;
-export const DEFAULT_PAIR_WIN_CAP = 20;
+export const DEFAULT_PAIR_WIN_CAP = 60;
 
 export interface LeaderboardEntry {
   readonly rank: number;
@@ -159,7 +159,7 @@ export class Leaderboard extends DurableObject<Env> {
   /**
    * Maç sonucunu liderlik tablosuna kaydeder.
    * - matchId idempotenttir.
-   * - Aynı rakibe karşı haftada en fazla varsayılan 20 galibiyet sayılır (LEADERBOARD_PAIR_WIN_CAP ile ayarlanabilir).
+   * - Aynı rakibe karşı haftada en fazla varsayılan 60 galibiyet sayılır (LEADERBOARD_PAIR_WIN_CAP ile ayarlanabilir).
    * - Takma adı olmayan oyuncu tabloya yazılmaz.
    */
   async recordMatchResult(params: RecordMatchResultParams): Promise<RecordMatchResultResult> {
