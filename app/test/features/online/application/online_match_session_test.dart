@@ -20,6 +20,7 @@ import 'package:app/features/game/domain/match/match_state.dart';
 import 'package:app/features/game/presentation/match_screen.dart';
 import 'package:app/features/matchmaking/presentation/matchmaking_screen.dart';
 import 'package:app/features/online/application/online_match_session.dart';
+import 'package:app/features/online/data/matchmaking_client.dart';
 import 'package:app/features/online/data/online_match_client.dart';
 import 'package:app/features/online/domain/models/online_match_state.dart';
 import 'package:app/features/online/domain/models/online_messages.dart';
@@ -30,6 +31,41 @@ class FakeManualClock implements GameClock {
 
   @override
   int nowMs() => currentMs;
+}
+
+class _FakeVoidRetryMatchmakingClient extends MatchmakingClient {
+  final StreamController<MatchmakingEvent> _controller =
+      StreamController<MatchmakingEvent>.broadcast(sync: true);
+
+  @override
+  Stream<MatchmakingEvent> get events => _controller.stream;
+
+  @override
+  Future<void> start(String name) async {
+    _controller.add(const MatchmakingConnecting());
+    scheduleMicrotask(() {
+      if (!_controller.isClosed) {
+        _controller.add(
+          const MatchmakingNoOpponent(
+            ticketId: 'stk_void_retry_1',
+            matchId: 'bot:void_retry_1',
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_controller.isClosed) {
+      _controller.add(const MatchmakingCancelled());
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
 }
 
 class FakeHistoryRepo implements MatchHistoryRepository {
@@ -571,12 +607,16 @@ void main() {
       final repo = FakeHistoryRepo();
       final client = FakeOnlineMatchClient();
 
+      final mmClient = _FakeVoidRetryMatchmakingClient();
+      addTearDown(mmClient.dispose);
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             gameClockProvider.overrideWithValue(clock),
             matchHistoryRepositoryProvider.overrideWithValue(repo),
             onlineMatchClientFactoryProvider.overrideWithValue(() => client),
+            matchmakingClientFactoryProvider.overrideWithValue(() => mmClient),
           ],
           child: const MaterialApp(
             home: MatchScreen(),
@@ -600,8 +640,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // MatchmakingScreen (forceBotFallback: true) açılmış olmalı ve yenilgi kaydedilmemeli
-      expect(find.byType(MatchmakingScreen), findsOneWidget);
+      // MatchmakingScreen (forceBotFallback: false) açılmış olmalı ve yenilgi kaydedilmemeli
+      final matchmakingFinder = find.byType(MatchmakingScreen);
+      expect(matchmakingFinder, findsOneWidget);
+      expect(
+        tester.widget<MatchmakingScreen>(matchmakingFinder).forceBotFallback,
+        isFalse,
+      );
       expect(repo.entries, isEmpty);
 
       // Min arama (1500 ms) + tanıtım (3500 ms) sonra botlu maça geçer
@@ -614,6 +659,10 @@ void main() {
         container.read(activeMatchSessionModeProvider),
         MatchSessionMode.bot,
       );
+      expect(
+        container.read(matchControllerProvider.notifier).soloTicketIdForTesting,
+        'stk_void_retry_1',
+      );
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
@@ -625,12 +674,16 @@ void main() {
       final repo = FakeHistoryRepo();
       final client = FakeOnlineMatchClient();
 
+      final mmClient = _FakeVoidRetryMatchmakingClient();
+      addTearDown(mmClient.dispose);
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             gameClockProvider.overrideWithValue(clock),
             matchHistoryRepositoryProvider.overrideWithValue(repo),
             onlineMatchClientFactoryProvider.overrideWithValue(() => client),
+            matchmakingClientFactoryProvider.overrideWithValue(() => mmClient),
           ],
           child: MaterialApp(
             home: Scaffold(

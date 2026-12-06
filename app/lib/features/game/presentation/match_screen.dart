@@ -258,7 +258,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
         if (next && !(prev ?? false) && mounted) {
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(
-              builder: (_) => const MatchmakingScreen(forceBotFallback: true),
+              builder: (_) => const MatchmakingScreen(forceBotFallback: false),
             ),
           );
         }

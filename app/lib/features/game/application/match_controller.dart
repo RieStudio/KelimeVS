@@ -1442,7 +1442,7 @@ class MatchController extends Notifier<MatchUiState>
     final oppScore = finishedState.scores['bot'] ?? 0;
     final isWinner = finishedState.winnerId == 'me';
     final isForfeit = finishedState.endedBy == 'forfeit';
-    final outcome = isForfeit ? 'loss' : (isWinner ? 'win' : 'loss');
+    final outcome = isForfeit ? 'forfeit' : (isWinner ? 'win' : 'loss');
     final endedBy = isForfeit ? 'forfeit' : 'normal';
 
     int correctAnswers = 0;

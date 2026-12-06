@@ -158,7 +158,7 @@ void main() {
         final sub = mockApi.submissions.first;
         expect(sub.matchId, 'bot:server_match_999');
         expect(sub.ticketId, 'ticket_abc_123');
-        expect(sub.outcome, 'loss');
+        expect(sub.outcome, 'forfeit');
         expect(sub.endedBy, 'forfeit');
 
         container.dispose();
@@ -344,7 +344,7 @@ void main() {
         final queuedSub = mockQueue.queue.first;
         expect(queuedSub.matchId, 'bot:match_3');
         expect(queuedSub.ticketId, 'ticket_3');
-        expect(queuedSub.outcome, 'loss');
+        expect(queuedSub.outcome, 'forfeit');
         expect(queuedSub.endedBy, 'forfeit');
 
         connectionStreamController.close();

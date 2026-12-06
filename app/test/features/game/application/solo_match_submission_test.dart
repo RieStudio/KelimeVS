@@ -255,7 +255,7 @@ void main() {
       });
     });
 
-    test('2. Oyuncu maçı terk ettiğinde (forfeit) outcome=loss, endedBy=forfeit ile gönderilir', () {
+    test('2. Oyuncu maçı terk ettiğinde (forfeit) outcome=forfeit, endedBy=forfeit ile gönderilir', () {
       fakeAsync((async) {
         final clock = FakeGameClock(async);
         final mockApi = MockSoloMatchApiClient();
@@ -292,7 +292,7 @@ void main() {
 
         expect(mockApi.submissions.length, equals(1));
         final sub = mockApi.submissions.first;
-        expect(sub.outcome, equals('loss'));
+        expect(sub.outcome, equals('forfeit'));
         expect(sub.endedBy, equals('forfeit'));
         expect(sub.myScore, equals(0));
         expect(sub.oppScore, equals(2)); // Best of 3 gereği bot skoru 2 yapılır

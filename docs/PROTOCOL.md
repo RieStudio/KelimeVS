@@ -984,14 +984,14 @@ Bot maçları istemci cihazında yerel (`MatchController`) çalıştığından v
     "endedBy": "normal"
   }
   ```
-  - `matchId`: `'win'` veya `'loss'` için zorunlu (`^bot:[A-Za-z0-9_-]{8,64}$`); `'void'` için opsiyonel (verilirse biletin `matchId` değeriyle eşleşmelidir).
+  - `matchId`: `'win'`, `'loss'` veya `'forfeit'` için zorunlu (`^bot:[A-Za-z0-9_-]{8,64}$`); `'void'` için opsiyonel (verilirse biletin `matchId` değeriyle eşleşmelidir).
   - `ticketId`: Zorunlu dize. Sunucu tarafından `no_opponent` mesajıyla verilen tek kullanımlık bilet kimliğidir (`^stk_[A-Za-z0-9_-]{8,64}$` veya `^[A-Za-z0-9_-]{8,64}$`).
-  - `outcome`: Zorunlu dize (`'win'`, `'loss'` veya `'void'`).
+  - `outcome`: Zorunlu dize (`'win'`, `'loss'`, `'forfeit'` veya `'void'`).
   - `myScore`: Sayı (tam sayı, `>= 0`; `'void'` için opsiyonel).
   - `oppScore`: Sayı (tam sayı, `>= 0`; `'void'` için opsiyonel).
   - `correctAnswers`: Sayı (tam sayı, `0 <= correctAnswers <= 50`; `'void'` için opsiyonel).
   - `durationSeconds`: Sayı (opsiyonel; istemcinin beyanı doğrulamada kullanılmaz).
-  - `endedBy`: `'win'` veya `'loss'` için zorunlu (`'normal'` veya `'forfeit'`); `'void'` için opsiyonel (`'normal'`, `'forfeit'` veya `'draw_limit_reached'`).
+  - `endedBy`: `'win'`, `'loss'` veya `'forfeit'` için zorunlu (`'normal'` veya `'forfeit'`); `'void'` için opsiyonel (`'normal'`, `'forfeit'` veya `'draw_limit_reached'`).
 - **İptal / Beraberlik (`outcome: 'void'`) İsteği:**
   ```json
   {
@@ -1005,8 +1005,8 @@ Bot maçları istemci cihazında yerel (`MatchController`) çalıştığından v
   - *Skor Tutarlılığı (`roundsToWin = 2`):*
     - `outcome = 'win'`: `myScore == 2` ve `oppScore < 2`. `endedBy` yalnızca `'normal'` olabilir.
     - `outcome = 'loss'` ve `endedBy = 'normal'`: `oppScore == 2` ve `myScore < 2`.
-    - `outcome = 'loss'` ve `endedBy = 'forfeit'`: `myScore < 2` ve `oppScore < 2`.
-  - *Minimum Süre (Sunucu Otoritesi):* Galibiyet durumunda sunucu saatine göre geçen süre `now - ticket.issued_at >= 20` saniye (`MIN_SOLO_WIN_SECONDS = 20`) olmalıdır. İstemci beyanı yok sayılır. Çok hızlı galibiyetlerde istek `400 Bad Request` (`{"ok": false, "error": "match_too_fast"}`) ile reddedilir ve bilet kullanılmamış (`used = 0`) kalır.
+    - `outcome = 'forfeit'` (veya eski istemciler için `outcome = 'loss'`) ve `endedBy = 'forfeit'`: `myScore < 2` ve `oppScore < 2`.
+  - *Minimum Süre (Sunucu Otoritesi):* Galibiyet durumunda sunucu saatine göre geçen süre `now - ticket.issued_at >= 20` saniye (`MIN_SOLO_WIN_SECONDS = 20`) olmalıdır. İstemci beyanı yok sayılır. Çok hızlı galibiyetlerde istek `400 Bad Request` (`{"ok": false, "error": "match_too_fast"}`) ile reddedilir ve bilet kullanılmamış (`used = 0`) kalır. `'loss'` durumunda geçen süre `MIN_SOLO_LOSS_SECONDS = 20` saniyenin altındaysa maç yine yenilgi sayılır ancak `0` jeton verilir. `'forfeit'` durumunda her zaman `0` jeton verilir, yenilgi sayılır ve enerji iade edilmez.
   - *Enerji:* Enerji maç başında bilet verilirken atomik olarak düşüldüğü için normal sonuç bildiriminde tekrar düşülmez; yalnızca `outcome: 'void'` yolunda günlük kota dahilinde iade edilir.
   - *Jeton Ödülü:* Sunucu hesaplar (galibiyet 30, mağlubiyet 5). `DAILY_MATCH_COIN_CAP` yapılandırması `'unlimited'` (sınırsız) olarak ayarlanmıştır.
   - *Günlük Güvenlik Tavanı:* Bir kullanıcı için günde en fazla 1000 solo maç sonucu işlenir (`SOLO_DAILY_SAFETY_CAP = 1000`). Tavan aşıldığında hata fırlatılmaz, nötr olarak `ok: true, counted: false, coinsAwarded: 0` dönülür.

@@ -10,7 +10,7 @@ import '../../profile/domain/energy_state.dart';
 class SoloMatchSubmission {
   final String matchId;
   final String? ticketId;
-  final String outcome; // 'win' | 'loss' | 'void'
+  final String outcome; // 'win' | 'loss' | 'forfeit' | 'void'
   final int myScore;
   final int oppScore;
   final int correctAnswers;
