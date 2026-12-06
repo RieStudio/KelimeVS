@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { ECONOMY_CONFIG_DEFAULTS, getEconomyConfig } from './economyConfig';
 import type { Env } from './index';
 import { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry } from './weekInfo';
 import { resolveDisplayName } from './displayName';
@@ -7,7 +8,7 @@ export { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry }
 
 export const LEADERBOARD_TOP_LIMIT = 100;
 export const LEADERBOARD_TOP_CACHE_TTL_MS = 30_000;
-export const DEFAULT_PAIR_WIN_CAP = 60;
+export const DEFAULT_PAIR_WIN_CAP = ECONOMY_CONFIG_DEFAULTS.leaderboard.pairWinCap;
 
 export interface LeaderboardEntry {
   readonly rank: number;
@@ -75,15 +76,7 @@ export class Leaderboard extends DurableObject<Env> {
   }
 
   private get pairWinCap(): number {
-    const raw = this.env?.LEADERBOARD_PAIR_WIN_CAP;
-    if (raw === undefined || raw === null || raw.trim() === '') {
-      return DEFAULT_PAIR_WIN_CAP;
-    }
-    const parsed = parseInt(raw, 10);
-    if (!Number.isFinite(parsed)) {
-      return DEFAULT_PAIR_WIN_CAP;
-    }
-    return parsed;
+    return getEconomyConfig(this.env).leaderboard.pairWinCap;
   }
 
   private ensureSchema(): void {

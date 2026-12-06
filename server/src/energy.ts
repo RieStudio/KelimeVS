@@ -1,3 +1,5 @@
+import { getEconomyConfig } from './economyConfig';
+
 export interface EnergyPack {
   readonly id: 'one' | 'full';
   readonly cost: number;
@@ -24,7 +26,7 @@ export interface EnergyEnv {
 }
 
 export function isEnergyEnabledForUser(env: EnergyEnv, uid?: string): boolean {
-  if (env.ENERGY_ENABLED === 'true') return true;
+  if (getEconomyConfig(env).energy.enabled) return true;
   if (!uid || typeof env.ENERGY_TEST_UIDS !== 'string' || env.ENERGY_TEST_UIDS.trim().length === 0) {
     return false;
   }
@@ -35,28 +37,23 @@ export function isEnergyEnabledForUser(env: EnergyEnv, uid?: string): boolean {
 }
 
 export function getEnergyMax(env: EnergyEnv): number {
-  const parsed = parseInt(env.ENERGY_MAX ?? '5', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 5;
+  return getEconomyConfig(env).energy.max;
 }
 
 export function getEnergyRegenMinutes(env: EnergyEnv): number {
-  const parsed = parseInt(env.ENERGY_REGEN_MINUTES ?? '20', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 20;
+  return getEconomyConfig(env).energy.regenMinutes;
 }
 
 export function getEnergyCostPerMatch(env: EnergyEnv): number {
-  const parsed = parseInt(env.ENERGY_COST_PER_MATCH ?? '1', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  return getEconomyConfig(env).energy.costPerMatch;
 }
 
 export function getEnergyPackOneCost(env: EnergyEnv): number {
-  const parsed = parseInt(env.ENERGY_PACK_ONE_COST ?? '20', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 20;
+  return getEconomyConfig(env).energy.packOneCost;
 }
 
 export function getEnergyPackFullCost(env: EnergyEnv): number {
-  const parsed = parseInt(env.ENERGY_PACK_FULL_COST ?? '80', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 80;
+  return getEconomyConfig(env).energy.packFullCost;
 }
 
 export function buildEnergyPacks(env: EnergyEnv): readonly EnergyPack[] {

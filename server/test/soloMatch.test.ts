@@ -907,6 +907,37 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(longRes.coins).toBe(105);
   });
 
+  it("7d. Eski istemci uyumu: outcome='loss' + endedBy='forfeit' (25 sn) -> 0 jeton, yenilgi sayılır", async () => {
+    const { ctx } = createMockCtx();
+    const env = createEnv().env;
+    const profileDO = new UserProfile(ctx, env);
+    const uid = 'solo_legacy_forfeit_user';
+    const baseMs = 1_700_000_000_000;
+
+    await profileDO.getProfile(uid, 0, undefined, baseMs);
+    const ticket = await profileDO.issueSoloTicket(uid, baseMs + 1000);
+    const res = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: ticket.ticketId!,
+      matchId: ticket.matchId!,
+      outcome: 'loss',
+      myScore: 0,
+      oppScore: 0,
+      correctAnswers: 0,
+      endedBy: 'forfeit',
+      nowMs: baseMs + 26_000, // 25 saniye (>= 20s)
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.counted).toBe(true);
+    expect(res.coinsAwarded).toBe(0);
+    expect(res.coins).toBe(100);
+
+    const after = await profileDO.getProfile(uid, 0, undefined, baseMs + 27_000);
+    expect(after.stats.played).toBe(1);
+    expect(after.stats.lost).toBe(1);
+  });
+
   it('8. Online Ranked ve Solo maçlar arasında birleşik galibiyet serisi ve streak_3 başarımı', async () => {
     const { ctx } = createMockCtx();
     const env = createEnv().env;

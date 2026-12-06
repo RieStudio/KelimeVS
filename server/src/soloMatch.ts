@@ -1,9 +1,10 @@
+import { ECONOMY_CONFIG_DEFAULTS } from './economyConfig';
 import { isValidBotMatchId } from './powerup';
 
-export const MIN_SOLO_WIN_SECONDS = 20;
-export const MIN_SOLO_LOSS_SECONDS = 20;
-export const SOLO_DAILY_SAFETY_CAP = 1000;
-export const SOLO_VOID_DAILY_REFUND_CAP = 5;
+export const MIN_SOLO_WIN_SECONDS = ECONOMY_CONFIG_DEFAULTS.solo.minWinSeconds;
+export const MIN_SOLO_LOSS_SECONDS = ECONOMY_CONFIG_DEFAULTS.solo.minLossSeconds;
+export const SOLO_DAILY_SAFETY_CAP = ECONOMY_CONFIG_DEFAULTS.solo.dailySafetyCap;
+export const SOLO_VOID_DAILY_REFUND_CAP = ECONOMY_CONFIG_DEFAULTS.solo.voidDailyRefundCap;
 export const MAX_SOLO_CORRECT_ANSWERS = 50;
 export const ROUNDS_TO_WIN = 2;
 

@@ -14,6 +14,7 @@ import { MatchRoom } from './matchRoom';
 import { UserProfile, GUEST_NICKNAME_LOCK_MIN_BUILD, getGuestNicknameLockMinBuild, getNicknameCooldownMessage } from './userProfile';
 import { resolveDisplayName } from './displayName';
 import { Leaderboard, type LeaderboardSeedEntry } from './leaderboard';
+import { getEconomyConfig, toPublicEconomyConfig } from './economyConfig';
 import { ReportStore } from './reportStore';
 
 export {
@@ -133,6 +134,7 @@ export default {
             isGuest: profile.isGuest !== undefined ? profile.isGuest : auth.isGuest,
             serverNowMs,
             energy: energyState,
+            economy: toPublicEconomyConfig(getEconomyConfig(env)),
           }),
           {
             status: 200,

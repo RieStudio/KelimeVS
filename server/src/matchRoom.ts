@@ -28,6 +28,7 @@ import {
 import type { MatchRewardOutcome, SpendCoinsResult } from './userProfile';
 import { resolveDisplayName } from './displayName';
 import type { Env } from './index';
+import { getEconomyConfig } from './economyConfig';
 import {
   getExtraTimeConfig,
   getGiveAnswerConfig,
@@ -1910,7 +1911,7 @@ export class MatchRoom extends DurableObject<Env> {
         );
         const res = await userProfileStub.refundEnergy({
           matchId: this.data.matchId,
-          amount: 1,
+          amount: getEconomyConfig(this.env).energy.costPerMatch,
           uid,
         });
         console.log(`Energy refund applied for uid: refunded=${res.refunded}`);

@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { getEconomyConfig } from './economyConfig';
 import { getIstanbulDayKey } from './weekInfo';
 import { validateNickname, isGuestPatternNickname } from './engine/nicknameValidator';
 import { generateGuestNickname, resolveDisplayName } from './displayName';
@@ -1194,8 +1195,7 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     const effectiveUid = uid && uid.trim().length > 0 ? uid.trim() : 'unknown';
-    const startCoins = parseInt(this.env.START_COINS ?? '100', 10);
-    const initialCoins = Number.isFinite(startCoins) && startCoins >= 0 ? startCoins : 100;
+    const initialCoins = getEconomyConfig(this.env).coins.startCoins;
     const maxEnergy = getEnergyMax(this.env);
 
     const initialIsGuest = isGuest === true ? 1 : 0;
@@ -1635,26 +1635,23 @@ export class UserProfile extends DurableObject<Env> {
     outcome: MatchRewardOutcome,
     nowMs = Date.now()
   ): { actualCoinsAwarded: number; dayKey: string } {
+    const { coins } = getEconomyConfig(this.env);
     let baseReward = 0;
     switch (outcome) {
       case 'win': {
-        const val = parseInt(this.env.WIN_COINS ?? '30', 10);
-        baseReward = Number.isFinite(val) && val >= 0 ? val : 30;
+        baseReward = coins.winCoins;
         break;
       }
       case 'loss': {
-        const val = parseInt(this.env.LOSS_COINS ?? '5', 10);
-        baseReward = Number.isFinite(val) && val >= 0 ? val : 5;
+        baseReward = coins.lossCoins;
         break;
       }
       case 'win_by_opponent_disconnect': {
-        const val = parseInt(this.env.DISCONNECT_WIN_COINS ?? '30', 10);
-        baseReward = Number.isFinite(val) && val >= 0 ? val : 30;
+        baseReward = coins.disconnectWinCoins;
         break;
       }
       case 'loss_by_disconnect': {
-        const val = parseInt(this.env.DISCONNECT_LOSS_COINS ?? '0', 10);
-        baseReward = Number.isFinite(val) && val >= 0 ? val : 0;
+        baseReward = coins.disconnectLossCoins;
         break;
       }
     }
@@ -1667,15 +1664,11 @@ export class UserProfile extends DurableObject<Env> {
     const dailyRows = dailyCursor.toArray();
     const currentEarnedToday = dailyRows.length > 0 ? dailyRows[0].earned : 0;
 
-    const rawCap = this.env.DAILY_MATCH_COIN_CAP?.trim().toLowerCase();
-    const isUnlimited = !rawCap || rawCap === 'unlimited' || rawCap === '0';
-    if (isUnlimited) {
+    if (coins.dailyMatchCap === null) {
       return { actualCoinsAwarded: baseReward, dayKey };
     }
 
-    const capVal = parseInt(rawCap, 10);
-    const dailyCap = Number.isFinite(capVal) && capVal > 0 ? capVal : baseReward;
-    const remainingCap = Math.max(0, dailyCap - currentEarnedToday);
+    const remainingCap = Math.max(0, coins.dailyMatchCap - currentEarnedToday);
 
     const actualCoinsAwarded = Math.max(0, Math.min(baseReward, remainingCap));
     return { actualCoinsAwarded, dayKey };
@@ -1980,7 +1973,7 @@ export class UserProfile extends DurableObject<Env> {
           .toArray()[0];
         const currentVoidRefunds = dailyRow?.void_refund_count ?? 0;
 
-        if (currentVoidRefunds >= SOLO_VOID_DAILY_REFUND_CAP) {
+        if (currentVoidRefunds >= getEconomyConfig(this.env).solo.voidDailyRefundCap) {
           // Günlük iade sınırı aşıldı: terk edilmiş bilet (solo_abandoned) gibi kapat (kayıp + seri sıfırla, jeton yok)
           const counterRes = this.closeTicketAsAbandonedInTransaction({
             ticketId: ticket.ticket_id,
@@ -2126,11 +2119,13 @@ export class UserProfile extends DurableObject<Env> {
       throw new Error('ticket_invalid');
     }
 
+    const soloCfg = getEconomyConfig(this.env).solo;
+
     // 3. Galibiyette sunucu saatine göre minimum süre kontrolü (MIN_SOLO_WIN_SECONDS = 20)
     // Çok hızlı galibiyet 400 ile reddedilir ve bilet kullanılmamış (used=0) kalır.
     if (params.outcome === 'win') {
       const elapsedSeconds = Math.floor((nowMs - ticket.issued_at) / 1000);
-      if (elapsedSeconds < MIN_SOLO_WIN_SECONDS) {
+      if (elapsedSeconds < soloCfg.minWinSeconds) {
         throw new Error('match_too_fast');
       }
     }
@@ -2144,7 +2139,7 @@ export class UserProfile extends DurableObject<Env> {
     const safetyRows = safetyCursor.toArray();
     const todaySoloCount = safetyRows.length > 0 ? safetyRows[0].count : 0;
 
-    if (todaySoloCount >= SOLO_DAILY_SAFETY_CAP) {
+    if (todaySoloCount >= soloCfg.dailySafetyCap) {
       this.ctx.storage.sql.exec(
         'UPDATE solo_tickets SET used = 1 WHERE ticket_id = ?',
         ticket.ticket_id
@@ -2161,16 +2156,19 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     // 5. Jeton hesaplama (pes etme -> 0; kısa yenilgi < MIN_SOLO_LOSS_SECONDS -> 0; normal yenilgi/galibiyet -> ortak sayaç)
+    const isForfeit = params.outcome === 'forfeit' || params.endedBy === 'forfeit';
     const elapsedSeconds = Math.floor((nowMs - ticket.issued_at) / 1000);
     let actualCoinsAwarded = 0;
-    if (params.outcome === 'win') {
-      actualCoinsAwarded = this.calculateMatchCoins('win', nowMs).actualCoinsAwarded;
-    } else if (params.outcome === 'loss' && elapsedSeconds >= MIN_SOLO_LOSS_SECONDS) {
-      actualCoinsAwarded = this.calculateMatchCoins('loss', nowMs).actualCoinsAwarded;
+    if (!isForfeit) {
+      if (params.outcome === 'win') {
+        actualCoinsAwarded = this.calculateMatchCoins('win', nowMs).actualCoinsAwarded;
+      } else if (params.outcome === 'loss' && elapsedSeconds >= soloCfg.minLossSeconds) {
+        actualCoinsAwarded = this.calculateMatchCoins('loss', nowMs).actualCoinsAwarded;
+      }
     }
 
-    const isWin = params.outcome === 'win';
-    const isLoss = params.outcome === 'loss' || params.outcome === 'forfeit';
+    const isWin = !isForfeit && params.outcome === 'win';
+    const isLoss = isForfeit || params.outcome === 'loss';
     const correctCount = Math.max(0, params.correctAnswers ?? 0);
 
     // 6. Atomik SQLite işlemi (bileti used=1 yap, sayaçları artır, processed_matches en sonda)

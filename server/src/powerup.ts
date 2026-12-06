@@ -1,3 +1,5 @@
+import { getEconomyConfig } from './economyConfig';
+
 export interface PowerupEnv {
   readonly EXTRA_TIME_COST?: string;
   readonly EXTRA_TIME_SECONDS?: string;
@@ -26,17 +28,15 @@ export function isSupportedPowerup(powerup: unknown): powerup is PowerupType {
 }
 
 export function getExtraTimeConfig(env: PowerupEnv): ExtraTimeConfig {
-  const costVal = parseInt(env.EXTRA_TIME_COST ?? '30', 10);
-  const secVal = parseInt(env.EXTRA_TIME_SECONDS ?? '5', 10);
+  const { extraTimeCost, extraTimeSeconds } = getEconomyConfig(env).powerups;
   return {
-    cost: Number.isFinite(costVal) && costVal >= 0 ? costVal : 30,
-    seconds: Number.isFinite(secVal) && secVal > 0 ? secVal : 5,
+    cost: extraTimeCost,
+    seconds: extraTimeSeconds,
   };
 }
 
 export function getGiveAnswerConfig(env: PowerupEnv): GiveAnswerConfig {
-  const costVal = parseInt(env.GIVE_ANSWER_COST ?? '50', 10);
   return {
-    cost: Number.isFinite(costVal) && costVal >= 0 ? costVal : 50,
+    cost: getEconomyConfig(env).powerups.giveAnswerCost,
   };
 }

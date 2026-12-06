@@ -949,6 +949,66 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
         resetDefaultKeyCache();
       }
     });
+
+    it('GET /me yanıtında public economy alt kümesi döner, solo/leaderboard sabitleri sızmaz ve mevcut alanlar korunur', async () => {
+      const mockCtx = createMockCtx();
+      const userProfileStub = new UserProfile(mockCtx as any, {} as any);
+      const env = {
+        ALLOW_DEV_AUTH: 'true',
+        USER_PROFILE: {
+          idFromName: (name: string) => name,
+          get: () => userProfileStub,
+        },
+      } as unknown as Env;
+
+      const req = new Request('http://127.0.0.1/me', {
+        method: 'GET',
+        headers: {
+          Authorization: 'Bearer dev:economy_me_user',
+        },
+      });
+
+      const res = await worker.fetch(req, env);
+      expect(res.status).toBe(200);
+
+      const body = (await res.json()) as any;
+      expect(body.uid).toBe('economy_me_user');
+      expect(body.coins).toBe(100);
+      expect(body.energy).toBeDefined();
+      expect(body.adRewards).toBeDefined();
+      expect(body.economy).toEqual({
+        version: 1,
+        coins: {
+          win: 30,
+          loss: 5,
+          disconnectWin: 30,
+        },
+        energy: {
+          max: 5,
+          regenSeconds: 1200,
+          costPerMatch: 1,
+          packOneCost: 20,
+          packFullCost: 80,
+        },
+        ads: {
+          enabled: true,
+          energyAmount: 1,
+          energyDailyCap: 10,
+          coinsAmount: 15,
+          coinsDailyCap: 10,
+          minIntervalSeconds: 60,
+        },
+        powerups: {
+          extraTimeCost: 30,
+          extraTimeSeconds: 5,
+          extraTimeMaxUses: 1,
+          giveAnswerCost: 50,
+          giveAnswerMaxUses: 1,
+        },
+      });
+      expect(body.economy.solo).toBeUndefined();
+      expect(body.economy.leaderboard).toBeUndefined();
+    });
   });
 });
 

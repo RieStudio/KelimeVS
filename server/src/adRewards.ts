@@ -1,3 +1,4 @@
+import { getEconomyConfig } from './economyConfig';
 import { getIstanbulDayKey } from './weekInfo';
 
 export type AdRewardType = 'energy' | 'coins';
@@ -21,34 +22,27 @@ export interface AdRewardsStatus {
 }
 
 export function isAdRewardsEnabled(env: AdRewardsEnv): boolean {
-  const raw = env.AD_REWARDS_ENABLED;
-  if (raw === undefined) return true;
-  return raw.trim().toLowerCase() === 'true';
+  return getEconomyConfig(env).ads.enabled;
 }
 
 export function getAdRewardEnergyAmount(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_ENERGY_AMOUNT ?? '1', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  return getEconomyConfig(env).ads.energyAmount;
 }
 
 export function getAdRewardEnergyDailyCap(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_ENERGY_DAILY_CAP ?? '10', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
+  return getEconomyConfig(env).ads.energyDailyCap;
 }
 
 export function getAdRewardCoinsAmount(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_COINS_AMOUNT ?? '15', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 15;
+  return getEconomyConfig(env).ads.coinsAmount;
 }
 
 export function getAdRewardCoinsDailyCap(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_COINS_DAILY_CAP ?? '10', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
+  return getEconomyConfig(env).ads.coinsDailyCap;
 }
 
 export function getAdRewardMinIntervalSeconds(env: AdRewardsEnv): number {
-  const parsed = parseInt(env.AD_REWARD_MIN_INTERVAL_SECONDS ?? '60', 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 60;
+  return getEconomyConfig(env).ads.minIntervalSeconds;
 }
 
 export function isValidAdClaimId(claimId: unknown): claimId is string {
