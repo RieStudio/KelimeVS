@@ -32,6 +32,10 @@ export interface AdPlacementQuota {
   readonly cap: number;
 }
 
+export interface AdPlacementStatus extends AdPlacementQuota {
+  readonly nextClaimAtMs: number | null;
+}
+
 export interface AdRewardsStatus {
   readonly enabled: boolean;
   readonly energy: AdPlacementQuota;
@@ -42,10 +46,10 @@ export interface AdRewardsStatus {
   readonly totalRemaining: number;
   readonly totalCap: number;
   readonly placements: {
-    readonly win_double: AdPlacementQuota;
-    readonly loss_breath: AdPlacementQuota;
-    readonly wall_energy: AdPlacementQuota;
-    readonly store_coins: AdPlacementQuota;
+    readonly win_double: AdPlacementStatus;
+    readonly loss_breath: AdPlacementStatus;
+    readonly wall_energy: AdPlacementStatus;
+    readonly store_coins: AdPlacementStatus;
   };
   readonly amounts: {
     readonly wallEnergy: number;

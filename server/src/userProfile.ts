@@ -5821,34 +5821,58 @@ export class UserProfile extends DurableObject<Env> {
     );
     const totalRemaining = Math.max(0, adsCfg.totalDailyCap - totalUsed);
 
+    const lastRows = this.ctx.storage.sql
+      .exec<{ reward_type: string; last_created_at: number | null }>(
+        'SELECT reward_type, MAX(created_at) AS last_created_at FROM processed_ad_rewards GROUP BY reward_type'
+      )
+      .toArray();
+
+    let lastCreatedAt: number | null = null;
+    let lastStoreCoinsAt: number | null = null;
+    for (const r of lastRows) {
+      if (r.last_created_at === null) continue;
+      const ts = Number(r.last_created_at);
+      if (lastCreatedAt === null || ts > lastCreatedAt) {
+        lastCreatedAt = ts;
+      }
+      if (r.reward_type === 'store_coins' || r.reward_type === 'coins') {
+        if (lastStoreCoinsAt === null || ts > lastStoreCoinsAt) {
+          lastStoreCoinsAt = ts;
+        }
+      }
+    }
+
+    const storeCoinsCooldownMs =
+      adsCfg.placementCooldownSeconds.store_coins * 1000;
+    const storeCoinsNextClaimAtMs =
+      lastStoreCoinsAt !== null &&
+      storeCoinsCooldownMs > 0 &&
+      lastStoreCoinsAt + storeCoinsCooldownMs > nowMs
+        ? lastStoreCoinsAt + storeCoinsCooldownMs
+        : null;
+
     const placements = {
       win_double: {
         remaining: Math.max(0, adsCfg.placements.win_double - usedByPlacement.win_double),
         cap: adsCfg.placements.win_double,
+        nextClaimAtMs: null,
       },
       loss_breath: {
         remaining: Math.max(0, adsCfg.placements.loss_breath - usedByPlacement.loss_breath),
         cap: adsCfg.placements.loss_breath,
+        nextClaimAtMs: null,
       },
       wall_energy: {
         remaining: Math.max(0, adsCfg.placements.wall_energy - usedByPlacement.wall_energy),
         cap: adsCfg.placements.wall_energy,
+        nextClaimAtMs: null,
       },
       store_coins: {
         remaining: Math.max(0, adsCfg.placements.store_coins - usedByPlacement.store_coins),
         cap: adsCfg.placements.store_coins,
+        nextClaimAtMs: storeCoinsNextClaimAtMs,
       },
     };
-
-    const lastRows = this.ctx.storage.sql
-      .exec<{ last_created_at: number | null }>(
-        'SELECT MAX(created_at) AS last_created_at FROM processed_ad_rewards'
-      )
-      .toArray();
-    const lastCreatedAt =
-      lastRows.length > 0 && lastRows[0].last_created_at !== null
-        ? Number(lastRows[0].last_created_at)
-        : null;
 
     const nextClaimAtMs =
       lastCreatedAt !== null && minIntervalMs > 0 && lastCreatedAt + minIntervalMs > nowMs
@@ -5857,8 +5881,14 @@ export class UserProfile extends DurableObject<Env> {
 
     return {
       enabled: adsCfg.enabled,
-      energy: placements.wall_energy,
-      coins: placements.store_coins,
+      energy: {
+        remaining: placements.wall_energy.remaining,
+        cap: placements.wall_energy.cap,
+      },
+      coins: {
+        remaining: placements.store_coins.remaining,
+        cap: placements.store_coins.cap,
+      },
       nextClaimAtMs,
       energyAmount: adsCfg.amounts.wallEnergy,
       coinsAmount: adsCfg.amounts.storeCoins,
@@ -6139,21 +6169,25 @@ export class UserProfile extends DurableObject<Env> {
       }
 
       const status = this.getAdRewardsStatusInternal(nowMs);
-      if (status.nextClaimAtMs !== null && status.nextClaimAtMs > nowMs) {
+      const placementQuota = status.placements[params.placement];
+      const effectiveNextClaimAtMs = Math.max(
+        status.nextClaimAtMs ?? 0,
+        placementQuota.nextClaimAtMs ?? 0
+      );
+      if (effectiveNextClaimAtMs > nowMs) {
         const retryAfterSeconds = Math.max(
           1,
-          Math.ceil((status.nextClaimAtMs - nowMs) / 1000)
+          Math.ceil((effectiveNextClaimAtMs - nowMs) / 1000)
         );
         return {
           ok: false,
           error: 'too_soon',
           retryAfterSeconds,
-          nextClaimAtMs: status.nextClaimAtMs,
+          nextClaimAtMs: effectiveNextClaimAtMs,
           adRewards: status,
         };
       }
 
-      const placementQuota = status.placements[params.placement];
       if (status.totalRemaining <= 0 || placementQuota.remaining <= 0) {
         return {
           ok: false,
@@ -6384,21 +6418,25 @@ export class UserProfile extends DurableObject<Env> {
       }
 
       const statusBefore = this.getAdRewardsStatusInternal(nowMs);
-      if (statusBefore.nextClaimAtMs !== null && statusBefore.nextClaimAtMs > nowMs) {
+      const placementQuota = statusBefore.placements[placement];
+      const effectiveNextClaimAtMs = Math.max(
+        statusBefore.nextClaimAtMs ?? 0,
+        placementQuota.nextClaimAtMs ?? 0
+      );
+      if (effectiveNextClaimAtMs > nowMs) {
         const retryAfterSeconds = Math.max(
           1,
-          Math.ceil((statusBefore.nextClaimAtMs - nowMs) / 1000)
+          Math.ceil((effectiveNextClaimAtMs - nowMs) / 1000)
         );
         return {
           ok: false,
           error: 'too_soon',
           retryAfterSeconds,
-          nextClaimAtMs: statusBefore.nextClaimAtMs,
+          nextClaimAtMs: effectiveNextClaimAtMs,
           adRewards: statusBefore,
         };
       }
 
-      const placementQuota = statusBefore.placements[placement];
       if (statusBefore.totalRemaining <= 0 || placementQuota.remaining <= 0) {
         return {
           ok: false,

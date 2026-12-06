@@ -48,6 +48,7 @@ export interface EconomyEnv {
   readonly AD_LOSS_BREATH_COINS?: string;
   readonly AD_LOSS_BREATH_ENERGY?: string;
   readonly AD_WIN_DOUBLE_MAX_COINS?: string;
+  readonly AD_STORE_COINS_COOLDOWN_SECONDS?: string;
   readonly AD_MIN_VIEW_SECONDS?: string;
   readonly AD_TOKEN_TTL_SECONDS?: string;
   readonly AD_MATCH_WINDOW_SECONDS?: string;
@@ -100,6 +101,9 @@ export interface EconomyConfig {
       readonly win_double: number;
       readonly loss_breath: number;
       readonly wall_energy: number;
+      readonly store_coins: number;
+    };
+    readonly placementCooldownSeconds: {
       readonly store_coins: number;
     };
     readonly amounts: {
@@ -178,6 +182,9 @@ export interface PublicEconomyConfig {
       readonly wall_energy: number;
       readonly store_coins: number;
     };
+    readonly placementCooldownSeconds: {
+      readonly store_coins: number;
+    };
     readonly amounts: {
       readonly wallEnergy: number;
       readonly storeCoins: number;
@@ -243,12 +250,15 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
   ads: {
     enabled: true,
     minIntervalSeconds: 45,
-    totalDailyCap: 10,
+    totalDailyCap: 16,
     placements: {
       win_double: 4,
       loss_breath: 3,
       wall_energy: 4,
-      store_coins: 2,
+      store_coins: 8,
+    },
+    placementCooldownSeconds: {
+      store_coins: 300,
     },
     amounts: {
       wallEnergy: 2,
@@ -263,7 +273,7 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
     energyAmount: 2,
     energyDailyCap: 4,
     coinsAmount: 20,
-    coinsDailyCap: 2,
+    coinsDailyCap: 8,
   },
   powerups: {
     extraTimeCost: 30,
@@ -468,6 +478,12 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
         wall_energy: wallEnergyDailyCap,
         store_coins: storeCoinsDailyCap,
       },
+      placementCooldownSeconds: {
+        store_coins: parseNonNegativeInt(
+          env.AD_STORE_COINS_COOLDOWN_SECONDS,
+          ECONOMY_CONFIG_DEFAULTS.ads.placementCooldownSeconds.store_coins
+        ),
+      },
       amounts: {
         wallEnergy: wallEnergyAmount,
         storeCoins: storeCoinsAmount,
@@ -558,6 +574,7 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
       minIntervalSeconds: config.ads.minIntervalSeconds,
       totalDailyCap: config.ads.totalDailyCap,
       placements: config.ads.placements,
+      placementCooldownSeconds: config.ads.placementCooldownSeconds,
       amounts: config.ads.amounts,
       minViewSeconds: config.ads.minViewSeconds,
       tokenTtlSeconds: config.ads.tokenTtlSeconds,

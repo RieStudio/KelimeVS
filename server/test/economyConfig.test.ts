@@ -50,12 +50,15 @@ describe('economyConfig', () => {
       ads: {
         enabled: true,
         minIntervalSeconds: 45,
-        totalDailyCap: 10,
+        totalDailyCap: 16,
         placements: {
           win_double: 4,
           loss_breath: 3,
           wall_energy: 4,
-          store_coins: 2,
+          store_coins: 8,
+        },
+        placementCooldownSeconds: {
+          store_coins: 300,
         },
         amounts: {
           wallEnergy: 2,
@@ -70,7 +73,7 @@ describe('economyConfig', () => {
         energyAmount: 2,
         energyDailyCap: 4,
         coinsAmount: 20,
-        coinsDailyCap: 2,
+        coinsDailyCap: 8,
       },
       powerups: {
         extraTimeCost: 30,
@@ -134,12 +137,15 @@ describe('economyConfig', () => {
     expect(cfg.ads).toEqual({
       enabled: false,
       minIntervalSeconds: 45,
-      totalDailyCap: 10,
+      totalDailyCap: 16,
       placements: {
         win_double: 4,
         loss_breath: 3,
         wall_energy: 4,
-        store_coins: 2,
+        store_coins: 8,
+      },
+      placementCooldownSeconds: {
+        store_coins: 300,
       },
       amounts: {
         wallEnergy: 2,
@@ -154,7 +160,7 @@ describe('economyConfig', () => {
       energyAmount: 2,
       energyDailyCap: 4,
       coinsAmount: 20,
-      coinsDailyCap: 2,
+      coinsDailyCap: 8,
     });
     expect(cfg.powerups).toEqual({
       extraTimeCost: 30,
@@ -243,12 +249,15 @@ describe('economyConfig', () => {
       ads: {
         enabled: true,
         minIntervalSeconds: 30,
-        totalDailyCap: 10,
+        totalDailyCap: 16,
         placements: {
           win_double: 4,
           loss_breath: 3,
           wall_energy: 8,
           store_coins: 5,
+        },
+        placementCooldownSeconds: {
+          store_coins: 300,
         },
         amounts: {
           wallEnergy: 2,

@@ -252,14 +252,14 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
     const start2 = await profile.startAdSession({
       placement: 'store_coins',
       uid: 'u1',
-      nowMs: nowMs + 60_000,
+      nowMs: nowMs + 312_000,
     });
     expect(start2.ok).toBe(true);
     if (!start2.ok) throw new Error('Expected ok');
     const expiredRes = await profile.claimAdReward({
       token: start2.token,
       uid: 'u1',
-      nowMs: nowMs + 60_000 + 601_000,
+      nowMs: nowMs + 312_000 + 601_000,
     });
     expect(expiredRes).toEqual({ ok: false, error: 'token_expired' });
 
@@ -521,16 +521,16 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
     });
   });
 
-  it('günlük limitler (toplam 10, placement cap 4/3/4/2), 45s ortak bekleme, eski format paylaşımı ve Europe/Istanbul gece sıfırlaması', async () => {
+  it('günlük limitler (toplam 16, placement cap 4/3/4/8), 45s ortak bekleme, eski format paylaşımı ve Europe/Istanbul gece sıfırlaması', async () => {
     const { ctx, db } = createMockCtx();
     const env = createTestEnv();
     const profile = new UserProfile(ctx, env);
-    // 20:40 UTC = 23:40 Europe/Istanbul (2026-11-25)
-    let nowMs = Date.UTC(2026, 10, 25, 20, 40, 0);
+    // 10:00 UTC = 13:00 Europe/Istanbul (2026-11-25)
+    let nowMs = Date.UTC(2026, 10, 25, 10, 0, 0);
 
     await profile.getProfile('u1', 0, false, nowMs);
 
-    // 1) store_coins cap is 2: claim #1 via legacy { type: 'coins', claimId }, #2 via token, #3 -> daily_limit_reached
+    // 1) store_coins cap is 8: claim #1 via legacy { type: 'coins', claimId }, #2..#8 via token, #9 -> daily_limit_reached
     const legacy1 = await profile.claimAdReward({
       type: 'coins',
       claimId: 'legacy_coins_1',
@@ -543,7 +543,7 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
       reward: { coins: 20, energy: 0 },
     });
 
-    // Cooldown 45s check on /ads/start
+    // Cooldown 45s / 300s check on /ads/start
     const tooSoonStart = await profile.startAdSession({
       placement: 'store_coins',
       uid: 'u1',
@@ -552,21 +552,24 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
     expect(tooSoonStart).toMatchObject({
       ok: false,
       error: 'too_soon',
-      retryAfterSeconds: 25,
+      nextClaimAtMs: nowMs + 300_000,
     });
 
-    nowMs += 45_000;
-    const s2 = await profile.startAdSession({ placement: 'store_coins', uid: 'u1', nowMs });
-    expect(s2.ok).toBe(true);
-    if (!s2.ok) throw new Error('Expected ok');
-    const c2 = await profile.claimAdReward({ token: s2.token, uid: 'u1', nowMs: nowMs + 12_000 });
-    expect(c2).toMatchObject({
-      ok: true,
-      granted: true,
-      reward: { coins: 20, energy: 0 },
-    });
+    for (let i = 2; i <= 8; i++) {
+      nowMs += 300_000;
+      const s = await profile.startAdSession({ placement: 'store_coins', uid: 'u1', nowMs });
+      expect(s.ok).toBe(true);
+      if (!s.ok) throw new Error(`store_coins #${i} failed`);
+      const c = await profile.claimAdReward({ token: s.token, uid: 'u1', nowMs: nowMs + 12_000 });
+      expect(c).toMatchObject({
+        ok: true,
+        granted: true,
+        reward: { coins: 20, energy: 0 },
+      });
+      nowMs += 12_000;
+    }
 
-    nowMs += 60_000;
+    nowMs += 300_000;
     const capHit = await profile.startAdSession({ placement: 'store_coins', uid: 'u1', nowMs });
     expect(capHit).toMatchObject({ ok: false, error: 'daily_limit_reached' });
 
@@ -575,13 +578,13 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
     expect(me.adRewards).toMatchObject({
       enabled: true,
       totalRemaining: 8,
-      totalCap: 10,
+      totalCap: 16,
       minViewSeconds: 12,
       placements: {
-        win_double: { remaining: 4, cap: 4 },
-        loss_breath: { remaining: 3, cap: 3 },
-        wall_energy: { remaining: 4, cap: 4 },
-        store_coins: { remaining: 0, cap: 2 },
+        win_double: { remaining: 4, cap: 4, nextClaimAtMs: null },
+        loss_breath: { remaining: 3, cap: 3, nextClaimAtMs: null },
+        wall_energy: { remaining: 4, cap: 4, nextClaimAtMs: null },
+        store_coins: { remaining: 0, cap: 8, nextClaimAtMs: null },
       },
       amounts: {
         wallEnergy: 2,
@@ -590,12 +593,12 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
         lossBreathEnergy: 1,
       },
       energy: { remaining: 4, cap: 4 },
-      coins: { remaining: 0, cap: 2 },
+      coins: { remaining: 0, cap: 8 },
       energyAmount: 2,
       coinsAmount: 20,
     });
 
-    // 2) Exhaust remaining 8 out of totalCap=10 using wall_energy (4) + win_double (4)
+    // 2) Exhaust remaining 8 out of totalCap=16 using wall_energy (4) + win_double (4)
     db.prepare('UPDATE profiles SET energy = 10, energy_updated_at = ?').run(nowMs);
     for (let i = 0; i < 4; i++) {
       nowMs += 60_000;
@@ -623,7 +626,7 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
       nowMs += 15_000;
     }
 
-    // Now totalRemaining = 0 -> even loss_breath (cap 3, used 0) hits totalCap=10
+    // Now totalRemaining = 0 -> even loss_breath (cap 3, used 0) hits totalCap=16
     nowMs += 60_000;
     const lossMatch = await playSoloMatch(profile, 'u1', 'loss', nowMs);
     const totalCapHit = await profile.startAdSession({
@@ -640,9 +643,131 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
     });
 
     // Cross Europe/Istanbul midnight (UTC 21:00+ next day) -> limits reset!
-    const nextIstanbulDayMs = Date.UTC(2026, 10, 26, 21, 5, 0);
+    const nextIstanbulDayMs = Date.UTC(2026, 10, 25, 21, 5, 0);
     const meNextDay = await profile.getProfile('u1', 0, false, nextIstanbulDayMs);
-    expect(meNextDay.adRewards?.totalRemaining).toBe(10);
-    expect(meNextDay.adRewards?.placements.store_coins).toEqual({ remaining: 2, cap: 2 });
+    expect(meNextDay.adRewards?.totalRemaining).toBe(16);
+    expect(meNextDay.adRewards?.placements.store_coins).toEqual({
+      remaining: 8,
+      cap: 8,
+      nextClaimAtMs: null,
+    });
+  });
+
+  it('store_coins 300 sn bekleme kuralı: 5 dk dolmadan token ve eski format reddedilir, wall_energy etkilenmez/tetiklemez', async () => {
+    const { ctx, db } = createMockCtx();
+    const env = createTestEnv();
+    const profile = new UserProfile(ctx, env);
+    const t0 = Date.UTC(2026, 10, 25, 12, 0, 0);
+
+    await profile.getProfile('u1', 0, false, t0);
+    db.prepare('UPDATE profiles SET energy = 1, energy_updated_at = ?').run(t0);
+
+    // 1) wall_energy izlemek store_coins 300 sn beklemesini tetiklemez (yalnız 45 sn ortak bekleme)
+    const wallStart1 = await profile.startAdSession({
+      placement: 'wall_energy',
+      uid: 'u1',
+      nowMs: t0,
+    });
+    expect(wallStart1.ok).toBe(true);
+    if (!wallStart1.ok) throw new Error('Expected ok');
+    const wallClaim1 = await profile.claimAdReward({
+      token: wallStart1.token,
+      uid: 'u1',
+      nowMs: t0 + 12_000,
+    });
+    expect(wallClaim1.ok).toBe(true);
+
+    // 45 sn sonra store_coins açık olmalı (wall_energy 5 dk bekleme başlatmaz)
+    const storeStart1At = t0 + 12_000 + 45_000;
+    const meBeforeStore = await profile.getProfile('u1', 0, false, storeStart1At);
+    expect(meBeforeStore.adRewards?.placements.store_coins.nextClaimAtMs).toBeNull();
+
+    const storeStart1 = await profile.startAdSession({
+      placement: 'store_coins',
+      uid: 'u1',
+      nowMs: storeStart1At,
+    });
+    expect(storeStart1.ok).toBe(true);
+    if (!storeStart1.ok) throw new Error('Expected ok');
+
+    const storeClaim1At = storeStart1At + 12_000;
+    const storeClaim1 = await profile.claimAdReward({
+      token: storeStart1.token,
+      uid: 'u1',
+      nowMs: storeClaim1At,
+    });
+    expect(storeClaim1).toMatchObject({
+      ok: true,
+      adRewards: {
+        placements: {
+          store_coins: { nextClaimAtMs: storeClaim1At + 300_000 },
+          wall_energy: { nextClaimAtMs: null },
+        },
+      },
+    });
+
+    // GET /me placements.store_coins.nextClaimAtMs doğru
+    const meDuringCooldown = await profile.getProfile('u1', 0, false, storeClaim1At + 50_000);
+    expect(meDuringCooldown.adRewards?.nextClaimAtMs).toBeNull();
+    expect(meDuringCooldown.adRewards?.placements.store_coins.nextClaimAtMs).toBe(
+      storeClaim1At + 300_000
+    );
+
+    // 50 sn sonra (ortak 45 sn bitmişken) wall_energy engellenmez
+    db.prepare('UPDATE profiles SET energy = 1, energy_updated_at = ?').run(storeClaim1At + 50_000);
+    const wallStart2 = await profile.startAdSession({
+      placement: 'wall_energy',
+      uid: 'u1',
+      nowMs: storeClaim1At + 50_000,
+    });
+    expect(wallStart2.ok).toBe(true);
+
+    // 5 dk dolmadan ikinci store_coins /ads/start -> too_soon ve doğru nextClaimAtMs
+    const rejectedStart = await profile.startAdSession({
+      placement: 'store_coins',
+      uid: 'u1',
+      nowMs: storeClaim1At + 120_000,
+    });
+    expect(rejectedStart).toMatchObject({
+      ok: false,
+      error: 'too_soon',
+      retryAfterSeconds: 180,
+      nextClaimAtMs: storeClaim1At + 300_000,
+    });
+
+    // Eski { type: 'coins', claimId } yolu da 5 dk kuralına tabi
+    const rejectedLegacy = await profile.claimAdReward({
+      type: 'coins',
+      claimId: 'legacy_coins_blocked',
+      uid: 'u1',
+      nowMs: storeClaim1At + 200_000,
+    });
+    expect(rejectedLegacy).toMatchObject({
+      ok: false,
+      error: 'too_soon',
+      retryAfterSeconds: 100,
+      nextClaimAtMs: storeClaim1At + 300_000,
+    });
+
+    // Önceden alınmış token bile 5 dk dolmadan /ads/reward ile kullanılamaz
+    // (ör. 300 sn dolunca yeni bir oturum açıp claim edilir)
+    const allowedAt = storeClaim1At + 300_000;
+    const storeStart2 = await profile.startAdSession({
+      placement: 'store_coins',
+      uid: 'u1',
+      nowMs: allowedAt,
+    });
+    expect(storeStart2.ok).toBe(true);
+    if (!storeStart2.ok) throw new Error('Expected ok');
+    const storeClaim2 = await profile.claimAdReward({
+      token: storeStart2.token,
+      uid: 'u1',
+      nowMs: allowedAt + 12_000,
+    });
+    expect(storeClaim2).toMatchObject({
+      ok: true,
+      granted: true,
+      reward: { coins: 20, energy: 0 },
+    });
   });
 });
