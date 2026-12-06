@@ -1006,7 +1006,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
           packOneCost: 30,
           packFullCost: 180,
           coinPurchaseDailyCap: 6,
-          winRefundMatches: [1, 4],
+          winRefundDailyCap: 12,
           lossBreathStreak: 3,
         },
         ads: {

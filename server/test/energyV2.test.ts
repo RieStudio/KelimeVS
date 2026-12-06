@@ -133,28 +133,19 @@ describe('Ekonomi v2 Enerji Kuralları', () => {
       gained: 0,
     });
 
-    // Enerjiyi 8'e getir (ör. 4. galibiyet iadesiyle 7 -> 8)
-    await profileDO.applyMatchReward({ uid: 'u_ovf', matchId: 'ovf_w2', outcome: 'win' });
-    await profileDO.applyMatchReward({ uid: 'u_ovf', matchId: 'ovf_w3', outcome: 'win' });
-    const w4 = await profileDO.applyMatchReward({ uid: 'u_ovf', matchId: 'ovf_w4', outcome: 'win' });
-    expect(w4.energyBreakdown).toEqual({ winRefund: 1, breath: 0, winsToday: 4 });
+    // 2. galibiyet iadesiyle 7 -> 8 (overflowMax)
+    const w2 = await profileDO.applyMatchReward({ uid: 'u_ovf', matchId: 'ovf_w2', outcome: 'win' });
+    expect(w2.energyBreakdown).toEqual({ winRefund: 1, breath: 0, winsToday: 2 });
     state = await profileDO.getEnergyState('u_ovf', t0 + 2000);
     expect(state.current).toBe(8);
 
-    // 8'de iken bir iade daha (ör. başka gün 1. galibiyet) -> 8'de kırpılır, ledger'a 0 yazılmaz
-    const nextDay = t0 + 24 * 60 * 60 * 1000;
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(nextDay);
-      const wCap = await profileDO.applyMatchReward({
-        uid: 'u_ovf',
-        matchId: 'ovf_w_cap',
-        outcome: 'win',
-      });
-      expect(wCap.energyBreakdown).toEqual({ winRefund: 0, breath: 0, winsToday: 1 });
-    } finally {
-      vi.useRealTimers();
-    }
+    // 8'de iken bir galibiyet daha -> 8'de kırpılır, ledger'a 0 yazılmaz
+    const wCap = await profileDO.applyMatchReward({
+      uid: 'u_ovf',
+      matchId: 'ovf_w_cap',
+      outcome: 'win',
+    });
+    expect(wCap.energyBreakdown).toEqual({ winRefund: 0, breath: 0, winsToday: 3 });
 
     const zeroRows = rawDb
       .prepare('SELECT * FROM economy_ledger WHERE delta = 0')
@@ -195,7 +186,7 @@ describe('Ekonomi v2 Enerji Kuralları', () => {
     expect(partialState.nextEnergyAtMs).toBe(t0 + 20 * 60_000);
   });
 
-  it('3. Galibiyet iadesi (1. ve 4.), Istanbul gün sıfırlama, idempotency, ranked/solo parite ve çift iade koruması', async () => {
+  it('3. Galibiyet iadesi (günlük cap 12, 13. vermez), Istanbul gün sıfırlama, idempotency, ranked/solo parite, ledger ve çift iade koruması', async () => {
     const { env, profiles } = createEnv();
     const rankedStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName('u_r_parity')) as unknown as UserProfile;
     const soloStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName('u_s_parity')) as unknown as UserProfile;
@@ -209,9 +200,8 @@ describe('Ekonomi v2 Enerji Kuralları', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(utc2059);
-      // 1., 2., 3., 4., 5. galibiyetler
-      const expectedRefunds = [1, 0, 0, 1, 0];
-      for (let i = 0; i < 5; i++) {
+      // 1..12. galibiyetler +1 iade verir, 13. galibiyet iade vermez (winsToday = 13)
+      for (let i = 0; i < 13; i++) {
         // Önce 1 enerji harca ki 6 -> 5 olsun, taşmaya takılmadan iade net gözüksün
         await rankedStub.spendEnergy({ uid: 'u_r_parity', matchId: `rm_${i}`, nowMs: utc2059 + i });
         const rRes = await rankedStub.applyMatchReward({
@@ -233,13 +223,22 @@ describe('Ekonomi v2 Enerji Kuralları', () => {
           nowMs: utc2059 + i,
         });
 
+        const expectedRefund = i < 12 ? 1 : 0;
         expect(rRes.energyBreakdown).toEqual({
-          winRefund: expectedRefunds[i],
+          winRefund: expectedRefund,
           breath: 0,
           winsToday: i + 1,
         });
         expect(sRes.energyBreakdown).toEqual(rRes.energyBreakdown);
       }
+
+      // Ledger'da u_r_parity için tam 12 adet energy_win_refund satırı olmalı
+      const rDb = profiles.get('u_r_parity')!.rawDb;
+      const winRefundRows = rDb
+        .prepare("SELECT delta, ref_id FROM economy_ledger WHERE reason = 'energy_win_refund'")
+        .all() as Array<{ delta: number; ref_id: string }>;
+      expect(winRefundRows).toHaveLength(12);
+      expect(winRefundRows.every((r) => r.delta === 1)).toBe(true);
 
       // Gün değişimi (21:00 UTC = 00:00 Istanbul) -> 1. galibiyet yeniden +1 verir
       vi.setSystemTime(utc2100);
@@ -256,6 +255,10 @@ describe('Ekonomi v2 Enerji Kuralları', () => {
         outcome: 'win',
       });
       expect(dupWin.alreadyProcessed).toBe(true);
+      const day2Rows = rDb
+        .prepare("SELECT * FROM economy_ledger WHERE reason = 'energy_win_refund' AND ref_id = 'rm_day2'")
+        .all();
+      expect(day2Rows).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

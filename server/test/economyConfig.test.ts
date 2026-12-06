@@ -44,7 +44,7 @@ describe('economyConfig', () => {
         packOneCost: 30,
         packFullCost: 180,
         coinPurchaseDailyCap: 6,
-        winRefundMatches: [1, 4],
+        winRefundDailyCap: 12,
         lossBreathStreak: 3,
       },
       ads: {
@@ -128,7 +128,7 @@ describe('economyConfig', () => {
       packOneCost: 30,
       packFullCost: 180,
       coinPurchaseDailyCap: 6,
-      winRefundMatches: [1, 4],
+      winRefundDailyCap: 12,
       lossBreathStreak: 3,
     });
     expect(cfg.ads).toEqual({
@@ -237,7 +237,7 @@ describe('economyConfig', () => {
         packOneCost: 25,
         packFullCost: 150,
         coinPurchaseDailyCap: 6,
-        winRefundMatches: [1, 4],
+        winRefundDailyCap: 12,
         lossBreathStreak: 3,
       },
       ads: {

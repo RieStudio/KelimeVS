@@ -2159,7 +2159,8 @@ export class UserProfile extends DurableObject<Env> {
     if (
       energyEnabled &&
       params.isWin &&
-      energyCfg.winRefundMatches.includes(winsToday)
+      winsToday > 0 &&
+      winsToday <= energyCfg.winRefundDailyCap
     ) {
       const spendRow = this.ctx.storage.sql
         .exec<{ refunded_at: number | null }>(

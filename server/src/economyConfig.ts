@@ -30,7 +30,7 @@ export interface EconomyEnv {
   readonly ENERGY_PACK_ONE_COST?: string;
   readonly ENERGY_PACK_FULL_COST?: string;
   readonly ENERGY_COIN_PURCHASE_DAILY_CAP?: string;
-  readonly ENERGY_WIN_REFUND_MATCHES?: string;
+  readonly ENERGY_WIN_REFUND_DAILY_CAP?: string;
   readonly ENERGY_LOSS_BREATH_STREAK?: string;
   readonly AD_REWARDS_ENABLED?: string;
   readonly AD_REWARD_ENERGY_AMOUNT?: string;
@@ -89,7 +89,7 @@ export interface EconomyConfig {
     readonly packOneCost: number;
     readonly packFullCost: number;
     readonly coinPurchaseDailyCap: number;
-    readonly winRefundMatches: readonly number[];
+    readonly winRefundDailyCap: number;
     readonly lossBreathStreak: number;
   };
   readonly ads: {
@@ -165,7 +165,7 @@ export interface PublicEconomyConfig {
     readonly packOneCost: number;
     readonly packFullCost: number;
     readonly coinPurchaseDailyCap: number;
-    readonly winRefundMatches: readonly number[];
+    readonly winRefundDailyCap: number;
     readonly lossBreathStreak: number;
   };
   readonly ads: {
@@ -237,7 +237,7 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
     packOneCost: 30,
     packFullCost: 180,
     coinPurchaseDailyCap: 6,
-    winRefundMatches: [1, 4],
+    winRefundDailyCap: 12,
     lossBreathStreak: 3,
   },
   ads: {
@@ -315,19 +315,6 @@ function parseLeaderboardPairWinCap(raw: string | undefined): number {
   }
   const parsed = parseInt(raw, 10);
   return Number.isFinite(parsed) ? parsed : ECONOMY_CONFIG_DEFAULTS.leaderboard.pairWinCap;
-}
-
-function parsePositiveIntList(
-  raw: string | undefined,
-  fallback: readonly number[]
-): readonly number[] {
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const parsed = raw
-    .split(',')
-    .map((part) => parseInt(part.trim(), 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  if (parsed.length === 0) return fallback;
-  return Array.from(new Set(parsed));
 }
 
 export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
@@ -450,9 +437,9 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
         env.ENERGY_COIN_PURCHASE_DAILY_CAP,
         ECONOMY_CONFIG_DEFAULTS.energy.coinPurchaseDailyCap
       ),
-      winRefundMatches: parsePositiveIntList(
-        env.ENERGY_WIN_REFUND_MATCHES,
-        ECONOMY_CONFIG_DEFAULTS.energy.winRefundMatches
+      winRefundDailyCap: parseNonNegativeInt(
+        env.ENERGY_WIN_REFUND_DAILY_CAP,
+        ECONOMY_CONFIG_DEFAULTS.energy.winRefundDailyCap
       ),
       lossBreathStreak: parsePositiveInt(
         env.ENERGY_LOSS_BREATH_STREAK,
@@ -563,7 +550,7 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
       packOneCost: config.energy.perEnergyCost,
       packFullCost: config.energy.perEnergyCost * config.energy.max,
       coinPurchaseDailyCap: config.energy.coinPurchaseDailyCap,
-      winRefundMatches: config.energy.winRefundMatches,
+      winRefundDailyCap: config.energy.winRefundDailyCap,
       lossBreathStreak: config.energy.lossBreathStreak,
     },
     ads: {
