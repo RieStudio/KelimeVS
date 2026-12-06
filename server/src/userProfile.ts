@@ -317,6 +317,42 @@ export type PurchaseEnergyResult =
       readonly energy?: number;
     };
 
+export type LedgerCurrency = 'coins' | 'energy';
+
+export const LEDGER_REASONS = [
+  'start_grant',
+  'match_win',
+  'match_loss',
+  'match_draw',
+  'match_disconnect_win',
+  'match_disconnect_loss',
+  'solo_win',
+  'solo_loss',
+  'solo_forfeit',
+  'powerup_spend',
+  'powerup_refund',
+  'store_purchase',
+  'energy_spend',
+  'energy_refund',
+  'energy_purchase',
+  'ad_reward_coins',
+  'ad_reward_energy',
+  'admin_grant',
+  'retired_frame_refund',
+] as const;
+
+export type LedgerReason = (typeof LEDGER_REASONS)[number];
+
+export interface EconomyLedgerEntry {
+  readonly id: number;
+  readonly currency: LedgerCurrency;
+  readonly delta: number;
+  readonly balanceAfter: number;
+  readonly reason: string;
+  readonly refId: string | null;
+  readonly createdAt: number;
+}
+
 export type AdminGrantResult =
   | { readonly success: true; readonly coins: number; readonly grantedFrames: readonly string[]; readonly energy?: number }
   | { readonly success: false; readonly error: 'account_deleted' | string };
@@ -731,9 +767,66 @@ export class UserProfile extends DurableObject<Env> {
         key TEXT PRIMARY KEY,
         state TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS economy_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        currency TEXT NOT NULL,
+        delta INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        ref_id TEXT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_economy_ledger_created_at
+        ON economy_ledger(created_at);
     `);
 
     this.initialized = true;
+  }
+
+  private lastLedgerPruneAtMs = 0;
+
+  /**
+   * Bakiye değişimini çağıran transaction içinde economy_ledger tablosuna yazar.
+   * delta === 0 ise kayıt yazılmaz.
+   * Not: Enerji zamanla yenilenmesi (regen) lazy hesaplandığı için ayrı defter satırı yazılmaz;
+   * sonraki işlemdeki balance_after gerçek güncel bakiyeyi zaten yansıtır.
+   */
+  private recordLedgerEntry(
+    currency: LedgerCurrency,
+    delta: number,
+    balanceAfter: number,
+    reason: LedgerReason,
+    refId: string | null | undefined,
+    nowMs: number
+  ): void {
+    if (delta === 0) return;
+    this.ctx.storage.sql.exec(
+      `INSERT INTO economy_ledger (currency, delta, balance_after, reason, ref_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      currency,
+      delta,
+      balanceAfter,
+      reason,
+      refId ?? null,
+      nowMs
+    );
+  }
+
+  /**
+   * Defterin sınırsız büyümesini önlemek için 90 günden eski kayıtları en fazla günde bir kez budar.
+   * Budama mevcut bakiyeleri etkilemez.
+   */
+  private pruneEconomyLedgerIfDue(nowMs: number): void {
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    if (nowMs - this.lastLedgerPruneAtMs < oneDayMs) return;
+    this.lastLedgerPruneAtMs = nowMs;
+    const cutoffMs = nowMs - 90 * oneDayMs;
+    this.ctx.storage.sql.exec(
+      'DELETE FROM economy_ledger WHERE created_at < ?',
+      cutoffMs
+    );
   }
 
   /**
@@ -784,6 +877,7 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM solo_tickets;
       DELETE FROM ad_rewards_daily;
       DELETE FROM processed_ad_rewards;
+      DELETE FROM economy_ledger;
     `);
 
     // Tombstone kaydı ekle veya güncelle
@@ -953,6 +1047,18 @@ export class UserProfile extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
           'UPDATE profiles SET coins = coins + ?',
           totalRefund
+        );
+        const coinRow = this.ctx.storage.sql
+          .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+          .toArray();
+        const balanceAfter = coinRow.length > 0 ? coinRow[0].coins : totalRefund;
+        this.recordLedgerEntry(
+          'coins',
+          totalRefund,
+          balanceAfter,
+          'retired_frame_refund',
+          removedFrames.join(','),
+          Date.now()
         );
       }
 
@@ -1202,17 +1308,27 @@ export class UserProfile extends DurableObject<Env> {
     const initialNickname = isGuest === true ? generateGuestNickname(effectiveUid) : null;
     const initialIsSystem = isGuest === true ? 1 : 0;
 
-    this.ctx.storage.sql.exec(
-      `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
-       VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, 0, ?, ?, 1, 0, 0, 1)`,
-      effectiveUid,
-      initialNickname,
-      initialCoins,
-      nowMs,
-      maxEnergy,
-      initialIsGuest,
-      initialIsSystem
-    );
+    this.runInTransaction(() => {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
+         VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, 0, ?, ?, 1, 0, 0, 1)`,
+        effectiveUid,
+        initialNickname,
+        initialCoins,
+        nowMs,
+        maxEnergy,
+        initialIsGuest,
+        initialIsSystem
+      );
+      this.recordLedgerEntry(
+        'coins',
+        initialCoins,
+        initialCoins,
+        'start_grant',
+        effectiveUid,
+        nowMs
+      );
+    });
 
     return {
       uid: effectiveUid,
@@ -1586,6 +1702,27 @@ export class UserProfile extends DurableObject<Env> {
         actualCoinsAwarded,
         profile.uid
       );
+      const coinRows = this.ctx.storage.sql
+        .exec<{ coins: number }>('SELECT coins FROM profiles WHERE uid = ? LIMIT 1', profile.uid)
+        .toArray();
+      const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : profile.coins + actualCoinsAwarded;
+      const matchReason: LedgerReason =
+        params.outcome === 'win'
+          ? 'match_win'
+          : params.outcome === 'loss'
+            ? 'match_loss'
+            : params.outcome === 'win_by_opponent_disconnect'
+              ? 'match_disconnect_win'
+              : 'match_disconnect_loss';
+      this.recordLedgerEntry(
+        'coins',
+        actualCoinsAwarded,
+        balanceAfter,
+        matchReason,
+        params.matchId,
+        nowMs
+      );
+      this.pruneEconomyLedgerIfDue(nowMs);
 
       // 5. İstatistikleri, seriyi ve başarımları uygula
       const res = this.applyResultToCounters({
@@ -1854,7 +1991,16 @@ export class UserProfile extends DurableObject<Env> {
           cost,
           nowMs
         );
+        this.recordLedgerEntry(
+          'energy',
+          -cost,
+          newEnergy,
+          'energy_spend',
+          matchId,
+          nowMs
+        );
       }
+      this.pruneEconomyLedgerIfDue(nowMs);
 
       // 5. Yeni bileti kaydet (15 dakika geçerli) ve eski kayıtları buda
       const expiresAt = nowMs + 15 * 60 * 1000;
@@ -2192,6 +2338,21 @@ export class UserProfile extends DurableObject<Env> {
         actualCoinsAwarded,
         effectiveUid
       );
+      const coinRows = this.ctx.storage.sql
+        .exec<{ coins: number }>('SELECT coins FROM profiles WHERE uid = ? LIMIT 1', effectiveUid)
+        .toArray();
+      const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : profile.coins + actualCoinsAwarded;
+      const soloReason: LedgerReason =
+        isWin ? 'solo_win' : isForfeit ? 'solo_forfeit' : 'solo_loss';
+      this.recordLedgerEntry(
+        'coins',
+        actualCoinsAwarded,
+        balanceAfter,
+        soloReason,
+        matchId,
+        nowMs
+      );
+      this.pruneEconomyLedgerIfDue(nowMs);
 
       this.ctx.storage.sql.exec(
         `UPDATE profiles
@@ -2327,6 +2488,15 @@ export class UserProfile extends DurableObject<Env> {
         nowMs
       );
 
+      this.recordLedgerEntry(
+        'coins',
+        -params.amount,
+        currentCoins - params.amount,
+        'powerup_spend',
+        `${params.matchId}:${params.powerup}`,
+        nowMs
+      );
+
       return {
         success: true,
         coins: currentCoins - params.amount,
@@ -2382,6 +2552,15 @@ export class UserProfile extends DurableObject<Env> {
         'SELECT coins FROM profiles LIMIT 1'
       ).toArray();
       const currentCoins = profileRows.length > 0 ? profileRows[0].coins : 0;
+
+      this.recordLedgerEntry(
+        'coins',
+        refundAmount,
+        currentCoins,
+        'powerup_refund',
+        `${params.matchId}:${params.powerup}`,
+        Date.now()
+      );
 
       return { ok: true, refunded: true, coins: currentCoins };
     });
@@ -2672,6 +2851,15 @@ export class UserProfile extends DurableObject<Env> {
       const finalCoins =
         updatedRows.length > 0 ? updatedRows[0].coins : currentCoins - catalogItem.cost;
 
+      this.recordLedgerEntry(
+        'coins',
+        -catalogItem.cost,
+        finalCoins,
+        'store_purchase',
+        itemId,
+        Date.now()
+      );
+
       return {
         success: true as const,
         itemId,
@@ -2903,6 +3091,15 @@ export class UserProfile extends DurableObject<Env> {
         nowMs
       );
 
+      this.recordLedgerEntry(
+        'energy',
+        -cost,
+        newEnergy,
+        'energy_spend',
+        params.matchId,
+        nowMs
+      );
+
       const nextEnergyAtMs =
         newEnergy < maxEnergy ? newUpdatedAtMs + regenMinutes * 60 * 1000 : null;
 
@@ -2977,6 +3174,15 @@ export class UserProfile extends DurableObject<Env> {
       'UPDATE profiles SET energy = ?, energy_updated_at = ?',
       newEnergy,
       newUpdatedAtMs
+    );
+
+    this.recordLedgerEntry(
+      'energy',
+      newEnergy - regen.current,
+      newEnergy,
+      'energy_refund',
+      params.matchId,
+      params.nowMs
     );
 
     return {
@@ -3119,6 +3325,24 @@ export class UserProfile extends DurableObject<Env> {
         nowMs
       );
 
+      const refId = `${purchaseId}:${params.pack}`;
+      this.recordLedgerEntry(
+        'coins',
+        -cost,
+        currentCoins - cost,
+        'energy_purchase',
+        refId,
+        nowMs
+      );
+      this.recordLedgerEntry(
+        'energy',
+        newEnergy - regen.current,
+        newEnergy,
+        'energy_purchase',
+        refId,
+        nowMs
+      );
+
       const nextEnergyAtMs =
         newEnergy >= maxEnergy ? null : newUpdatedAtMs + regenMinutes * 60 * 1000;
 
@@ -3153,6 +3377,13 @@ export class UserProfile extends DurableObject<Env> {
     await this.getProfile(params.uid);
 
     return this.ctx.storage.transactionSync(() => {
+      const nowMs = Date.now();
+      const beforeRows = this.ctx.storage.sql
+        .exec<{ coins: number; energy: number }>('SELECT coins, energy FROM profiles LIMIT 1')
+        .toArray();
+      const beforeCoins = beforeRows.length > 0 ? Number(beforeRows[0].coins) : 0;
+      const beforeEnergy = beforeRows.length > 0 ? Number(beforeRows[0].energy) : 0;
+
       if (typeof params.coins === 'number' && Number.isFinite(params.coins) && params.coins !== 0) {
         this.ctx.storage.sql.exec(
           'UPDATE profiles SET coins = MAX(0, coins + ?)',
@@ -3162,14 +3393,13 @@ export class UserProfile extends DurableObject<Env> {
 
       const grantedFrames: string[] = [];
       if (Array.isArray(params.frameIds)) {
-        const now = Date.now();
         for (const rawId of params.frameIds) {
           const frameId = typeof rawId === 'string' ? rawId.trim().toLowerCase() : '';
           if (isValidFrameId(frameId) && frameId !== 'classic') {
             this.ctx.storage.sql.exec(
               'INSERT OR IGNORE INTO owned_items (item_id, purchased_at) VALUES (?, ?)',
               frameId,
-              now
+              nowMs
             );
             grantedFrames.push(frameId);
           }
@@ -3183,7 +3413,7 @@ export class UserProfile extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
           'UPDATE profiles SET energy = ?, energy_updated_at = ?',
           finalEnergy,
-          Date.now()
+          nowMs
         );
       }
 
@@ -3195,6 +3425,25 @@ export class UserProfile extends DurableObject<Env> {
         finalEnergy = Number(rows[0].energy);
       }
 
+      this.recordLedgerEntry(
+        'coins',
+        finalCoins - beforeCoins,
+        finalCoins,
+        'admin_grant',
+        undefined,
+        nowMs
+      );
+      if (typeof params.energy === 'number' && Number.isFinite(params.energy) && finalEnergy !== undefined) {
+        this.recordLedgerEntry(
+          'energy',
+          finalEnergy - beforeEnergy,
+          finalEnergy,
+          'admin_grant',
+          undefined,
+          nowMs
+        );
+      }
+
       return {
         success: true,
         coins: finalCoins,
@@ -3202,6 +3451,69 @@ export class UserProfile extends DurableObject<Env> {
         ...(finalEnergy !== undefined ? { energy: finalEnergy } : {}),
       };
     });
+  }
+
+  /**
+   * Yönetici için son N defter satırını ve para birimi bazlı toplamları döner.
+   */
+  async getEconomyLedger(params?: {
+    readonly limit?: number;
+  }): Promise<{
+    readonly entries: readonly EconomyLedgerEntry[];
+    readonly totals: { readonly coins: number; readonly energy: number };
+  }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { entries: [], totals: { coins: 0, energy: 0 } };
+    }
+    const rawLimit = params?.limit ?? 50;
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(200, Math.floor(rawLimit)))
+      : 50;
+
+    const entryRows = this.ctx.storage.sql
+      .exec<{
+        id: number;
+        currency: LedgerCurrency;
+        delta: number;
+        balance_after: number;
+        reason: string;
+        ref_id: string | null;
+        created_at: number;
+      }>(
+        'SELECT id, currency, delta, balance_after, reason, ref_id, created_at FROM economy_ledger ORDER BY id DESC LIMIT ?',
+        limit
+      )
+      .toArray();
+
+    const totalRows = this.ctx.storage.sql
+      .exec<{ currency: string; total: number }>(
+        'SELECT currency, COALESCE(SUM(delta), 0) AS total FROM economy_ledger GROUP BY currency'
+      )
+      .toArray();
+
+    let coinsTotal = 0;
+    let energyTotal = 0;
+    for (const r of totalRows) {
+      if (r.currency === 'coins') coinsTotal = Number(r.total);
+      if (r.currency === 'energy') energyTotal = Number(r.total);
+    }
+
+    return {
+      entries: entryRows.map((r) => ({
+        id: Number(r.id),
+        currency: r.currency,
+        delta: Number(r.delta),
+        balanceAfter: Number(r.balance_after),
+        reason: r.reason,
+        refId: r.ref_id ?? null,
+        createdAt: Number(r.created_at),
+      })),
+      totals: {
+        coins: coinsTotal,
+        energy: energyTotal,
+      },
+    };
   }
 
   /**
@@ -5260,13 +5572,34 @@ export class UserProfile extends DurableObject<Env> {
           newUpdatedAtMs
         );
         grantedAmount = newEnergy - regen.current;
+        this.recordLedgerEntry(
+          'energy',
+          grantedAmount,
+          newEnergy,
+          'ad_reward_energy',
+          params.claimId,
+          nowMs
+        );
       } else {
         grantedAmount = getAdRewardCoinsAmount(this.env);
         this.ctx.storage.sql.exec(
           'UPDATE profiles SET coins = coins + ?',
           grantedAmount
         );
+        const coinRows = this.ctx.storage.sql
+          .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+          .toArray();
+        const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : grantedAmount;
+        this.recordLedgerEntry(
+          'coins',
+          grantedAmount,
+          balanceAfter,
+          'ad_reward_coins',
+          params.claimId,
+          nowMs
+        );
       }
+      this.pruneEconomyLedgerIfDue(nowMs);
 
       this.ctx.storage.sql.exec(
         `INSERT INTO ad_rewards_daily (day_key, reward_type, count) VALUES (?, ?, 1)

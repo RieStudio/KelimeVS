@@ -1967,6 +1967,61 @@ export default {
       }
     }
 
+    // Yönetici Ekonomi Defteri İnceleme: GET /admin/ledger?uid=...&limit=50
+    if (request.method === 'GET' && pathname === '/admin/ledger') {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      if (!env.USER_PROFILE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const targetUid = (url.searchParams.get('uid') ?? '').trim();
+      if (!targetUid) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_request', message: 'uid is required' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const rawLimit = url.searchParams.get('limit');
+      const limit = rawLimit ? parseInt(rawLimit, 10) : 50;
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        const ledger = await profileStub.getEconomyLedger({ limit });
+        return new Response(
+          JSON.stringify({
+            uid: targetUid,
+            ...ledger,
+          }),
+          { status: 200, headers: jsonHeaders }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return new Response(
+          JSON.stringify({ error: 'internal_error', message: msg }),
+          { status: 500, headers: jsonHeaders }
+        );
+      }
+    }
+
     // Yerel Test Liderlik Tablosu Seed: POST /admin/leaderboard/seed
     if (request.method === 'POST' && pathname === '/admin/leaderboard/seed') {
       if (env.ALLOW_DEV_AUTH !== 'true') {

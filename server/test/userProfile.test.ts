@@ -13,7 +13,7 @@ vi.mock('cloudflare:workers', () => ({
 }));
 
 import { UserProfile } from '../src/userProfile';
-import type { Env } from '../src/index';
+import worker, { type Env } from '../src/index';
 
 function createMockCtx() {
   const db = new DatabaseSync(':memory:');
@@ -639,6 +639,314 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       const profile = await profileDO.getProfile('u_internal_call');
       expect(profile.nickname).toBe('OrijinalAd');
       expect(updateNicknameSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Economy Ledger (economy_ledger)', () => {
+    it('1. Tüm jeton ve enerji akışları beklenen reason, delta ve balance_after ile deftere yazılır', async () => {
+      const ctx = createMockCtx();
+      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+      const uid = 'ledger_flows_user';
+      const t0 = Date.now();
+
+      // 1) start_grant (+100 coins)
+      await profileDO.getProfile(uid, 12, false, t0);
+
+      // 2) match_win (+30 -> 130) & match_loss (+5 -> 135) & match_disconnect_win (+30 -> 165)
+      await profileDO.applyMatchReward({ uid, matchId: 'm_win_1', outcome: 'win' });
+      await profileDO.applyMatchReward({ uid, matchId: 'm_loss_1', outcome: 'loss' });
+      await profileDO.applyMatchReward({
+        uid,
+        matchId: 'm_disc_1',
+        outcome: 'win_by_opponent_disconnect',
+      });
+
+      // 3) energy_spend (-1 -> 4) & energy_refund (+1 -> 5)
+      await profileDO.spendEnergy({ matchId: 'm_energy_1', uid, nowMs: t0 + 1000 });
+      await profileDO.refundEnergy({ matchId: 'm_energy_1', uid, nowMs: t0 + 2000 });
+
+      // 4) issueSoloTicket (energy_spend -1 -> 4) & solo_win (+30 -> 195)
+      const ticket = await profileDO.issueSoloTicket(uid, t0 + 3000);
+      await profileDO.applyBotMatchReward({
+        uid,
+        ticketId: ticket.ticketId!,
+        matchId: ticket.matchId!,
+        outcome: 'win',
+        myScore: 2,
+        oppScore: 0,
+        correctAnswers: 4,
+        endedBy: 'normal',
+        nowMs: t0 + 30_000,
+      });
+
+      // 5) powerup_spend (-30 -> 165) & powerup_refund (+30 -> 195)
+      await profileDO.spendCoins({
+        matchId: 'm_pu_1',
+        powerup: 'extra_time',
+        amount: 30,
+        uid,
+      });
+      await profileDO.refundPowerup({
+        matchId: 'm_pu_1',
+        powerup: 'extra_time',
+        amount: 30,
+        uid,
+      });
+
+      // 6) store_purchase ('gear' = -100 -> 95)
+      await profileDO.purchaseItem('gear', uid, 12);
+
+      // 7) energy_purchase ('one': -20 coins -> 75, +1 energy -> 5)
+      await profileDO.spendEnergy({ matchId: 'm_energy_2', uid, nowMs: t0 + 31_000 }); // 4 -> 3
+      await profileDO.purchaseEnergy({ pack: 'one', uid, nowMs: t0 + 32_000 }); // coins: 95 -> 75, energy: 3 -> 4
+
+      // 8) ad_reward_coins (+15 -> 90) & ad_reward_energy (+1 -> 5)
+      await profileDO.claimAdReward({
+        type: 'coins',
+        claimId: 'claim_coins_1',
+        uid,
+        nowMs: t0 + 33_000,
+      });
+      await profileDO.claimAdReward({
+        type: 'energy',
+        claimId: 'claim_energy_1',
+        uid,
+        nowMs: t0 + 100_000,
+      });
+
+      // 9) admin_grant (+50 coins -> 140, energy -> 3 => -2)
+      await profileDO.adminGrant({ uid, coins: 50, energy: 3 });
+
+      const rows = ctx.storage.sql
+        .exec<{
+          currency: string;
+          delta: number;
+          balance_after: number;
+          reason: string;
+          ref_id: string | null;
+        }>('SELECT currency, delta, balance_after, reason, ref_id FROM economy_ledger ORDER BY id ASC')
+        .toArray();
+
+      expect(rows.map((r) => [r.currency, r.delta, r.balance_after, r.reason])).toEqual([
+        ['coins', 100, 100, 'start_grant'],
+        ['coins', 30, 130, 'match_win'],
+        ['coins', 5, 135, 'match_loss'],
+        ['coins', 30, 165, 'match_disconnect_win'],
+        ['energy', -1, 4, 'energy_spend'],
+        ['energy', 1, 5, 'energy_refund'],
+        ['energy', -1, 4, 'energy_spend'],
+        ['coins', 30, 195, 'solo_win'],
+        ['coins', -30, 165, 'powerup_spend'],
+        ['coins', 30, 195, 'powerup_refund'],
+        ['coins', -100, 95, 'store_purchase'],
+        ['energy', -1, 3, 'energy_spend'],
+        ['coins', -20, 75, 'energy_purchase'],
+        ['energy', 1, 4, 'energy_purchase'],
+        ['coins', 15, 90, 'ad_reward_coins'],
+        ['energy', 1, 5, 'ad_reward_energy'],
+        ['coins', 50, 140, 'admin_grant'],
+        ['energy', -2, 3, 'admin_grant'],
+      ]);
+    });
+
+    it('2. retired_frame_refund deftere yazılır', async () => {
+      const ctx = createMockCtx();
+      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+      const uid = 'ledger_retired_user';
+
+      await profileDO.getProfile(uid, 12, false, 1_700_000_000_000);
+      ctx.storage.sql.exec(
+        "INSERT INTO owned_items (item_id, purchased_at) VALUES ('mint', 1000)"
+      );
+
+      const mig = await profileDO.migrateRetiredFrames(uid, 12);
+      expect(mig?.refundedCoins).toBe(100);
+
+      const rows = ctx.storage.sql
+        .exec(
+          "SELECT currency, delta, balance_after, reason, ref_id FROM economy_ledger WHERE reason = 'retired_frame_refund'"
+        )
+        .toArray();
+      expect(rows).toEqual([
+        {
+          currency: 'coins',
+          delta: 100,
+          balance_after: 200,
+          reason: 'retired_frame_refund',
+          ref_id: 'mint',
+        },
+      ]);
+    });
+
+    it('3. Idempotency ve delta=0: aynı matchId/claimId ikinci kez yazılmaz, delta=0 kaydedilmez', async () => {
+      const ctx = createMockCtx();
+      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+      const uid = 'ledger_idem_user';
+      const t0 = Date.now();
+
+      await profileDO.getProfile(uid, 12, false, t0);
+
+      // Aynı matchId iki kez
+      await profileDO.applyMatchReward({ uid, matchId: 'idem_m1', outcome: 'win' });
+      await profileDO.applyMatchReward({ uid, matchId: 'idem_m1', outcome: 'win' });
+
+      // delta=0: loss_by_disconnect (0 jeton) ve solo_forfeit (0 jeton)
+      await profileDO.applyMatchReward({
+        uid,
+        matchId: 'zero_disc_loss',
+        outcome: 'loss_by_disconnect',
+      });
+      const ticket = await profileDO.issueSoloTicket(uid, t0 + 1000);
+      await profileDO.applyBotMatchReward({
+        uid,
+        ticketId: ticket.ticketId!,
+        matchId: ticket.matchId!,
+        outcome: 'forfeit',
+        myScore: 0,
+        oppScore: 0,
+        correctAnswers: 0,
+        endedBy: 'forfeit',
+        nowMs: t0 + 5000,
+      });
+
+      // Aynı claimId iki kez
+      await profileDO.claimAdReward({
+        type: 'coins',
+        claimId: 'idem_claim_1',
+        uid,
+        nowMs: t0 + 6000,
+      });
+      await profileDO.claimAdReward({
+        type: 'coins',
+        claimId: 'idem_claim_1',
+        uid,
+        nowMs: t0 + 7000,
+      });
+
+      const rows = ctx.storage.sql
+        .exec('SELECT reason, delta, ref_id FROM economy_ledger ORDER BY id ASC')
+        .toArray();
+      expect(rows).toEqual([
+        { reason: 'start_grant', delta: 100, ref_id: uid },
+        { reason: 'match_win', delta: 30, ref_id: 'idem_m1' },
+        { reason: 'energy_spend', delta: -1, ref_id: ticket.matchId },
+        { reason: 'ad_reward_coins', delta: 15, ref_id: 'idem_claim_1' },
+      ]);
+    });
+
+    it('4. Atomiklik: transaction içinde hata fırlarsa defter satırı da rollback olur', async () => {
+      const ctx = createMockCtx();
+      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+      const uid = 'ledger_atomic_user';
+
+      await profileDO.getProfile(uid, 12, false, 1_700_000_000_000);
+      const countBefore = ctx.storage.sql
+        .exec<{ c: number }>('SELECT COUNT(*) AS c FROM economy_ledger')
+        .toArray()[0].c;
+
+      expect(() => {
+        (profileDO as any).runInTransaction(() => {
+          (profileDO as any).recordLedgerEntry(
+            'coins',
+            999,
+            1099,
+            'admin_grant',
+            'should_rollback',
+            1_700_000_000_000
+          );
+          throw new Error('forced_tx_failure');
+        });
+      }).toThrow('forced_tx_failure');
+
+      const countAfter = ctx.storage.sql
+        .exec<{ c: number }>('SELECT COUNT(*) AS c FROM economy_ledger')
+        .toArray()[0].c;
+      expect(countAfter).toBe(countBefore);
+    });
+
+    it('5. Budama: 90 günden eski kayıtlar silinir, yenisi kalır ve bakiye etkilenmez', async () => {
+      const ctx = createMockCtx();
+      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+      const uid = 'ledger_prune_user';
+      const nowMs = 1_710_000_000_000;
+      const ninetyOneDaysAgo = nowMs - 91 * 24 * 60 * 60 * 1000;
+      const tenDaysAgo = nowMs - 10 * 24 * 60 * 60 * 1000;
+
+      await profileDO.getProfile(uid, 12, false, nowMs);
+      ctx.storage.sql.exec(
+        "INSERT INTO economy_ledger (currency, delta, balance_after, reason, ref_id, created_at) VALUES ('coins', 30, 130, 'match_win', 'old_91d', ?)",
+        ninetyOneDaysAgo
+      );
+      ctx.storage.sql.exec(
+        "INSERT INTO economy_ledger (currency, delta, balance_after, reason, ref_id, created_at) VALUES ('coins', 30, 160, 'match_win', 'recent_10d', ?)",
+        tenDaysAgo
+      );
+
+      // Günlük budamayı tetikle
+      await profileDO.claimAdReward({
+        type: 'coins',
+        claimId: 'prune_trigger_claim',
+        uid,
+        nowMs,
+      });
+
+      const refs = ctx.storage.sql
+        .exec<{ ref_id: string | null }>('SELECT ref_id FROM economy_ledger')
+        .toArray()
+        .map((r) => r.ref_id);
+
+      expect(refs).not.toContain('old_91d');
+      expect(refs).toContain('recent_10d');
+      expect(refs).toContain('prune_trigger_claim');
+
+      const prof = await profileDO.getProfile(uid, 12, false, nowMs + 1000);
+      expect(prof.coins).toBe(115);
+    });
+
+    it('6. GET /admin/ledger: yetkisiz 401 döner, yetkili son N satır ve toplamları döner', async () => {
+      const ctx = createMockCtx();
+      const env = {
+        ALLOW_DEV_AUTH: 'true',
+        ADMIN_TOKEN: 'secret-admin-token-123',
+        ENERGY_ENABLED: 'true',
+        USER_PROFILE: {
+          idFromName: (name: string) => name,
+          get: () => profileDO,
+        },
+      } as unknown as Env;
+      const profileDO = new UserProfile(ctx, env);
+
+      await profileDO.getProfile('admin_ledger_u1', 12, false);
+      await profileDO.applyMatchReward({
+        uid: 'admin_ledger_u1',
+        matchId: 'm_adm_1',
+        outcome: 'win',
+      });
+
+      const unauthRes = await worker.fetch(
+        new Request('http://127.0.0.1/admin/ledger?uid=admin_ledger_u1'),
+        env
+      );
+      expect(unauthRes.status).toBe(401);
+
+      const authRes = await worker.fetch(
+        new Request('http://127.0.0.1/admin/ledger?uid=admin_ledger_u1&limit=10', {
+          headers: { Authorization: 'Bearer secret-admin-token-123' },
+        }),
+        env
+      );
+      expect(authRes.status).toBe(200);
+      const body = (await authRes.json()) as any;
+      expect(body.uid).toBe('admin_ledger_u1');
+      expect(body.totals).toEqual({ coins: 130, energy: 0 });
+      expect(body.entries.length).toBe(2);
+      expect(body.entries[0].reason).toBe('match_win');
+      expect(body.entries[1].reason).toBe('start_grant');
     });
   });
 });

@@ -580,6 +580,7 @@ describe('Account Deletion & Tombstone Compliance (server/)', () => {
     expect(getTableCount(profileStub, 'daily_solo_matches')).toBe(0);
     expect(getTableCount(profileStub, 'solo_tickets')).toBe(0);
     expect(getTableCount(profileStub, 'processed_matches')).toBe(0);
+    expect(getTableCount(profileStub, 'economy_ledger')).toBe(0);
 
     // 8. DO seviyesinde applyBotMatchReward doğrudan çağrılırsa hata fırlatmalı ve satır diriltmemeli
     await expect(
@@ -601,5 +602,6 @@ describe('Account Deletion & Tombstone Compliance (server/)', () => {
     expect(getTableCount(profileStub, 'user_achievements')).toBe(0);
     expect(getTableCount(profileStub, 'daily_solo_matches')).toBe(0);
     expect(getTableCount(profileStub, 'processed_matches')).toBe(0);
+    expect(getTableCount(profileStub, 'economy_ledger')).toBe(0);
   });
 });
