@@ -1,6 +1,7 @@
 import { isValidBotMatchId } from './powerup';
 
 export const MIN_SOLO_WIN_SECONDS = 20;
+export const MIN_SOLO_LOSS_SECONDS = 20;
 export const SOLO_DAILY_SAFETY_CAP = 1000;
 export const SOLO_VOID_DAILY_REFUND_CAP = 5;
 export const MAX_SOLO_CORRECT_ANSWERS = 50;
@@ -9,7 +10,7 @@ export const ROUNDS_TO_WIN = 2;
 export interface SoloMatchResultBody {
   readonly matchId?: string;
   readonly ticketId: string;
-  readonly outcome: 'win' | 'loss' | 'void';
+  readonly outcome: 'win' | 'loss' | 'forfeit' | 'void';
   readonly myScore?: number;
   readonly oppScore?: number;
   readonly correctAnswers?: number;
@@ -44,8 +45,13 @@ export function validateSoloMatchResult(body: unknown): {
     return { isValid: false, error: 'ticket_invalid' };
   }
 
-  // 2. outcome: 'win' | 'loss' | 'void'
-  if (b.outcome !== 'win' && b.outcome !== 'loss' && b.outcome !== 'void') {
+  // 2. outcome: 'win' | 'loss' | 'forfeit' | 'void'
+  if (
+    b.outcome !== 'win' &&
+    b.outcome !== 'loss' &&
+    b.outcome !== 'forfeit' &&
+    b.outcome !== 'void'
+  ) {
     return { isValid: false, error: 'bad_request' };
   }
 
@@ -124,7 +130,7 @@ export function validateSoloMatchResult(body: unknown): {
     };
   }
 
-  // 5. 'win' | 'loss' için matchId formatı (^bot:[A-Za-z0-9_-]{8,64}$) zorunlu
+  // 5. 'win' | 'loss' | 'forfeit' için matchId formatı (^bot:[A-Za-z0-9_-]{8,64}$) zorunlu
   if (!isValidBotMatchId(b.matchId)) {
     return { isValid: false, error: 'bad_request' };
   }
@@ -155,10 +161,17 @@ export function validateSoloMatchResult(body: unknown): {
   // 9. Skor tutarlılığı
   // roundsToWin sabiti: 2
   if (b.endedBy === 'forfeit') {
-    // Forfeit durumunda outcome yalnızca 'loss' olabilir ve her iki skor da roundsToWin'in altındadır.
-    if (b.outcome !== 'loss' || b.myScore >= ROUNDS_TO_WIN || b.oppScore >= ROUNDS_TO_WIN) {
+    // Forfeit durumunda outcome 'forfeit' (veya eski 1.4.0 istemcisi için 'loss') olabilir ve her iki skor da roundsToWin'in altındadır.
+    if (
+      (b.outcome !== 'forfeit' && b.outcome !== 'loss') ||
+      b.myScore >= ROUNDS_TO_WIN ||
+      b.oppScore >= ROUNDS_TO_WIN
+    ) {
       return { isValid: false, error: 'invalid_score' };
     }
+  } else if (b.outcome === 'forfeit') {
+    // outcome === 'forfeit' iken endedBy mutlaka 'forfeit' olmalıdır.
+    return { isValid: false, error: 'invalid_score' };
   } else if (b.outcome === 'win') {
     // Galibiyette kazanan roundsToWin skoruna ulaşmış, kaybeden ise roundsToWin'in altında olmalıdır.
     if (b.myScore !== ROUNDS_TO_WIN || b.oppScore >= ROUNDS_TO_WIN) {
@@ -177,7 +190,7 @@ export function validateSoloMatchResult(body: unknown): {
     data: {
       matchId: b.matchId as string,
       ticketId: trimmedTicket,
-      outcome: b.outcome as 'win' | 'loss',
+      outcome: b.outcome as 'win' | 'loss' | 'forfeit',
       myScore: b.myScore as number,
       oppScore: b.oppScore as number,
       correctAnswers: b.correctAnswers as number,

@@ -1059,4 +1059,97 @@ describe('Matchmaker Fallback & Yarış Durumu (Race Condition) Testleri', () =>
     expect(Object.keys(clientState.nextQuestion!).sort()).toEqual(['id', 'text']);
     expect((clientState.nextQuestion as any).answers).toBeUndefined();
   });
+
+  it('HTTP POST /matches/solo: forfeit 0 jeton verir, kısa loss (5s) 0 jeton verir, 25s loss 5 jeton verir', async () => {
+    const { env, ctxMap } = createEnv();
+    const uid = 'solo_http_forfeit_user';
+    const profile = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid)) as unknown as UserProfile;
+
+    // 1. forfeit -> 0 jeton, lost=1, enerji iade edilmez
+    const t1 = await profile.issueSoloTicket(uid, Date.now() - 5_000);
+    const res1 = await worker.fetch(
+      new Request('http://127.0.0.1/matches/solo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer dev:${uid}`,
+        },
+        body: JSON.stringify({
+          ticketId: t1.ticketId,
+          matchId: t1.matchId,
+          outcome: 'forfeit',
+          myScore: 0,
+          oppScore: 0,
+          correctAnswers: 0,
+          endedBy: 'forfeit',
+        }),
+      }),
+      env
+    );
+    expect(res1.status).toBe(200);
+    const json1 = (await res1.json()) as any;
+    expect(json1.coinsAwarded).toBe(0);
+    expect(json1.coins).toBe(100);
+    expect(json1.energy.current).toBe(4);
+
+    // 2. 5 saniyelik 'loss' -> 0 jeton
+    const t2 = await profile.issueSoloTicket(uid, Date.now() - 5_000);
+    const res2 = await worker.fetch(
+      new Request('http://127.0.0.1/matches/solo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer dev:${uid}`,
+        },
+        body: JSON.stringify({
+          ticketId: t2.ticketId,
+          matchId: t2.matchId,
+          outcome: 'loss',
+          myScore: 0,
+          oppScore: 0,
+          correctAnswers: 0,
+          endedBy: 'forfeit',
+        }),
+      }),
+      env
+    );
+    expect(res2.status).toBe(200);
+    const json2 = (await res2.json()) as any;
+    expect(json2.coinsAwarded).toBe(0);
+    expect(json2.coins).toBe(100);
+
+    // 3. 25 saniyelik 'loss' -> 5 jeton
+    const t3 = await profile.issueSoloTicket(uid, Date.now() - 25_000);
+    const res3 = await worker.fetch(
+      new Request('http://127.0.0.1/matches/solo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer dev:${uid}`,
+        },
+        body: JSON.stringify({
+          ticketId: t3.ticketId,
+          matchId: t3.matchId,
+          outcome: 'loss',
+          myScore: 1,
+          oppScore: 2,
+          correctAnswers: 2,
+          endedBy: 'normal',
+        }),
+      }),
+      env
+    );
+    expect(res3.status).toBe(200);
+    const json3 = (await res3.json()) as any;
+    expect(json3.coinsAwarded).toBe(5);
+    expect(json3.coins).toBe(105);
+
+    const ctx = ctxMap.get(uid);
+    const row = ctx.rawDb.prepare('SELECT played, lost FROM profiles WHERE uid = ?').get(uid) as {
+      played: number;
+      lost: number;
+    };
+    expect(row.played).toBe(3);
+    expect(row.lost).toBe(3);
+  });
 });

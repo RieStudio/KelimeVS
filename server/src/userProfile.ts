@@ -76,6 +76,7 @@ import {
   evaluateRepeatableStreaks,
 } from './achievements/definitions';
 import {
+  MIN_SOLO_LOSS_SECONDS,
   MIN_SOLO_WIN_SECONDS,
   SOLO_DAILY_SAFETY_CAP,
   SOLO_VOID_DAILY_REFUND_CAP,
@@ -120,7 +121,7 @@ export interface ApplyResultToCountersResult {
 export interface ApplyBotMatchRewardParams {
   readonly matchId?: string;
   readonly ticketId: string;
-  readonly outcome: 'win' | 'loss' | 'void';
+  readonly outcome: 'win' | 'loss' | 'forfeit' | 'void';
   readonly myScore?: number;
   readonly oppScore?: number;
   readonly correctAnswers?: number;
@@ -2159,11 +2160,17 @@ export class UserProfile extends DurableObject<Env> {
       };
     }
 
-    // 5. Jeton hesaplama (online ile aynı ortak sayaç ve günlük tavan)
-    const { actualCoinsAwarded } = this.calculateMatchCoins(params.outcome, nowMs);
+    // 5. Jeton hesaplama (pes etme -> 0; kısa yenilgi < MIN_SOLO_LOSS_SECONDS -> 0; normal yenilgi/galibiyet -> ortak sayaç)
+    const elapsedSeconds = Math.floor((nowMs - ticket.issued_at) / 1000);
+    let actualCoinsAwarded = 0;
+    if (params.outcome === 'win') {
+      actualCoinsAwarded = this.calculateMatchCoins('win', nowMs).actualCoinsAwarded;
+    } else if (params.outcome === 'loss' && elapsedSeconds >= MIN_SOLO_LOSS_SECONDS) {
+      actualCoinsAwarded = this.calculateMatchCoins('loss', nowMs).actualCoinsAwarded;
+    }
 
     const isWin = params.outcome === 'win';
-    const isLoss = params.outcome === 'loss';
+    const isLoss = params.outcome === 'loss' || params.outcome === 'forfeit';
     const correctCount = Math.max(0, params.correctAnswers ?? 0);
 
     // 6. Atomik SQLite işlemi (bileti used=1 yap, sayaçları artır, processed_matches en sonda)

@@ -17,6 +17,7 @@ import { getIstanbulDayKey } from '../src/weekInfo';
 import worker, { type Env } from '../src/index';
 import {
   validateSoloMatchResult,
+  MIN_SOLO_LOSS_SECONDS,
   MIN_SOLO_WIN_SECONDS,
   SOLO_DAILY_SAFETY_CAP,
   SOLO_VOID_DAILY_REFUND_CAP,
@@ -303,6 +304,44 @@ describe('Solo Match Result - Doğrulama Fonksiyonu (validateSoloMatchResult)', 
       expect(res.isValid).toBe(true);
     });
 
+    it('Geçerli forfeit gövdesi (outcome=forfeit, endedBy=forfeit) kabul edilir; endedBy=normal iken reddedilir', () => {
+      const valid = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'forfeit',
+        myScore: 0,
+        oppScore: 0,
+        correctAnswers: 0,
+        endedBy: 'forfeit',
+      });
+      expect(valid.isValid).toBe(true);
+      expect(valid.data?.outcome).toBe('forfeit');
+
+      const invalidNormal = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'forfeit',
+        myScore: 0,
+        oppScore: 2,
+        correctAnswers: 0,
+        endedBy: 'normal',
+      });
+      expect(invalidNormal.isValid).toBe(false);
+      expect(invalidNormal.error).toBe('invalid_score');
+
+      const invalidOutcome = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'draw',
+        myScore: 1,
+        oppScore: 1,
+        correctAnswers: 2,
+        endedBy: 'normal',
+      });
+      expect(invalidOutcome.isValid).toBe(false);
+      expect(invalidOutcome.error).toBe('bad_request');
+    });
+
     it('Mağlubiyette süre kısa olabilir (örn. hemen teslim olma)', () => {
       const res = validateSoloMatchResult({
         ...validWinBody,
@@ -313,6 +352,44 @@ describe('Solo Match Result - Doğrulama Fonksiyonu (validateSoloMatchResult)', 
         endedBy: 'forfeit',
       });
       expect(res.isValid).toBe(true);
+    });
+
+    it('Geçerli forfeit gövdesi (outcome=forfeit, endedBy=forfeit) kabul edilir; endedBy=normal iken reddedilir', () => {
+      const valid = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'forfeit',
+        myScore: 0,
+        oppScore: 0,
+        correctAnswers: 0,
+        endedBy: 'forfeit',
+      });
+      expect(valid.isValid).toBe(true);
+      expect(valid.data?.outcome).toBe('forfeit');
+
+      const invalidNormal = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'forfeit',
+        myScore: 0,
+        oppScore: 2,
+        correctAnswers: 0,
+        endedBy: 'normal',
+      });
+      expect(invalidNormal.isValid).toBe(false);
+      expect(invalidNormal.error).toBe('invalid_score');
+
+      const invalidOutcome = validateSoloMatchResult({
+        matchId: 'bot:a1b2c3d4e5f6',
+        ticketId: 'stk_valid1234',
+        outcome: 'draw',
+        myScore: 1,
+        oppScore: 1,
+        correctAnswers: 2,
+        endedBy: 'normal',
+      });
+      expect(invalidOutcome.isValid).toBe(false);
+      expect(invalidOutcome.error).toBe('bad_request');
     });
 
     it('correctAnswers negatif ise reddedilir', () => {
@@ -730,6 +807,104 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
 
     const soloCount = rawDb.prepare('SELECT COUNT(*) as count FROM daily_solo_matches').get() as any;
     expect(soloCount.count).toBe(0);
+  });
+
+  it('7b. Pes etme (forfeit) -> 0 jeton, yenilgi sayacı artar, seri sıfırlanır, enerji iadesi yok', async () => {
+    const { rawDb, ctx } = createMockCtx();
+    const env = createEnv().env;
+    const profileDO = new UserProfile(ctx, env);
+    const uid = 'solo_forfeit_user';
+
+    const baseMs = 1_700_000_000_000;
+    const tWin = await profileDO.issueSoloTicket(uid, baseMs);
+    await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tWin.ticketId!,
+      matchId: tWin.matchId!,
+      outcome: 'win',
+      myScore: 2,
+      oppScore: 0,
+      correctAnswers: 4,
+      endedBy: 'normal',
+      nowMs: baseMs + 25_000,
+    });
+    const before = await profileDO.getProfile(uid, 0, undefined, baseMs + 26_000);
+    expect(before.currentStreak).toBe(1);
+    const coinsBefore = before.coins;
+
+    const tForfeit = await profileDO.issueSoloTicket(uid, baseMs + 30_000);
+    const energyAfterTicket = tForfeit.energy!.current;
+
+    const forfeitRes = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tForfeit.ticketId!,
+      matchId: tForfeit.matchId!,
+      outcome: 'forfeit',
+      myScore: 0,
+      oppScore: 0,
+      correctAnswers: 0,
+      endedBy: 'forfeit',
+      nowMs: baseMs + 35_000,
+    });
+
+    expect(forfeitRes.ok).toBe(true);
+    expect(forfeitRes.counted).toBe(true);
+    expect(forfeitRes.coinsAwarded).toBe(0);
+    expect(forfeitRes.coins).toBe(coinsBefore);
+    expect(forfeitRes.energy.current).toBe(energyAfterTicket);
+
+    const after = await profileDO.getProfile(uid, 0, undefined, baseMs + 36_000);
+    expect(after.stats.played).toBe(2);
+    expect(after.stats.lost).toBe(1);
+    expect(after.currentStreak).toBe(0);
+    const ticketRow = rawDb
+      .prepare('SELECT used FROM solo_tickets WHERE ticket_id = ?')
+      .get(tForfeit.ticketId!) as { used: number };
+    expect(ticketRow.used).toBe(1);
+  });
+
+  it(`7c. Kısa 'loss' (< ${MIN_SOLO_LOSS_SECONDS} sn) -> 0 jeton + yenilgi sayacı; 25 sn 'loss' -> LOSS_COINS (5)`, async () => {
+    const { ctx } = createMockCtx();
+    const env = createEnv().env;
+    const profileDO = new UserProfile(ctx, env);
+    const uid = 'solo_short_loss_user';
+    const baseMs = 1_700_000_000_000;
+
+    await profileDO.getProfile(uid, 0, undefined, baseMs);
+
+    const tShort = await profileDO.issueSoloTicket(uid, baseMs + 1000);
+    const shortRes = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tShort.ticketId!,
+      matchId: tShort.matchId!,
+      outcome: 'loss',
+      myScore: 0,
+      oppScore: 0,
+      correctAnswers: 0,
+      endedBy: 'forfeit',
+      nowMs: baseMs + 6000,
+    });
+    expect(shortRes.ok).toBe(true);
+    expect(shortRes.counted).toBe(true);
+    expect(shortRes.coinsAwarded).toBe(0);
+    expect(shortRes.coins).toBe(100);
+
+    const tLong = await profileDO.issueSoloTicket(uid, baseMs + 10_000);
+    const longRes = await profileDO.applyBotMatchReward({
+      uid,
+      ticketId: tLong.ticketId!,
+      matchId: tLong.matchId!,
+      outcome: 'loss',
+      myScore: 1,
+      oppScore: 2,
+      correctAnswers: 2,
+      endedBy: 'normal',
+      nowMs: baseMs + 35_000,
+    });
+    expect(longRes.ok).toBe(true);
+    expect(longRes.counted).toBe(true);
+    expect(longRes.coinsAwarded).toBe(5);
+    expect(longRes.coins).toBe(105);
   });
 
   it('8. Online Ranked ve Solo maçlar arasında birleşik galibiyet serisi ve streak_3 başarımı', async () => {
