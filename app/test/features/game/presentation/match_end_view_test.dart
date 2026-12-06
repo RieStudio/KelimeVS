@@ -146,7 +146,7 @@ void main() {
     expect(find.text(AppStrings.youLeftMatch), findsNothing);
   });
 
-  testWidgets('2. Maç kaybedildiğinde (lose): match_lose.svg ikonu, "Kaybettin", +10 jeton, skor doğru', (tester) async {
+  testWidgets('2. Maç kaybedildiğinde (lose): match_lose.svg ikonu, "Kaybettin", +5 jeton, skor doğru', (tester) async {
     final matchState = createMatchState(
       scores: {'me': 1, 'bot': 2},
       winnerId: 'bot',
@@ -174,7 +174,7 @@ void main() {
     // Skor satırı
     expect(find.text('1${AppStrings.scoreDash}2'), findsOneWidget);
 
-    // Jeton ödülü kartı (+10 jeton)
+    // Jeton ödülü kartı (+5 jeton)
     expect(
       find.text('+${AppConfig.matchLoseCoinReward}${AppStrings.coinSuffix}'),
       findsOneWidget,

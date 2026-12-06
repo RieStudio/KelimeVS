@@ -6,7 +6,7 @@ abstract final class AppConfig {
   static const int matchWinCoinReward = 30;
 
   /// Maç kaybetme jeton ödülü (geçici sabit).
-  static const int matchLoseCoinReward = 10;
+  static const int matchLoseCoinReward = 5;
 
   // TODO: İleride Firebase Remote Config'e bağlanacak
   /// Çevrimiçi eşleştirmenin aktif olup olmadığı (kur-bırak düğmesi).

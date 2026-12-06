@@ -324,7 +324,7 @@ class HttpStoreApiClient implements StoreApiClient {
         return StorePurchaseEnergySuccess(
           coins: (decoded['coins'] as num?)?.toInt() ?? 0,
           energy: (decoded['energy'] as num?)?.toInt() ?? 0,
-          max: (decoded['max'] as num?)?.toInt() ?? 5,
+          max: (decoded['max'] as num?)?.toInt() ?? EnergyState.defaultMax,
           nextEnergyAtMs: (decoded['nextEnergyAtMs'] as num?)?.toInt(),
           serverNowMs:
               (decoded['serverNowMs'] as num?)?.toInt() ??

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../features/profile/domain/energy_state.dart';
 import '../strings/app_strings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
@@ -23,7 +24,7 @@ class CoinPill extends StatelessWidget {
     super.key,
     required this.amount,
     this.energyCurrent,
-    this.energyMax = 5,
+    this.energyMax = EnergyState.defaultMax,
     this.onEnergyTap,
     this.onCoinTap,
   });

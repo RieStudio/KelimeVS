@@ -26,6 +26,7 @@ import '../../match_detail/presentation/match_detail_screen.dart';
 import '../../matchmaking/presentation/matchmaking_screen.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../../profile/application/public_profile_provider.dart';
+import '../../profile/domain/energy_state.dart';
 import '../../store/application/store_notifier.dart';
 import '../../store/domain/models/store_item.dart';
 import '../../store/presentation/widgets/energy_depleted_bottom_sheet.dart';
@@ -140,7 +141,7 @@ class HomeScreen extends ConsumerWidget {
                                 profile.energy!.enabled)
                             ? profile.energy!.current
                             : null,
-                        energyMax: profile.energy?.max ?? 5,
+                        energyMax: profile.energy?.max ?? EnergyState.defaultMax,
                         onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
                         onEnergyTap: () => _openStoreTab(ref, StoreTab.energy),
                       ),

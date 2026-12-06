@@ -48,6 +48,8 @@ bool _parseBool(dynamic val, {bool defaultValue = false}) {
 
 @immutable
 class EnergyState {
+  static const int defaultMax = 5;
+
   final bool enabled;
   final int current;
   final int max;
@@ -72,8 +74,8 @@ class EnergyState {
             : 1200);
     return EnergyState(
       enabled: _parseBool(json['enabled']),
-      current: (json['current'] as num?)?.toInt() ?? 5,
-      max: (json['max'] as num?)?.toInt() ?? 5,
+      current: (json['current'] as num?)?.toInt() ?? defaultMax,
+      max: (json['max'] as num?)?.toInt() ?? defaultMax,
       nextEnergyAtMs: (json['nextEnergyAtMs'] ?? json['next_energy_at_ms'] as num?)?.toInt(),
       regenSeconds: regenSec,
       packs: rawPacks.map((e) {

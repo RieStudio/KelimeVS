@@ -378,7 +378,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                 ? AppStrings.energyPackFullTitle
                 : AppStrings.energyPackOneTitle;
             final desc = isPackFullType
-                ? AppStrings.energyPackFullDesc
+                ? AppStrings.energyPackFullDesc(max)
                 : AppStrings.energyPackOneDesc;
             final canAfford = widget.userCoins >= pack.cost;
 

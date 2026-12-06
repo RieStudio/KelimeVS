@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../features/profile/domain/energy_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
@@ -16,7 +17,7 @@ class EnergyPill extends StatelessWidget {
   const EnergyPill({
     super.key,
     required this.current,
-    this.max = 5,
+    this.max = EnergyState.defaultMax,
     this.onTap,
   });
 

@@ -5,17 +5,17 @@
     "innerRatio": 0.678
   },
   {
-    "id": "silver",
+    "id": "silver_engraved",
     "file": "frame_silver.png",
     "innerRatio": 0.821
   },
   {
-    "id": "gold",
+    "id": "gold_leaf",
     "file": "frame_gold.png",
     "innerRatio": 0.809
   },
   {
-    "id": "bronze",
+    "id": "bronze_engraved",
     "file": "frame_bronze.png",
     "innerRatio": 0.821
   },

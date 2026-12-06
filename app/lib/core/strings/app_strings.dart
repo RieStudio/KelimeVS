@@ -142,7 +142,7 @@ abstract final class AppStrings {
   static const String matchTipReconnection =
       'Bağlantın koparsa 30 saniye içinde geri dönüp maça kaldığın yerden devam edebilirsin.';
   static const String matchTipRankedCoins =
-      'Sıralamalı maçlarda galibiyete +30, mağlubiyete +5 jeton kazanırsın; günlük sınır 300 jeton.';
+      'Sıralamalı maçlarda galibiyete +30, mağlubiyete +5 jeton kazanırsın.';
   static const String matchTipFriendlyNoCoins =
       'Arkadaş düellosu enerji harcamaz; jeton kazandırmaz ve sıralamaya sayılmaz.';
   static const String matchTipStoreFrames =
@@ -712,7 +712,8 @@ abstract final class AppStrings {
   static const String energyPackOneTitle = '+1 Enerji';
   static const String energyPackOneDesc = 'Hemen 1 enerji doldur';
   static const String energyPackFullTitle = 'Tam Doldur';
-  static const String energyPackFullDesc = 'Tüm enerjini anında 5/5 yap';
+  static String energyPackFullDesc(int max) =>
+      'Tüm enerjini anında $max/$max yap';
   static const String energyPackPurchased =
       'Enerji paketi başarıyla satın alındı!';
   static const String energyAlreadyFull = 'Enerjin zaten dolu';
