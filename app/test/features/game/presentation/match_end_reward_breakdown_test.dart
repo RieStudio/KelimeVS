@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/coin_icon.dart';
+import 'package:app/core/widgets/energy_icon.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_session.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
@@ -115,7 +116,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(AppStrings.coinReward(44)), findsOneWidget);
-      expect(find.text(AppStrings.rewardDailyFullProgress(1, 15)), findsOneWidget);
+      expect(find.textContaining('Günlük tam ödül:'), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownWin), findsOneWidget);
       expect(find.text('+24'), findsOneWidget);
       expect(find.text(AppStrings.rewardBreakdownFirstWin), findsOneWidget);
@@ -123,7 +124,11 @@ void main() {
       expect(find.text(AppStrings.rewardBreakdownStreak), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownComeback), findsNothing);
       expect(find.textContaining('serisine'), findsNothing);
-      expect(find.byType(CoinIcon), findsNWidgets(3));
+      final coinIcons = tester.widgetList<CoinIcon>(find.byType(CoinIcon)).toList();
+      expect(coinIcons.length, 3);
+      expect(coinIcons[0].size, 32);
+      expect(coinIcons[1].size, 20);
+      expect(coinIcons[2].size, 20);
       expect(
         find.bySemanticsLabel(RegExp('Jeton ödülü: 44.*Galibiyet: \\+24.*Günün ilk galibiyeti: \\+20')),
         findsOneWidget,
@@ -189,7 +194,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(AppStrings.coinReward(32)), findsOneWidget);
-      expect(find.text(AppStrings.rewardDailyFullProgress(7, 15)), findsOneWidget);
+      expect(find.textContaining('Günlük tam ödül:'), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownComeback), findsOneWidget);
       expect(find.text('+8'), findsOneWidget);
       expect(find.textContaining('serisine'), findsNothing);
@@ -478,6 +483,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('match_end_reward_energy_icon')), findsOneWidget);
+      final pillEnergyIcon = tester.widget<EnergyIcon>(
+        find.byKey(const Key('match_end_reward_energy_icon')),
+      );
+      final pillCoinIcon = tester.widget<CoinIcon>(find.byType(CoinIcon).first);
+      expect(pillEnergyIcon.size, pillCoinIcon.size);
       expect(find.byKey(const Key('match_end_reward_energy_text')), findsOneWidget);
       expect(find.text('+1'), findsOneWidget);
       expect(

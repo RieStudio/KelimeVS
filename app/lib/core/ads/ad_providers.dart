@@ -135,22 +135,30 @@ class RewardedClaimOutcome {
 class AdRewardControllerState {
   final bool isClaiming;
   final int? cooldownEndLocalMs;
+  final Map<AdPlacement, int> placementCooldownEndLocalMs;
 
   const AdRewardControllerState({
     this.isClaiming = false,
     this.cooldownEndLocalMs,
+    this.placementCooldownEndLocalMs = const {},
   });
+
+  int? placementCooldownFor(AdPlacement placement) =>
+      placementCooldownEndLocalMs[placement];
 
   AdRewardControllerState copyWith({
     bool? isClaiming,
     int? cooldownEndLocalMs,
     bool clearCooldownEndLocalMs = false,
+    Map<AdPlacement, int>? placementCooldownEndLocalMs,
   }) {
     return AdRewardControllerState(
       isClaiming: isClaiming ?? this.isClaiming,
       cooldownEndLocalMs: clearCooldownEndLocalMs
           ? null
           : (cooldownEndLocalMs ?? this.cooldownEndLocalMs),
+      placementCooldownEndLocalMs:
+          placementCooldownEndLocalMs ?? this.placementCooldownEndLocalMs,
     );
   }
 }
@@ -162,6 +170,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
   final Future<void> Function(Duration duration) _wait;
   int? _serverClockOffsetMs;
   int? _lastSyncedNextClaimAtMs;
+  Map<AdPlacement, int?> _lastSyncedPlacementNextClaimAtMs = const {};
 
   AdRewardController({
     this.isAdsEnabledOverride,
@@ -173,6 +182,8 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
   bool get _isAdsEnabled =>
       isAdsEnabledOverride != null ? isAdsEnabledOverride!() : AdConfig.isAdsEnabled;
 
+  int Function() get nowMs => _nowMs;
+
   @override
   AdRewardControllerState build() {
     ref.listen<ProfileState>(profileProvider, (_, next) {
@@ -180,12 +191,37 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     });
     final initialProfile = ref.read(profileProvider);
     _lastSyncedNextClaimAtMs = initialProfile.adRewards.nextClaimAtMs;
-    return AdRewardControllerState(
-      cooldownEndLocalMs: _computeCooldownEndFromServer(
-        nextClaimAtMs: initialProfile.adRewards.nextClaimAtMs,
-        serverNowMs: initialProfile.serverNowMs,
-      ),
+    final globalEnd = _computeCooldownEndFromServer(
+      nextClaimAtMs: initialProfile.adRewards.nextClaimAtMs,
+      serverNowMs: initialProfile.serverNowMs,
     );
+    final placementEnds = _computePlacementCooldownsFromProfile(initialProfile);
+    _lastSyncedPlacementNextClaimAtMs = {
+      for (final p in AdPlacement.values)
+        p: initialProfile.adRewards.placements?[p]?.nextClaimAtMs,
+    };
+    return AdRewardControllerState(
+      cooldownEndLocalMs: globalEnd,
+      placementCooldownEndLocalMs: placementEnds,
+    );
+  }
+
+  Map<AdPlacement, int> _computePlacementCooldownsFromProfile(
+    ProfileState profile,
+  ) {
+    final map = profile.adRewards.placements;
+    if (map == null) return const {};
+    final out = <AdPlacement, int>{};
+    for (final entry in map.entries) {
+      final end = _computeCooldownEndFromServer(
+        nextClaimAtMs: entry.value.nextClaimAtMs,
+        serverNowMs: profile.serverNowMs,
+      );
+      if (end != null) {
+        out[entry.key] = end;
+      }
+    }
+    return Map<AdPlacement, int>.unmodifiable(out);
   }
 
   int? _computeCooldownEndFromServer({
@@ -204,23 +240,50 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
   void _syncCooldownFromProfile(ProfileState profile) {
     final nextClaimAtMs = profile.adRewards.nextClaimAtMs;
+    int? nextGlobalEnd = state.cooldownEndLocalMs;
+    bool clearGlobal = false;
     if (nextClaimAtMs == null) {
       _lastSyncedNextClaimAtMs = null;
       if (state.cooldownEndLocalMs != null) {
-        state = state.copyWith(clearCooldownEndLocalMs: true);
+        clearGlobal = true;
+        nextGlobalEnd = null;
       }
-      return;
-    }
-    if (nextClaimAtMs != _lastSyncedNextClaimAtMs ||
+    } else if (nextClaimAtMs != _lastSyncedNextClaimAtMs ||
         (profile.serverNowMs != null && _serverClockOffsetMs == null)) {
       _lastSyncedNextClaimAtMs = nextClaimAtMs;
-      final endLocalMs = _computeCooldownEndFromServer(
+      nextGlobalEnd = _computeCooldownEndFromServer(
         nextClaimAtMs: nextClaimAtMs,
         serverNowMs: profile.serverNowMs,
       );
+      clearGlobal = nextGlobalEnd == null;
+    }
+
+    final currentPlacements = profile.adRewards.placements;
+    Map<AdPlacement, int>? nextPlacementEnds;
+    bool placementsChanged = false;
+    for (final p in AdPlacement.values) {
+      if (_lastSyncedPlacementNextClaimAtMs[p] !=
+          currentPlacements?[p]?.nextClaimAtMs) {
+        placementsChanged = true;
+        break;
+      }
+    }
+    if (placementsChanged ||
+        (profile.serverNowMs != null && _serverClockOffsetMs == null)) {
+      _lastSyncedPlacementNextClaimAtMs = {
+        for (final p in AdPlacement.values)
+          p: currentPlacements?[p]?.nextClaimAtMs,
+      };
+      nextPlacementEnds = _computePlacementCooldownsFromProfile(profile);
+    }
+
+    if (clearGlobal ||
+        nextGlobalEnd != state.cooldownEndLocalMs ||
+        nextPlacementEnds != null) {
       state = state.copyWith(
-        cooldownEndLocalMs: endLocalMs,
-        clearCooldownEndLocalMs: endLocalMs == null,
+        cooldownEndLocalMs: nextGlobalEnd,
+        clearCooldownEndLocalMs: clearGlobal,
+        placementCooldownEndLocalMs: nextPlacementEnds,
       );
     }
   }
@@ -302,9 +365,12 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       );
     }
 
-    final cooldownEnd = state.cooldownEndLocalMs;
+    final cooldownEnd = math.max(
+      state.cooldownEndLocalMs ?? 0,
+      state.placementCooldownFor(placement) ?? 0,
+    );
     final now = _nowMs();
-    if (cooldownEnd != null && cooldownEnd > now) {
+    if (cooldownEnd > now) {
       final remSec = ((cooldownEnd - now) / 1000).ceil();
       return RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.error,
@@ -426,7 +492,9 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
             :final adRewards,
           ):
           _applyErrorAdRewards(adRewards);
-          _applyCooldown(retryAfterSeconds, nextClaimAtMs);
+          if (adRewards == null) {
+            _applyCooldown(retryAfterSeconds, nextClaimAtMs);
+          }
           return RewardedClaimOutcome(
             status: RewardedClaimOutcomeStatus.error,
             message: AppStrings.adRewardTooSoon(retryAfterSeconds),
@@ -662,7 +730,9 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
         ):
         await pendingStore.clear();
         _applyErrorAdRewards(adRewards);
-        _applyCooldown(retryAfterSeconds, nextClaimAtMs);
+        if (adRewards == null) {
+          _applyCooldown(retryAfterSeconds, nextClaimAtMs);
+        }
         return RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.error,
           message: AppStrings.adRewardTooSoon(retryAfterSeconds),

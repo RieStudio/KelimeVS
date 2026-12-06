@@ -18,11 +18,15 @@ class RewardedAdActionButton extends StatefulWidget {
   final int remaining;
   final int cap;
   final int? cooldownEndLocalMs;
+  final int? placementCooldownEndLocalMs;
   final int? nextClaimAtMs;
   final int Function()? nowMs;
   final bool isOnline;
   final AdRewardedLoadStatus loadStatus;
   final bool isClaiming;
+  final String? limitReachedLabel;
+  final bool disableTapWhenLimitReached;
+  final Widget? trailingIcon;
   final VoidCallback? onPressed;
   final VoidCallback? onNotReadyTap;
   final VoidCallback? onLimitReachedTap;
@@ -36,11 +40,15 @@ class RewardedAdActionButton extends StatefulWidget {
     required this.remaining,
     required this.cap,
     this.cooldownEndLocalMs,
+    this.placementCooldownEndLocalMs,
     this.nextClaimAtMs,
     this.nowMs,
     required this.isOnline,
     required this.loadStatus,
     this.isClaiming = false,
+    this.limitReachedLabel,
+    this.disableTapWhenLimitReached = false,
+    this.trailingIcon,
     this.onPressed,
     this.onNotReadyTap,
     this.onLimitReachedTap,
@@ -66,6 +74,8 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
   void didUpdateWidget(covariant RewardedAdActionButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.cooldownEndLocalMs != oldWidget.cooldownEndLocalMs ||
+        widget.placementCooldownEndLocalMs !=
+            oldWidget.placementCooldownEndLocalMs ||
         widget.nextClaimAtMs != oldWidget.nextClaimAtMs) {
       _syncTicker();
     }
@@ -74,11 +84,25 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
   int _currentNowMs() =>
       widget.nowMs != null ? widget.nowMs!() : DateTime.now().millisecondsSinceEpoch;
 
-  int _cooldownSeconds() {
-    final targetMs = widget.cooldownEndLocalMs ?? widget.nextClaimAtMs;
+  int _secondsUntil(int? targetMs) {
     if (targetMs == null) return 0;
     final diffMs = math.max(0, targetMs - _currentNowMs());
     return (diffMs / 1000).ceil();
+  }
+
+  int _globalCooldownSeconds() =>
+      _secondsUntil(widget.cooldownEndLocalMs ?? widget.nextClaimAtMs);
+
+  int _placementCooldownSeconds() =>
+      _secondsUntil(widget.placementCooldownEndLocalMs);
+
+  int _cooldownSeconds() =>
+      math.max(_globalCooldownSeconds(), _placementCooldownSeconds());
+
+  String _formatMinutesSeconds(int totalSeconds) {
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 
   void _syncTicker() {
@@ -111,43 +135,62 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
   @override
   Widget build(BuildContext context) {
     final limitReached = widget.remaining <= 0;
-    final cooldownSec = _cooldownSeconds();
+    final globalCooldownSec = _globalCooldownSeconds();
+    final placementCooldownSec = _placementCooldownSeconds();
+    final cooldownSec = math.max(globalCooldownSec, placementCooldownSec);
     final inCooldown = cooldownSec > 0;
+    final showPlacementRedTimer =
+        placementCooldownSec > 0 && placementCooldownSec >= globalCooldownSec;
     final isLoading =
         widget.isClaiming || widget.loadStatus == AdRewardedLoadStatus.loading;
     final isReady = widget.loadStatus == AdRewardedLoadStatus.ready;
     final isInteractive =
         widget.isOnline && !limitReached && !inCooldown && !isLoading;
-    final canTap = isInteractive || (widget.isOnline && limitReached);
+    final canTap = isInteractive ||
+        (widget.isOnline && limitReached && !widget.disableTapWhenLimitReached);
 
     String displayText;
     if (limitReached) {
-      displayText = widget.label;
+      displayText = widget.limitReachedLabel ?? widget.label;
     } else if (inCooldown) {
-      displayText = AppStrings.adRewardCooldown(cooldownSec);
+      displayText = showPlacementRedTimer
+          ? _formatMinutesSeconds(placementCooldownSec)
+          : AppStrings.adRewardCooldown(cooldownSec);
     } else if (isLoading) {
       displayText = AppStrings.adRewardLoading;
     } else {
       displayText = widget.label;
     }
 
-    final useYellowFill = (isInteractive && isReady) || limitReached;
+    final useYellowFill =
+        (isInteractive && isReady) ||
+        (limitReached && !widget.disableTapWhenLimitReached);
     final bgColor = useYellowFill ? AppColors.coin : AppColors.card;
-    final fgColor = (isInteractive || limitReached)
-        ? AppColors.ink
-        : AppColors.muted;
-    final borderColor = (isInteractive || limitReached)
-        ? AppColors.ink
-        : AppColors.muted;
+    final fgColor = showPlacementRedTimer && !limitReached
+        ? AppColors.danger
+        : ((isInteractive ||
+                (limitReached && !widget.disableTapWhenLimitReached))
+            ? AppColors.ink
+            : AppColors.muted);
+    final borderColor = showPlacementRedTimer && !limitReached
+        ? AppColors.danger
+        : ((isInteractive ||
+                (limitReached && !widget.disableTapWhenLimitReached))
+            ? AppColors.ink
+            : AppColors.muted);
 
     VoidCallback? handleTap;
     if (!widget.isOnline) {
       handleTap = widget.onOfflineTap;
     } else if (limitReached && widget.isOnline) {
-      handleTap = widget.onLimitReachedTap;
+      handleTap =
+          widget.disableTapWhenLimitReached ? null : widget.onLimitReachedTap;
     } else if (isInteractive) {
       handleTap = isReady ? widget.onPressed : widget.onNotReadyTap;
     }
+
+    final showTrailingIcon =
+        widget.trailingIcon != null && !limitReached && !inCooldown && !isLoading;
 
     final buttonWidget = Center(
       child: AppPressable(
@@ -196,15 +239,27 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
                 ),
               const SizedBox(width: AppDimens.space6),
               Flexible(
-                child: Text(
-                  displayText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTextStyles.fontNunito,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: fgColor,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displayText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: AppTextStyles.fontNunito,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: fgColor,
+                        ),
+                      ),
+                      if (showTrailingIcon) ...[
+                        const SizedBox(width: AppDimens.space4),
+                        widget.trailingIcon!,
+                      ],
+                    ],
                   ),
                 ),
               ),

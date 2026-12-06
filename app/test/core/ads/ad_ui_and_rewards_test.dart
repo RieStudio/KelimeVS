@@ -602,11 +602,11 @@ void main() {
       expect(find.text('Ücretsiz Jeton'), findsNothing);
       expect(find.byKey(const Key('coins_tab_watch_ad_button')), findsOneWidget);
       expect(find.text('Reklamla +15 jeton'), findsOneWidget);
-      expect(find.text('Bugün 7/10'), findsOneWidget);
+      expect(find.textContaining('Bugün'), findsNothing);
     });
 
     testWidgets(
-        'CoinsTabView limit dolduğunda dokunulabilir ve limit toast mesajı gösterir',
+        'CoinsTabView limit dolduğunda pasif ve sakin "Bugünkü ödül doldu" metni gösterir',
         (tester) async {
       final fakeAd = FakeAdService();
       await tester.pumpWidget(
@@ -635,9 +635,10 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.text(AppStrings.adStoreCoinsDailyLimitDone), findsOneWidget);
       await tester.tap(find.byKey(const Key('coins_tab_watch_ad_button')));
       await tester.pumpAndSettle();
-      expect(find.text(AppStrings.adRewardCoinsLimitToast), findsOneWidget);
+      expect(find.text(AppStrings.adRewardCoinsLimitToast), findsNothing);
     });
 
     testWidgets(

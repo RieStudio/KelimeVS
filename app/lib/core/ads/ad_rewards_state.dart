@@ -40,10 +40,12 @@ enum AdRewardKind {
 class AdRewardQuota {
   final int remaining;
   final int cap;
+  final int? nextClaimAtMs;
 
   const AdRewardQuota({
     required this.remaining,
     required this.cap,
+    this.nextClaimAtMs,
   });
 
   factory AdRewardQuota.fromJson(Map<String, dynamic>? json) {
@@ -51,6 +53,7 @@ class AdRewardQuota {
     return AdRewardQuota(
       remaining: (json['remaining'] as num?)?.toInt() ?? 0,
       cap: (json['cap'] as num?)?.toInt() ?? 0,
+      nextClaimAtMs: (json['nextClaimAtMs'] as num?)?.toInt(),
     );
   }
 
@@ -60,10 +63,11 @@ class AdRewardQuota {
       other is AdRewardQuota &&
           runtimeType == other.runtimeType &&
           remaining == other.remaining &&
-          cap == other.cap;
+          cap == other.cap &&
+          nextClaimAtMs == other.nextClaimAtMs;
 
   @override
-  int get hashCode => Object.hash(remaining, cap);
+  int get hashCode => Object.hash(remaining, cap, nextClaimAtMs);
 }
 
 @immutable

@@ -55,8 +55,6 @@ abstract final class AppStrings {
   static const String rewardBreakdownStreak = 'Galibiyet serisi';
   static const String rewardBreakdownComeback = 'Geri dönüş';
   static String rewardBreakdownAmount(int amount) => '+$amount';
-  static String rewardDailyFullProgress(int current, int fullMatches) =>
-      'Günlük tam ödül: $current/$fullMatches';
   static String rewardTempoReducedNote(int percent) =>
       'Günlük tam ödül doldu · ödüller %$percent';
 
@@ -777,8 +775,9 @@ abstract final class AppStrings {
   static String adRemainingToday(int remaining, int cap) =>
       'Bugün $remaining/$cap';
   static String adWinDoubleButton(int amount) =>
-      'Ödülü ikiye katla · +$amount';
+      'Ödülü ikiye katla +$amount';
   static String adWinDoubleClaimed(int amount) => 'Eklendi · +$amount';
+  static const String adStoreCoinsDailyLimitDone = 'Bugünkü ödül doldu';
   static const String adLossBreathTitle = 'Bir nefes';
   static String adLossBreathCoinsButton(int amount) =>
       'Reklamla +$amount jeton';

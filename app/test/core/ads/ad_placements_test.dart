@@ -11,6 +11,7 @@ import 'package:app/core/ads/ad_service.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/theme/app_colors.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_session.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
@@ -836,7 +837,8 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('match_end_win_double_button')), findsOneWidget);
-      expect(find.text('Ödülü ikiye katla · +24'), findsOneWidget);
+      expect(find.text('Ödülü ikiye katla +24'), findsOneWidget);
+      expect(find.byKey(const Key('match_end_win_double_coin_icon')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Tap -> granted -> Eklendi · +24
@@ -859,7 +861,8 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('match_end_win_double_button')), findsOneWidget);
-      expect(find.text('Ödülü ikiye katla · +24'), findsOneWidget);
+      expect(find.text('Ödülü ikiye katla +24'), findsOneWidget);
+      expect(find.byKey(const Key('match_end_win_double_coin_icon')), findsOneWidget);
     });
 
     testWidgets('win_double hak bitince gizlenir, bekleme varsa devre dışı kalır',
@@ -1108,11 +1111,11 @@ void main() {
             ),
           );
 
-      // CoinsTabView
+      // CoinsTabView (Bugün x/y satırı yok)
       await tester.pumpWidget(wrap(const CoinsTabView()));
       await tester.pump();
       expect(find.text('Reklamla +20 jeton'), findsOneWidget);
-      expect(find.text('Bugün 2/2'), findsOneWidget);
+      expect(find.textContaining('Bugün'), findsNothing);
       expect(tester.takeException(), isNull);
 
       // EnergyTabView
@@ -1142,6 +1145,89 @@ void main() {
       expect(find.text('Reklamla +2 enerji'), findsOneWidget);
       expect(find.text('Bugün 4/4'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('store_coins 5 dk kırmızı geri sayım (5:00 -> 4:59 -> 0:00 aktif) ve uygulama yeniden açılışında sunucu nextClaimAtMs devamı',
+        (tester) async {
+      var fakeNowMs = 1_700_000_000_000;
+      final fakeAd = _FakeAdService();
+      final api = _FakePlacementApiClient();
+
+      // 1) Uygulama yeniden açılışı simülasyonu: sunucu placements.store_coins.nextClaimAtMs ile başlar
+      final reopenedProfile = ProfileState(
+        isLoaded: true,
+        coins: 100,
+        serverNowMs: fakeNowMs,
+        adRewards: AdRewardsInfo.fromJson({
+          'enabled': true,
+          'totalRemaining': 15,
+          'totalCap': 16,
+          'nextClaimAtMs': null,
+          'energy': {'remaining': 4, 'cap': 4},
+          'coins': {'remaining': 7, 'cap': 8},
+          'energyAmount': 2,
+          'coinsAmount': 20,
+          'placements': {
+            'win_double': {'remaining': 4, 'cap': 4, 'nextClaimAtMs': null},
+            'loss_breath': {'remaining': 3, 'cap': 3, 'nextClaimAtMs': null},
+            'wall_energy': {'remaining': 4, 'cap': 4, 'nextClaimAtMs': null},
+            'store_coins': {
+              'remaining': 7,
+              'cap': 8,
+              'nextClaimAtMs': fakeNowMs + 300_000,
+            },
+          },
+          'amounts': {
+            'wallEnergy': 2,
+            'storeCoins': 20,
+            'lossBreathCoins': 10,
+            'lossBreathEnergy': 1,
+            'winDoubleMaxCoins': 24,
+          },
+        }),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            adServiceProvider.overrideWithValue(fakeAd),
+            adRewardsApiClientProvider.overrideWithValue(api),
+            pendingAdClaimStoreProvider.overrideWithValue(_InMemoryPendingStore()),
+            networkStatusProvider
+                .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
+            profileProvider.overrideWith(() => _FakeProfileNotifier(reopenedProfile)),
+            adRewardControllerProvider.overrideWith(
+              () => AdRewardController(
+                isAdsEnabledOverride: () => true,
+                nowMs: () => fakeNowMs,
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: CoinsTabView()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 5:00 kırmızı renkte görünür ve buton pasiftir
+      final timerText = tester.widget<Text>(find.text('5:00'));
+      expect(timerText.style?.color, AppColors.danger);
+      await tester.tap(find.byKey(const Key('coins_tab_watch_ad_button')));
+      await tester.pump();
+      expect(fakeAd.showRewardedCalls, 0);
+
+      // 1 saniye sonra 4:59
+      fakeNowMs += 1_000;
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('4:59'), findsOneWidget);
+
+      // Süre dolduğunda (300 sn tamamlandığında) buton otomatik aktif olur
+      fakeNowMs += 299_000;
+      await tester.pump(const Duration(seconds: 299));
+      expect(find.text('Reklamla +20 jeton'), findsOneWidget);
+      expect(find.text('4:59'), findsNothing);
     });
   });
 }

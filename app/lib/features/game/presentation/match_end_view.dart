@@ -31,7 +31,6 @@ import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
 import '../../match_request/domain/match_request_reducer.dart';
 import '../../profile/application/profile_notifier.dart';
-import '../../profile/domain/economy_config.dart';
 import '../../store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 import '../application/bot_rematch_controller.dart';
 import '../application/match_end_rematch_state.dart';
@@ -434,7 +433,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     final RewardBreakdown? rewardBreakdown = uiState.rewardBreakdown;
     final EnergyBreakdown? energyBreakdown = uiState.energyBreakdown;
     final profileState = ref.watch(profileProvider);
-    final EconomyCoinsConfig coinsConfig = profileState.economyConfig.coins;
     final List<String> unlockedAchievements = uiState.unlockedAchievements;
     if (unlockedAchievements.isNotEmpty) {
       _triggerAchievementsIfNeeded(unlockedAchievements);
@@ -668,7 +666,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                                       (_winDoubleClaimedAmount ?? 0),
                                   rewardBreakdown: rewardBreakdown,
                                   energyBreakdown: energyBreakdown,
-                                  coinsConfig: coinsConfig,
                                   isWinner: isWinner,
                                   isVoided: uiState.isVoided,
                                   isForfeit: isForfeit,
@@ -1043,7 +1040,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     required int coinsAwarded,
     required RewardBreakdown? rewardBreakdown,
     required EnergyBreakdown? energyBreakdown,
-    required EconomyCoinsConfig coinsConfig,
     required bool isWinner,
     required bool isVoided,
     required bool isForfeit,
@@ -1055,7 +1051,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
         rewardBreakdown.total > 0;
 
     final List<({String label, int amount})> breakdownRows = [];
-    String? dailyProgressText;
     String? tempoNote;
 
     if (showBreakdown) {
@@ -1089,12 +1084,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       if (rewardBreakdown.tempoPercent < 100) {
         tempoNote =
             AppStrings.rewardTempoReducedNote(rewardBreakdown.tempoPercent);
-      } else if (rewardBreakdown.matchIndexToday > 0 &&
-          rewardBreakdown.matchIndexToday <= coinsConfig.tempo.fullMatches) {
-        dailyProgressText = AppStrings.rewardDailyFullProgress(
-          rewardBreakdown.matchIndexToday,
-          coinsConfig.tempo.fullMatches,
-        );
       }
     }
 
@@ -1111,7 +1100,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     for (final row in breakdownRows) {
       semanticParts.add('${row.label}: +${row.amount}');
     }
-    if (dailyProgressText != null) semanticParts.add(dailyProgressText);
     if (tempoNote != null) semanticParts.add(tempoNote);
 
     return Semantics(
@@ -1158,7 +1146,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                     const SizedBox(width: AppDimens.space10),
                     const EnergyIcon(
                       key: Key('match_end_reward_energy_icon'),
-                      size: 20,
+                      size: 32,
                     ),
                     const SizedBox(width: AppDimens.space4),
                     Text(
@@ -1197,17 +1185,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (dailyProgressText != null) ...[
-                      Text(
-                        dailyProgressText,
-                        style: AppTextStyles.secondaryText.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                      const SizedBox(height: AppDimens.space6),
-                    ],
                     for (int i = 0; i < breakdownRows.length; i++) ...[
                       if (i > 0) const SizedBox(height: AppDimens.space4),
                       Row(
@@ -1234,7 +1211,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                             ),
                           ),
                           const SizedBox(width: AppDimens.space4),
-                          const CoinIcon(size: 15),
+                          const CoinIcon(size: 20),
                         ],
                       ),
                     ],
@@ -1337,6 +1314,10 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
             return RewardedAdActionButton(
               buttonKey: const Key('match_end_win_double_button'),
               label: AppStrings.adWinDoubleButton(doubleAmount),
+              trailingIcon: const CoinIcon(
+                key: Key('match_end_win_double_coin_icon'),
+                size: 18,
+              ),
               remaining: adRewards.remainingFor(AdPlacement.winDouble),
               cap: adRewards.capFor(AdPlacement.winDouble),
               cooldownEndLocalMs: cooldownEndLocalMs,
