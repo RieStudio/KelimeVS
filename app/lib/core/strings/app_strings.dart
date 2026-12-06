@@ -59,16 +59,6 @@ abstract final class AppStrings {
       'Günlük tam ödül: $current/$fullMatches';
   static String rewardTempoReducedNote(int percent) =>
       'Günlük tam ödül doldu · ödüller %$percent';
-  static String rewardNextGoalStreak3(int remaining, int bonus) =>
-      '3 galibiyet serisine $remaining maç kaldı · +$bonus';
-  static String rewardNextGoalStreak5(int remaining, int bonus) =>
-      '5 galibiyet serisine $remaining maç kaldı · +$bonus';
-  static String rewardComebackNextWin(int bonus) =>
-      'Sıradaki galibiyette +$bonus geri dönüş bonusu';
-  static const String energyBreakdownWinRefund = 'Enerjin geri geldi · +1';
-  static const String energyBreakdownBreath = '+1 enerji hediye';
-  static String rewardNextGoalEnergyRefund(int targetWin, int remaining) =>
-      '$targetWin. galibiyette +1 enerji ($remaining maç kaldı)';
 
   // Butonlar ve Eylemler
   static const String matchDetail = 'Maç Detayı';
@@ -756,8 +746,6 @@ abstract final class AppStrings {
   static String energyBuyOneOption(int cost) => '+1 Enerji · $cost Jeton';
   static String energyCompleteOption(int addAmount, int cost) =>
       'Enerjiyi tamamla (+$addAmount) · $cost Jeton';
-  static String energyDailyPurchaseRemaining(int remaining, int cap) =>
-      'Bugün $remaining/$cap enerji alabilirsin';
   static const String energyDailyPurchaseLimitReached = 'Bugünkü hakkın doldu';
   static const String energyInsufficientCoinsShort = 'Yeterli jetonun yok';
   static String energyPillSemantics(int current, int max) => current > max

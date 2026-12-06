@@ -191,7 +191,6 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
         ? _formatRemainingCountdown(activeEnergy.nextEnergyAtMs)
         : '';
     final remainingPurchase = activeEnergy.coinPurchaseRemaining;
-    final purchaseCap = activeEnergy.coinPurchaseCap;
     final isDailyPurchaseLimitReached =
         remainingPurchase != null && remainingPurchase <= 0;
     final visiblePacks = activeEnergy.packs.where((pack) {
@@ -327,35 +326,44 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
               ),
               child: Column(
                 children: [
-                  // Enerji Hücreleri (max + varsa overflow bonus hücreleri)
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: List.generate(totalCells, (index) {
-                      final isFilled = index < current;
-                      final isBonusCell = index >= max;
-                      if (isBonusCell) {
-                        return Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.coin.withValues(alpha: 0.3),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: AppColors.primary,
-                              width: AppDimens.borderThin,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: const EnergyIcon(size: 32),
-                        );
-                      }
-                      return isFilled
-                          ? const EnergyIcon(size: 44)
-                          : Container(
-                              width: 44,
-                              height: 44,
+                  // Enerji Hücreleri (max + varsa overflow bonus hücreleri) - tek satırda sığdırılır
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const double spacing = 6.0;
+                      final int count = math.max(1, totalCells);
+                      final double maxCellWidth =
+                          (constraints.maxWidth - spacing * (count - 1)) /
+                              count;
+                      final double cellSize = maxCellWidth.clamp(22.0, 44.0);
+                      final double innerIconSize = cellSize * (32.0 / 44.0);
+
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(totalCells, (index) {
+                          final isFilled = index < current;
+                          final isBonusCell = index >= max;
+                          final Widget cell;
+                          if (isBonusCell) {
+                            cell = Container(
+                              width: cellSize,
+                              height: cellSize,
+                              decoration: BoxDecoration(
+                                color: AppColors.coin.withValues(alpha: 0.3),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.primary,
+                                  width: AppDimens.borderThin,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: EnergyIcon(size: innerIconSize),
+                            );
+                          } else if (isFilled) {
+                            cell = EnergyIcon(size: cellSize);
+                          } else {
+                            cell = Container(
+                              width: cellSize,
+                              height: cellSize,
                               decoration: BoxDecoration(
                                 color: AppColors.card,
                                 shape: BoxShape.circle,
@@ -365,12 +373,21 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                                 ),
                               ),
                               alignment: Alignment.center,
-                              child: const EnergyIcon(
-                                size: 32,
+                              child: EnergyIcon(
+                                size: innerIconSize,
                                 opacity: 0.25,
                               ),
                             );
-                    }),
+                          }
+                          return Padding(
+                            padding: EdgeInsets.only(
+                              left: index == 0 ? 0 : spacing,
+                            ),
+                            child: cell,
+                          );
+                        }),
+                      );
+                    },
                   ),
 
                   const SizedBox(height: AppDimens.space16),
@@ -441,22 +458,6 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
               color: AppColors.muted,
             ),
           ),
-
-          if (remainingPurchase != null && purchaseCap != null) ...[
-            const SizedBox(height: AppDimens.space6),
-            Text(
-              AppStrings.energyDailyPurchaseRemaining(
-                remainingPurchase,
-                purchaseCap,
-              ),
-              style: const TextStyle(
-                fontFamily: AppTextStyles.fontNunito,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: AppColors.muted,
-              ),
-            ),
-          ],
 
           const SizedBox(height: AppDimens.space12),
 

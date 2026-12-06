@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/widgets/coin_icon.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_session.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
@@ -121,7 +122,8 @@ void main() {
       expect(find.text('+20'), findsOneWidget);
       expect(find.text(AppStrings.rewardBreakdownStreak), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownComeback), findsNothing);
-      expect(find.text(AppStrings.rewardNextGoalStreak3(2, 10)), findsOneWidget);
+      expect(find.textContaining('serisine'), findsNothing);
+      expect(find.byType(CoinIcon), findsNWidgets(3));
       expect(
         find.bySemanticsLabel(RegExp('Jeton ödülü: 44.*Galibiyet: \\+24.*Günün ilk galibiyeti: \\+20')),
         findsOneWidget,
@@ -157,7 +159,7 @@ void main() {
       expect(find.text(AppStrings.coinReward(34)), findsOneWidget);
       expect(find.text(AppStrings.rewardBreakdownStreak), findsOneWidget);
       expect(find.text('+10'), findsOneWidget);
-      expect(find.text(AppStrings.rewardNextGoalStreak5(2, 15)), findsOneWidget);
+      expect(find.textContaining('serisine'), findsNothing);
     });
 
     testWidgets('3. Geri dönüş bonuslu galibiyet ve streak >= 5 iken hedef satırı gizlenir', (tester) async {
@@ -350,51 +352,8 @@ void main() {
       expect(find.text(AppStrings.rewardTempoReducedNote(70)), findsOneWidget);
     });
 
-    testWidgets('9. streakAfter 0..5 için doğru hedef satırı (profil serisinden bağımsız), alan yoksa gizli', (tester) async {
-      final cases = <int, String?>{
-        0: AppStrings.rewardNextGoalStreak3(3, 10),
-        1: AppStrings.rewardNextGoalStreak3(2, 10),
-        2: AppStrings.rewardNextGoalStreak3(1, 10),
-        3: AppStrings.rewardNextGoalStreak5(2, 15),
-        4: AppStrings.rewardNextGoalStreak5(1, 15),
-        5: null,
-      };
-
-      for (final entry in cases.entries) {
-        final uiState = MatchUiState(
-          matchState: buildMatchState(isWinner: true),
-          myPlayerId: 'me',
-          opponentName: 'Rakip',
-          coinsAwarded: 24,
-          rewardBreakdown: RewardBreakdown(
-            base: 24,
-            firstWin: 0,
-            streak: 0,
-            comeback: 0,
-            tempoPercent: 100,
-            matchIndexToday: 2,
-            streakAfter: entry.key,
-            lossStreakAfter: 0,
-          ),
-        );
-
-        await tester.pumpWidget(
-          buildHarness(
-            uiState: uiState,
-            profileState: const ProfileState(isLoaded: true, currentStreak: 2),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        if (entry.value != null) {
-          expect(find.text(entry.value!), findsOneWidget);
-        } else {
-          expect(find.textContaining('serisine'), findsNothing);
-        }
-      }
-
-      // Eski sunucu (streakAfter yok) -> profilde currentStreak=2 olsa bile hedef satırı gizlenir
-      final legacyState = MatchUiState(
+    testWidgets('9. Sonraki hedef satırları (seri, geri dönüş, enerji) artık arayüzde gösterilmez', (tester) async {
+      final uiState = MatchUiState(
         matchState: buildMatchState(isWinner: true),
         myPlayerId: 'me',
         opponentName: 'Rakip',
@@ -406,16 +365,27 @@ void main() {
           comeback: 0,
           tempoPercent: 100,
           matchIndexToday: 2,
+          streakAfter: 2,
+          lossStreakAfter: 0,
+        ),
+        energyBreakdown: const EnergyBreakdown(
+          winRefund: 1,
+          breath: 0,
+          winsToday: 2,
         ),
       );
+
       await tester.pumpWidget(
         buildHarness(
-          uiState: legacyState,
+          uiState: uiState,
           profileState: const ProfileState(isLoaded: true, currentStreak: 2),
         ),
       );
       await tester.pumpAndSettle();
+
       expect(find.textContaining('serisine'), findsNothing);
+      expect(find.textContaining('geri dönüş bonusu'), findsNothing);
+      expect(find.textContaining('enerji ('), findsNothing);
     });
 
     testWidgets('10. Yenilgi sonrası lossStreakAfter=1 gizli, lossStreakAfter=2 geri dönüş satırı görünür (ranked=solo)', (tester) async {
@@ -457,7 +427,7 @@ void main() {
       );
       await tester.pumpWidget(buildHarness(uiState: loss2, mode: MatchSessionMode.online));
       await tester.pumpAndSettle();
-      expect(find.text(AppStrings.rewardComebackNextWin(8)), findsOneWidget);
+      expect(find.textContaining('geri dönüş bonusu'), findsNothing);
       final onlineTexts = tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data)
@@ -475,8 +445,8 @@ void main() {
       expect(soloTexts, equals(onlineTexts));
     });
 
-    testWidgets('11. winRefund ve breath çipleri, enerji hedefi (winsToday 1..4+), öncelik ve tempo ölçekli bonus', (tester) async {
-      // 1. galibiyet -> winRefund=1 çip + seri hedefi (1.) + 4. galibiyet enerji hedefi (2.)
+    testWidgets('11. winRefund=1, breath=1 ve ikisi=1 iken jeton hapında +1/+2 enerji gösterimi (360dp + 1.5x taşmasız), ikisi=0 iken gizli', (tester) async {
+      // winRefund=1 -> hapta +1 enerji ikonu ve "44 jeton ve 1 enerji kazandın" semantics
       final win1 = MatchUiState(
         matchState: buildMatchState(isWinner: true),
         myPlayerId: 'me',
@@ -498,14 +468,25 @@ void main() {
           winsToday: 1,
         ),
       );
-      await tester.pumpWidget(buildHarness(uiState: win1));
+      await tester.pumpWidget(
+        buildHarness(
+          uiState: win1,
+          size: const Size(360, 740),
+          textScale: 1.5,
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text(AppStrings.energyBreakdownWinRefund), findsOneWidget);
-      expect(find.text(AppStrings.rewardNextGoalStreak3(2, 10)), findsOneWidget);
-      expect(find.text(AppStrings.rewardNextGoalEnergyRefund(4, 3)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('match_end_reward_energy_icon')), findsOneWidget);
+      expect(find.byKey(const Key('match_end_reward_energy_text')), findsOneWidget);
+      expect(find.text('+1'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('44 jeton ve 1 enerji kazandın')),
+        findsOneWidget,
+      );
 
-      // winsToday=4 -> enerji hedefi kalmaz; matchIndexToday=15 -> sonraki maç 16. (%70) -> streak3Bonus 10 -> +7
-      final winTempo = MatchUiState(
+      // winRefund=0, breath=0 -> enerji gösterimi yok
+      final winNoEnergy = MatchUiState(
         matchState: buildMatchState(isWinner: true),
         myPlayerId: 'me',
         opponentName: 'Rakip',
@@ -517,21 +498,19 @@ void main() {
           comeback: 0,
           tempoPercent: 100,
           matchIndexToday: 15,
-          streakAfter: 2,
-          lossStreakAfter: 0,
         ),
         energyBreakdown: const EnergyBreakdown(
-          winRefund: 1,
+          winRefund: 0,
           breath: 0,
-          winsToday: 4,
+          winsToday: 13,
         ),
       );
-      await tester.pumpWidget(buildHarness(uiState: winTempo));
+      await tester.pumpWidget(buildHarness(uiState: winNoEnergy));
       await tester.pumpAndSettle();
-      expect(find.text(AppStrings.rewardNextGoalStreak3(1, 7)), findsOneWidget);
-      expect(find.textContaining('enerji ('), findsNothing);
+      expect(find.byKey(const Key('match_end_reward_energy_icon')), findsNothing);
+      expect(find.byKey(const Key('match_end_reward_energy_text')), findsNothing);
 
-      // Yenilgi + breath=1 -> "+1 enerji hediye" çipi görünür
+      // Yenilgi + breath=1 -> hapta +1 enerji gösterimi
       final lossBreath = MatchUiState(
         matchState: buildMatchState(isWinner: false),
         myPlayerId: 'me',
@@ -555,8 +534,33 @@ void main() {
       );
       await tester.pumpWidget(buildHarness(uiState: lossBreath));
       await tester.pumpAndSettle();
-      expect(find.text(AppStrings.energyBreakdownBreath), findsOneWidget);
-      expect(find.text(AppStrings.rewardComebackNextWin(8)), findsOneWidget);
+      expect(find.byKey(const Key('match_end_reward_energy_icon')), findsOneWidget);
+      expect(find.text('+1'), findsOneWidget);
+
+      // İkisi birden 1 -> "+2" gösterimi
+      final bothEnergy = MatchUiState(
+        matchState: buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 24,
+        rewardBreakdown: const RewardBreakdown(
+          base: 24,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 4,
+        ),
+        energyBreakdown: const EnergyBreakdown(
+          winRefund: 1,
+          breath: 1,
+          winsToday: 1,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: bothEnergy));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('match_end_reward_energy_icon')), findsOneWidget);
+      expect(find.text('+2'), findsOneWidget);
     });
   });
 }

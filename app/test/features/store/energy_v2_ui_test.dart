@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/coin_pill.dart';
+import 'package:app/core/widgets/energy_icon.dart';
 import 'package:app/core/widgets/energy_pill.dart';
 import 'package:app/features/game/data/powerup_api_client.dart';
 import 'package:app/features/game/domain/energy_breakdown.dart';
@@ -155,8 +156,53 @@ void main() {
       expect(find.text('+2 bonus enerji'), findsOneWidget);
       expect(find.text(AppStrings.energyFull), findsOneWidget);
       expect(find.textContaining(AppStrings.nextEnergyPrefix), findsNothing);
-      expect(find.text(AppStrings.energyDailyPurchaseRemaining(5, 6)), findsOneWidget);
+      expect(find.textContaining('enerji alabilirsin'), findsNothing);
       expect(find.byKey(const ValueKey('buy_energy_pack_full')), findsNothing);
+
+      // 8 ikonun tamamı tek satırda (aynı dy) dizilir
+      final iconYs = tester
+          .widgetList(find.byType(EnergyIcon))
+          .take(8)
+          .toList();
+      expect(iconYs.length, 8);
+      final centers = List.generate(
+        8,
+        (i) => tester.getCenter(find.byType(EnergyIcon).at(i)).dy,
+      );
+      expect(centers.toSet().length, 1);
+    });
+
+    testWidgets('EnergyTabView 6 ve 8 ikonla hem 360dp hem geniş ekranda tek satır çizer', (tester) async {
+      const energy66 = EnergyState(
+        enabled: true,
+        current: 6,
+        max: 6,
+        packs: [EnergyPack(id: 'one', cost: 30, energy: 1)],
+      );
+
+      for (final width in [360.0, 540.0]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: Size(width, 720),
+                  textScaler: const TextScaler.linear(1.5),
+                ),
+                child: const Scaffold(
+                  body: EnergyTabView(energy: energy66, userCoins: 100),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final ySet = List.generate(
+          6,
+          (i) => tester.getCenter(find.byType(EnergyIcon).at(i)).dy,
+        ).toSet();
+        expect(ySet.length, 1);
+      }
     });
 
     testWidgets('EnergyTabView eski sunucu (coinPurchase yok) ile de hatasız çalışır', (tester) async {
