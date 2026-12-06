@@ -696,6 +696,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       ),
       coinsAwarded: finalMsg.coinsAwarded,
       rewardBreakdown: finalMsg.rewardBreakdown,
+      energyBreakdown: finalMsg.energyBreakdown,
       unlockedAchievements: finalMsg.unlockedAchievements ?? const [],
       opponentFrame: resolvedOpponentFrame,
       rematchAvailable: canRematch,

@@ -1,3 +1,4 @@
+import '../domain/energy_breakdown.dart';
 import '../domain/history/match_history_entry.dart';
 import '../domain/match/match_events.dart';
 import '../domain/match/match_state.dart';
@@ -83,6 +84,7 @@ class MatchUiState {
   final bool isDisconnectedReplaced;
   final int? coinsAwarded;
   final RewardBreakdown? rewardBreakdown;
+  final EnergyBreakdown? energyBreakdown;
   final List<String> unlockedAchievements;
   final bool isFriendly;
   final int? extraTimeCost;
@@ -126,6 +128,7 @@ class MatchUiState {
     this.isDisconnectedReplaced = false,
     this.coinsAwarded,
     this.rewardBreakdown,
+    this.energyBreakdown,
     this.unlockedAchievements = const [],
     this.isFriendly = false,
     this.extraTimeCost,
@@ -222,6 +225,8 @@ class MatchUiState {
     bool clearCoinsAwarded = false,
     RewardBreakdown? rewardBreakdown,
     bool clearRewardBreakdown = false,
+    EnergyBreakdown? energyBreakdown,
+    bool clearEnergyBreakdown = false,
     List<String>? unlockedAchievements,
     bool? isFriendly,
     int? extraTimeCost,
@@ -279,6 +284,9 @@ class MatchUiState {
       rewardBreakdown: clearRewardBreakdown
           ? null
           : (rewardBreakdown ?? this.rewardBreakdown),
+      energyBreakdown: clearEnergyBreakdown
+          ? null
+          : (energyBreakdown ?? this.energyBreakdown),
       unlockedAchievements:
           unlockedAchievements ?? this.unlockedAchievements,
       isFriendly: isFriendly ?? this.isFriendly,

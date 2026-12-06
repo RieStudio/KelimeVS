@@ -57,6 +57,8 @@ class EnergyState {
   final int? nextEnergyAtMs;
   final int regenSeconds;
   final List<EnergyPack> packs;
+  final int? coinPurchaseRemaining;
+  final int? coinPurchaseCap;
 
   const EnergyState({
     required this.enabled,
@@ -65,6 +67,8 @@ class EnergyState {
     this.nextEnergyAtMs,
     this.regenSeconds = defaultRegenSeconds,
     this.packs = const [],
+    this.coinPurchaseRemaining,
+    this.coinPurchaseCap,
   });
 
   factory EnergyState.fromJson(
@@ -79,6 +83,11 @@ class EnergyState {
             : (fallbackRegenSeconds ?? defaultRegenSeconds));
     final resolvedMax =
         (json['max'] as num?)?.toInt() ?? (fallbackMax ?? defaultMax);
+    final rawCoinPurchase = json['coinPurchase'] is Map
+        ? Map<String, dynamic>.from(json['coinPurchase'] as Map)
+        : null;
+    final remainingToday = (rawCoinPurchase?['remainingToday'] as num?)?.toInt();
+    final purchaseCap = (rawCoinPurchase?['cap'] as num?)?.toInt();
     return EnergyState(
       enabled: _parseBool(json['enabled']),
       current: (json['current'] as num?)?.toInt() ?? resolvedMax,
@@ -90,10 +99,15 @@ class EnergyState {
         if (e is Map) return EnergyPack.fromJson(Map<String, dynamic>.from(e));
         return const EnergyPack(id: '', cost: 0, energy: 0);
       }).toList(),
+      coinPurchaseRemaining:
+          remainingToday != null && remainingToday >= 0 ? remainingToday : null,
+      coinPurchaseCap:
+          purchaseCap != null && purchaseCap >= 0 ? purchaseCap : null,
     );
   }
 
   bool get isFull => current >= max;
+  bool get hasOverflow => current > max;
 
   EnergyState copyWith({
     bool? enabled,
@@ -103,6 +117,8 @@ class EnergyState {
     bool clearNextEnergyAtMs = false,
     int? regenSeconds,
     List<EnergyPack>? packs,
+    int? coinPurchaseRemaining,
+    int? coinPurchaseCap,
   }) {
     return EnergyState(
       enabled: enabled ?? this.enabled,
@@ -113,6 +129,9 @@ class EnergyState {
           : (nextEnergyAtMs ?? this.nextEnergyAtMs),
       regenSeconds: regenSeconds ?? this.regenSeconds,
       packs: packs ?? this.packs,
+      coinPurchaseRemaining:
+          coinPurchaseRemaining ?? this.coinPurchaseRemaining,
+      coinPurchaseCap: coinPurchaseCap ?? this.coinPurchaseCap,
     );
   }
 
@@ -126,15 +145,19 @@ class EnergyState {
           max == other.max &&
           nextEnergyAtMs == other.nextEnergyAtMs &&
           regenSeconds == other.regenSeconds &&
+          coinPurchaseRemaining == other.coinPurchaseRemaining &&
+          coinPurchaseCap == other.coinPurchaseCap &&
           listEquals(packs, other.packs);
 
   @override
   int get hashCode => Object.hash(
-    enabled,
-    current,
-    max,
-    nextEnergyAtMs,
-    regenSeconds,
-    Object.hashAll(packs),
-  );
+        enabled,
+        current,
+        max,
+        nextEnergyAtMs,
+        regenSeconds,
+        coinPurchaseRemaining,
+        coinPurchaseCap,
+        Object.hashAll(packs),
+      );
 }

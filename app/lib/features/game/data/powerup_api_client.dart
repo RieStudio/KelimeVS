@@ -15,7 +15,7 @@ abstract final class PowerupConstants {
   static const int defaultExtraTimeSeconds = 5;
   static const int defaultExtraTimeInitialUses = 1;
 
-  static const int defaultGiveAnswerCost = 50;
+  static const int defaultGiveAnswerCost = 60;
   static const int defaultGiveAnswerInitialUses = 1;
 }
 

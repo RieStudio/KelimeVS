@@ -65,6 +65,10 @@ abstract final class AppStrings {
       '5 galibiyet serisine $remaining maç kaldı · +$bonus';
   static String rewardComebackNextWin(int bonus) =>
       'Sıradaki galibiyette +$bonus geri dönüş bonusu';
+  static const String energyBreakdownWinRefund = 'Enerjin geri geldi · +1';
+  static const String energyBreakdownBreath = '+1 enerji hediye';
+  static String rewardNextGoalEnergyRefund(int targetWin, int remaining) =>
+      '$targetWin. galibiyette +1 enerji ($remaining maç kaldı)';
 
   // Butonlar ve Eylemler
   static const String matchDetail = 'Maç Detayı';
@@ -743,15 +747,29 @@ abstract final class AppStrings {
   static const String energyPackOneTitle = '+1 Enerji';
   static const String energyPackOneDesc = 'Hemen 1 enerji doldur';
   static const String energyPackFullTitle = 'Tam Doldur';
-  static String energyPackFullDesc(int max) =>
-      'Tüm enerjini anında $max/$max yap';
+  static String energyPackFullDesc(int addAmount) =>
+      'Eksik enerjini tamamla (+$addAmount)';
   static const String energyPackPurchased =
       'Enerji paketi başarıyla satın alındı!';
   static const String energyAlreadyFull = 'Enerjin zaten dolu';
   static String energyBuyPackAction(int cost) => '1 Enerji  ·  $cost Jeton';
+  static String energyBuyOneOption(int cost) => '+1 Enerji · $cost Jeton';
+  static String energyCompleteOption(int addAmount, int cost) =>
+      'Enerjiyi tamamla (+$addAmount) · $cost Jeton';
+  static String energyDailyPurchaseRemaining(int remaining, int cap) =>
+      'Bugün $remaining/$cap enerji alabilirsin';
+  static const String energyDailyPurchaseLimitReached = 'Bugünkü hakkın doldu';
+  static const String energyInsufficientCoinsShort = 'Yeterli jetonun yok';
+  static String energyPillSemantics(int current, int max) => current > max
+      ? '$current / $max Enerji (${current - max} bonus enerji)'
+      : '$current / $max Enerji';
+  static String energyOverflowBonusLabel(int bonus) => '+$bonus bonus enerji';
+  static const String energyAdUnavailableLimit = 'Bugünkü reklam hakkın doldu';
+  static const String energyAdUnavailableOffline =
+      'Reklam için internet bağlantısı gerekiyor';
   static const String energyDisabled = 'Enerji sistemi şu anda aktif değil';
 
-  static const String energyDepletedTitle = 'Enerjin bitti';
+  static const String energyDepletedTitle = 'Enerjin dinleniyor';
 
   // Ayarlar Ekranı
   static const String settingsTitle = 'Ayarlar';

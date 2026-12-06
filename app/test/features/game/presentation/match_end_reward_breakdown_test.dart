@@ -6,6 +6,7 @@ import 'package:app/core/strings/app_strings.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_session.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
+import 'package:app/features/game/domain/energy_breakdown.dart';
 import 'package:app/features/game/domain/match/match_config.dart';
 import 'package:app/features/game/domain/match/match_state.dart';
 import 'package:app/features/game/domain/models.dart';
@@ -472,6 +473,90 @@ void main() {
           .toList();
 
       expect(soloTexts, equals(onlineTexts));
+    });
+
+    testWidgets('11. winRefund ve breath çipleri, enerji hedefi (winsToday 1..4+), öncelik ve tempo ölçekli bonus', (tester) async {
+      // 1. galibiyet -> winRefund=1 çip + seri hedefi (1.) + 4. galibiyet enerji hedefi (2.)
+      final win1 = MatchUiState(
+        matchState: buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 44,
+        rewardBreakdown: const RewardBreakdown(
+          base: 24,
+          firstWin: 20,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 1,
+          streakAfter: 1,
+          lossStreakAfter: 0,
+        ),
+        energyBreakdown: const EnergyBreakdown(
+          winRefund: 1,
+          breath: 0,
+          winsToday: 1,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: win1));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.energyBreakdownWinRefund), findsOneWidget);
+      expect(find.text(AppStrings.rewardNextGoalStreak3(2, 10)), findsOneWidget);
+      expect(find.text(AppStrings.rewardNextGoalEnergyRefund(4, 3)), findsOneWidget);
+
+      // winsToday=4 -> enerji hedefi kalmaz; matchIndexToday=15 -> sonraki maç 16. (%70) -> streak3Bonus 10 -> +7
+      final winTempo = MatchUiState(
+        matchState: buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 24,
+        rewardBreakdown: const RewardBreakdown(
+          base: 24,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 15,
+          streakAfter: 2,
+          lossStreakAfter: 0,
+        ),
+        energyBreakdown: const EnergyBreakdown(
+          winRefund: 1,
+          breath: 0,
+          winsToday: 4,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: winTempo));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.rewardNextGoalStreak3(1, 7)), findsOneWidget);
+      expect(find.textContaining('enerji ('), findsNothing);
+
+      // Yenilgi + breath=1 -> "+1 enerji hediye" çipi görünür
+      final lossBreath = MatchUiState(
+        matchState: buildMatchState(isWinner: false),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 12,
+        rewardBreakdown: const RewardBreakdown(
+          base: 12,
+          firstWin: 0,
+          streak: 0,
+          comeback: 0,
+          tempoPercent: 100,
+          matchIndexToday: 3,
+          streakAfter: 0,
+          lossStreakAfter: 3,
+        ),
+        energyBreakdown: const EnergyBreakdown(
+          winRefund: 0,
+          breath: 1,
+          winsToday: 0,
+        ),
+      );
+      await tester.pumpWidget(buildHarness(uiState: lossBreath));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.energyBreakdownBreath), findsOneWidget);
+      expect(find.text(AppStrings.rewardComebackNextWin(8)), findsOneWidget);
     });
   });
 }

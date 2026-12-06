@@ -110,6 +110,8 @@ class StoreNotifier extends Notifier<StoreState> {
           max: result.max,
           nextEnergyAtMs: result.nextEnergyAtMs,
           clearNextEnergyAtMs: result.nextEnergyAtMs == null,
+          coinPurchaseRemaining: result.coinPurchaseRemaining,
+          coinPurchaseCap: result.coinPurchaseCap,
         );
         if (newEnergy != null) {
           ref
@@ -135,6 +137,19 @@ class StoreNotifier extends Notifier<StoreState> {
         );
       } else if (result is StorePurchaseEnergyDisabled) {
         state = state.copyWith(
+          errorMessage: result.message,
+          clearActionInProgress: true,
+        );
+      } else if (result is StorePurchaseEnergyDailyLimitReached) {
+        final updatedEnergy = state.energy?.copyWith(
+          coinPurchaseRemaining: result.coinPurchaseRemaining ?? 0,
+          coinPurchaseCap: result.coinPurchaseCap,
+        );
+        if (updatedEnergy != null) {
+          ref.read(profileProvider.notifier).updateEnergy(updatedEnergy);
+        }
+        state = state.copyWith(
+          energy: updatedEnergy,
           errorMessage: result.message,
           clearActionInProgress: true,
         );

@@ -138,6 +138,9 @@ class CoinPill extends StatelessWidget {
           : coinContent,
     );
 
+    final resolvedEnergyMax = energyMax ?? EnergyState.defaultMax;
+    final hasEnergyOverflow = energyCurrent! > resolvedEnergyMax;
+
     final energyContent = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -145,17 +148,21 @@ class CoinPill extends StatelessWidget {
         _buildEnergyIcon(),
         const SizedBox(width: AppDimens.space6),
         ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 20.0),
+          constraints: BoxConstraints(
+            maxWidth: hasEnergyOverflow ? 38.0 : 20.0,
+          ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              '$energyCurrent',
-              style: const TextStyle(
+              hasEnergyOverflow
+                  ? '$energyCurrent/$resolvedEnergyMax'
+                  : '$energyCurrent',
+              style: TextStyle(
                 fontFamily: AppTextStyles.fontFredoka,
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
-                color: AppColors.ink,
+                color: hasEnergyOverflow ? AppColors.primary : AppColors.ink,
                 height: 1.0,
               ),
             ),
@@ -165,7 +172,7 @@ class CoinPill extends StatelessWidget {
     );
 
     final energyWidget = Semantics(
-      label: '$energyCurrent / $energyMax Enerji',
+      label: AppStrings.energyPillSemantics(energyCurrent!, resolvedEnergyMax),
       button: onEnergyTap != null,
       child: onEnergyTap != null
           ? GestureDetector(
@@ -178,8 +185,8 @@ class CoinPill extends StatelessWidget {
     );
 
     return Container(
-      constraints: const BoxConstraints(
-        maxWidth: 160.0,
+      constraints: BoxConstraints(
+        maxWidth: hasEnergyOverflow ? 184.0 : 160.0,
       ),
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimens.space8,
@@ -189,7 +196,7 @@ class CoinPill extends StatelessWidget {
         color: AppColors.card,
         borderRadius: AppDimens.borderRadiusFull,
         border: Border.all(
-          color: AppColors.ink,
+          color: hasEnergyOverflow ? AppColors.primary : AppColors.ink,
           width: AppDimens.borderThin,
         ),
       ),

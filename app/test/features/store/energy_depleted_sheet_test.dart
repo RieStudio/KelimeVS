@@ -41,11 +41,13 @@ void main() {
       );
 
       // Kalan / beklenen öğeler
-      expect(find.text('Enerjin bitti'), findsOneWidget);
+      expect(find.text('Enerjin dinleniyor'), findsOneWidget);
       expect(find.textContaining('18:40'), findsOneWidget);
-      expect(find.text('1 Enerji  ·  20 Jeton'), findsOneWidget);
+      expect(find.text('+1 Enerji · 20 Jeton'), findsOneWidget);
+      expect(find.text('Enerjiyi tamamla (+5) · 80 Jeton'), findsOneWidget);
       expect(find.text('Vazgeç'), findsOneWidget);
       expect(find.byKey(const Key('energy_sheet_buy_button')), findsOneWidget);
+      expect(find.byKey(const Key('energy_sheet_buy_full_button')), findsOneWidget);
       expect(find.byKey(const Key('energy_sheet_cancel_button')), findsOneWidget);
       expect(find.byType(EnergyIcon), findsNWidgets(2));
 
@@ -68,6 +70,97 @@ void main() {
       expect(decoration!.color, isNull); // Dolgusuz / şeffaf zemin
       expect(decoration.border, isNotNull); // Kenarlık korunur
       expect(decoration.border!.top.color, AppColors.mint);
+    });
+
+    testWidgets(
+        'eksik 1 veya full cost 0 iken full gizlenir; hak 0 veya jeton yetersiz iken sakin neden gösterilir',
+        (tester) async {
+      // 1. Eksik 1 -> full seçeneği gizlenir
+      const energyMissingOne = EnergyState(
+        enabled: true,
+        current: 5,
+        max: 6,
+        packs: [
+          EnergyPack(id: 'one', cost: 30, energy: 1),
+          EnergyPack(id: 'full', cost: 30, energy: 1),
+        ],
+        coinPurchaseRemaining: 4,
+        coinPurchaseCap: 6,
+      );
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: EnergyDepletedBottomSheet(
+                energy: energyMissingOne,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('+1 Enerji · 30 Jeton'), findsOneWidget);
+      expect(find.byKey(const Key('energy_sheet_buy_full_button')), findsNothing);
+
+      // 2. Günlük hak 0 ve full cost 0 -> full gizli, one devre dışı + "Bugünkü hakkın doldu"
+      const energyCapReached = EnergyState(
+        enabled: true,
+        current: 0,
+        max: 6,
+        packs: [
+          EnergyPack(id: 'one', cost: 30, energy: 1),
+          EnergyPack(id: 'full', cost: 0, energy: 0),
+        ],
+        coinPurchaseRemaining: 0,
+        coinPurchaseCap: 6,
+      );
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: EnergyDepletedBottomSheet(
+                energy: energyCapReached,
+                userCoins: 500,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Bugünkü hakkın doldu'), findsOneWidget);
+      expect(find.byKey(const Key('energy_sheet_buy_full_button')), findsNothing);
+
+      // 3. Jeton yetersiz -> "Yeterli jetonun yok"
+      const energyLowCoins = EnergyState(
+        enabled: true,
+        current: 0,
+        max: 6,
+        packs: [
+          EnergyPack(id: 'one', cost: 30, energy: 1),
+          EnergyPack(id: 'full', cost: 180, energy: 6),
+        ],
+        coinPurchaseRemaining: 6,
+        coinPurchaseCap: 6,
+      );
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: EnergyDepletedBottomSheet(
+                energy: energyLowCoins,
+                userCoins: 10,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Yeterli jetonun yok'), findsNWidgets(2));
+      expect(find.text('Enerjiyi tamamla (+6) · 180 Jeton'), findsOneWidget);
     });
   });
 }

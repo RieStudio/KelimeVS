@@ -13,6 +13,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/opponent_name_sanitizer.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/coin_icon.dart';
+import '../../../core/widgets/energy_icon.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/match_result_icon.dart';
 import '../../../core/widgets/secondary_button.dart';
@@ -30,6 +31,7 @@ import '../application/match_end_rematch_state.dart';
 import '../application/match_history_provider.dart';
 import '../application/match_providers.dart';
 import '../application/match_session.dart';
+import '../domain/energy_breakdown.dart';
 import '../domain/history/match_history_entry.dart';
 import '../domain/reward_breakdown.dart';
 
@@ -340,8 +342,10 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
     final int? coinsAwarded = uiState.coinsAwarded;
     final RewardBreakdown? rewardBreakdown = uiState.rewardBreakdown;
+    final EnergyBreakdown? energyBreakdown = uiState.energyBreakdown;
     final profileState = ref.watch(profileProvider);
     final EconomyCoinsConfig coinsConfig = profileState.economyConfig.coins;
+    final EconomyEnergyConfig energyConfig = profileState.economyConfig.energy;
     final List<String> unlockedAchievements = uiState.unlockedAchievements;
     if (unlockedAchievements.isNotEmpty) {
       _triggerAchievementsIfNeeded(unlockedAchievements);
@@ -573,7 +577,9 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                                 _buildCoinRewardSection(
                                   coinsAwarded: coinsAwarded,
                                   rewardBreakdown: rewardBreakdown,
+                                  energyBreakdown: energyBreakdown,
                                   coinsConfig: coinsConfig,
+                                  energyConfig: energyConfig,
                                   isWinner: isWinner,
                                   isVoided: uiState.isVoided,
                                   isForfeit: isForfeit,
@@ -936,10 +942,22 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     );
   }
 
+  int _resolveNextMatchTempoPercent(
+    RewardBreakdown breakdown,
+    EconomyTempoConfig tempo,
+  ) {
+    final nextIndex = breakdown.matchIndexToday + 1;
+    if (nextIndex <= tempo.fullMatches) return 100;
+    if (nextIndex <= tempo.reducedMatches) return tempo.reducedPercent;
+    return tempo.floorPercent;
+  }
+
   Widget _buildCoinRewardSection({
     required int coinsAwarded,
     required RewardBreakdown? rewardBreakdown,
+    required EnergyBreakdown? energyBreakdown,
     required EconomyCoinsConfig coinsConfig,
+    required EconomyEnergyConfig energyConfig,
     required bool isWinner,
     required bool isVoided,
     required bool isForfeit,
@@ -994,21 +1012,38 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       }
     }
 
-    String? nextGoalText;
+    final List<String> energyChipTexts = [];
+    if (!isVoided && !isForfeit && energyBreakdown != null) {
+      if (energyBreakdown.winRefund == 1) {
+        energyChipTexts.add(AppStrings.energyBreakdownWinRefund);
+      }
+      if (energyBreakdown.breath == 1) {
+        energyChipTexts.add(AppStrings.energyBreakdownBreath);
+      }
+    }
+
+    final List<String> goalLines = [];
     if (!isVoided && !isForfeit && rewardBreakdown != null) {
+      final nextTempoPercent = _resolveNextMatchTempoPercent(
+        rewardBreakdown,
+        coinsConfig.tempo,
+      );
+      int scaledBonus(int rawBonus) =>
+          (rawBonus * nextTempoPercent / 100).round();
+
       if (isWinner) {
         final streak = rewardBreakdown.streakAfter;
         if (streak != null) {
           if (streak < 3 && coinsConfig.streak3Bonus > 0) {
-            nextGoalText = AppStrings.rewardNextGoalStreak3(
-              3 - streak,
-              coinsConfig.streak3Bonus,
-            );
+            final bonus = scaledBonus(coinsConfig.streak3Bonus);
+            if (bonus > 0) {
+              goalLines.add(AppStrings.rewardNextGoalStreak3(3 - streak, bonus));
+            }
           } else if (streak >= 3 && streak < 5 && coinsConfig.streak5Bonus > 0) {
-            nextGoalText = AppStrings.rewardNextGoalStreak5(
-              5 - streak,
-              coinsConfig.streak5Bonus,
-            );
+            final bonus = scaledBonus(coinsConfig.streak5Bonus);
+            if (bonus > 0) {
+              goalLines.add(AppStrings.rewardNextGoalStreak5(5 - streak, bonus));
+            }
           }
         }
       } else {
@@ -1016,12 +1051,34 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
         if (lossStreak != null &&
             lossStreak >= coinsConfig.comebackMinLosses &&
             coinsConfig.comebackBonus > 0) {
-          nextGoalText = AppStrings.rewardComebackNextWin(
-            coinsConfig.comebackBonus,
-          );
+          final bonus = scaledBonus(coinsConfig.comebackBonus);
+          if (bonus > 0) {
+            goalLines.add(AppStrings.rewardComebackNextWin(bonus));
+          }
         }
       }
     }
+
+    if (!isVoided &&
+        !isForfeit &&
+        isWinner &&
+        energyBreakdown != null &&
+        energyConfig.winRefundMatches.isNotEmpty) {
+      final sortedTargets = [...energyConfig.winRefundMatches]..sort();
+      for (final target in sortedTargets) {
+        if (target > energyBreakdown.winsToday) {
+          goalLines.add(
+            AppStrings.rewardNextGoalEnergyRefund(
+              target,
+              target - energyBreakdown.winsToday,
+            ),
+          );
+          break;
+        }
+      }
+    }
+
+    final visibleGoals = goalLines.take(2).toList();
 
     final semanticParts = <String>['Jeton ödülü: $coinsAwarded'];
     for (final row in breakdownRows) {
@@ -1029,7 +1086,8 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     }
     if (dailyProgressText != null) semanticParts.add(dailyProgressText);
     if (tempoNote != null) semanticParts.add(tempoNote);
-    if (nextGoalText != null) semanticParts.add(nextGoalText);
+    semanticParts.addAll(energyChipTexts);
+    semanticParts.addAll(visibleGoals);
 
     return Semantics(
       container: true,
@@ -1146,18 +1204,65 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
               ),
             ),
           ],
-          if (nextGoalText != null) ...[
+          if (energyChipTexts.isNotEmpty) ...[
+            const SizedBox(height: AppDimens.space8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: AppDimens.space8,
+              runSpacing: AppDimens.space6,
+              children: energyChipTexts.map((chipText) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.space12,
+                    vertical: AppDimens.space6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: AppDimens.borderRadiusFull,
+                    border: Border.all(
+                      color: AppColors.mint,
+                      width: AppDimens.borderThin,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const EnergyIcon(size: 16),
+                      const SizedBox(width: AppDimens.space6),
+                      Text(
+                        chipText,
+                        style: AppTextStyles.secondaryText.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+          if (visibleGoals.isNotEmpty) ...[
             const SizedBox(height: AppDimens.space8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 320),
-              child: Text(
-                nextGoalText,
-                style: AppTextStyles.secondaryText.copyWith(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
-                ),
-                textAlign: TextAlign.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < visibleGoals.length; i++) ...[
+                    if (i > 0) const SizedBox(height: AppDimens.space4),
+                    Text(
+                      visibleGoals[i],
+                      style: AppTextStyles.secondaryText.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.muted,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ],
               ),
             ),
           ],

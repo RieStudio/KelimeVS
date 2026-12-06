@@ -141,6 +141,8 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
       _showSnackBar(res.message);
     } else if (res is StorePurchaseEnergyDisabled) {
       _showSnackBar(res.message);
+    } else if (res is StorePurchaseEnergyDailyLimitReached) {
+      _showSnackBar(res.message);
     } else if (res is StorePurchaseEnergyNetworkError) {
       _showSnackBar(res.message);
     }
@@ -176,13 +178,27 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider);
+    final economyEnergy = ref.watch(economyConfigProvider).energy;
     final activeEnergy = _resolveActiveEnergy(profile);
     final current = activeEnergy.current;
     final max = activeEnergy.max;
+    final overflowMax = math.max(max, economyEnergy.overflowMax);
+    final totalCells = math.max(max, math.min(current, overflowMax));
     final isFull = activeEnergy.isFull;
-    final countdownStr = _formatRemainingCountdown(
-      activeEnergy.nextEnergyAtMs,
-    );
+    final hasOverflow = activeEnergy.hasOverflow;
+    final countdownStr = !isFull
+        ? _formatRemainingCountdown(activeEnergy.nextEnergyAtMs)
+        : '';
+    final remainingPurchase = activeEnergy.coinPurchaseRemaining;
+    final purchaseCap = activeEnergy.coinPurchaseCap;
+    final isDailyPurchaseLimitReached =
+        remainingPurchase != null && remainingPurchase <= 0;
+    final visiblePacks = activeEnergy.packs.where((pack) {
+      if (pack.id == 'full' && (pack.cost <= 0 || pack.energy <= 0)) {
+        return false;
+      }
+      return true;
+    }).toList();
     final adRewards = profile.adRewards;
     final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled;
     final isOnline =
@@ -265,33 +281,53 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
           ],
 
           // 1. Büyük Enerji Kartı
-          Container(
-            padding: const EdgeInsets.all(AppDimens.space20),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: AppDimens.borderRadiusListCard,
-              border: Border.all(
-                color: AppColors.ink,
-                width: AppDimens.borderThick,
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: AppColors.ink,
-                  offset: Offset(0, 4),
-                  blurRadius: 0,
+          Semantics(
+            container: true,
+            label: AppStrings.energyPillSemantics(current, max),
+            child: Container(
+              padding: const EdgeInsets.all(AppDimens.space20),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: AppDimens.borderRadiusListCard,
+                border: Border.all(
+                  color: hasOverflow ? AppColors.primary : AppColors.ink,
+                  width: AppDimens.borderThick,
                 ),
-              ],
-            ),
-            child: Column(
-              children: [
-                // 5 Hücreli Enerji Rozeti Göstergesi
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(max, (index) {
-                    final isFilled = index < current;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: isFilled
+                boxShadow: const [
+                  BoxShadow(
+                    color: AppColors.ink,
+                    offset: Offset(0, 4),
+                    blurRadius: 0,
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  // Enerji Hücreleri (max + varsa overflow bonus hücreleri)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: List.generate(totalCells, (index) {
+                      final isFilled = index < current;
+                      final isBonusCell = index >= max;
+                      if (isBonusCell) {
+                        return Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: AppColors.coin.withValues(alpha: 0.3),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.primary,
+                              width: AppDimens.borderThin,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: const EnergyIcon(size: 32),
+                        );
+                      }
+                      return isFilled
                           ? const EnergyIcon(size: 44)
                           : Container(
                               width: 44,
@@ -309,49 +345,62 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                                 size: 32,
                                 opacity: 0.25,
                               ),
-                            ),
-                    );
-                  }),
-                ),
-
-                const SizedBox(height: AppDimens.space16),
-
-                // "3 / 5" Metni
-                Text(
-                  '$current / $max',
-                  style: const TextStyle(
-                    fontFamily: AppTextStyles.fontFredoka,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 28,
-                    color: AppColors.ink,
-                    height: 1.0,
+                            );
+                    }),
                   ),
-                ),
 
-                const SizedBox(height: AppDimens.space8),
+                  const SizedBox(height: AppDimens.space16),
 
-                // Canlı Geri Sayım veya "Tüm enerjin doldu"
-                if (isFull)
+                  // "6 / 6" veya "8 / 6" Metni
                   Text(
-                    AppStrings.energyFull,
-                    style: const TextStyle(
-                      fontFamily: AppTextStyles.fontNunito,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14,
-                      color: AppColors.primary,
-                    ),
-                  )
-                else
-                  Text(
-                    '${AppStrings.nextEnergyPrefix}$countdownStr',
-                    style: const TextStyle(
-                      fontFamily: AppTextStyles.fontNunito,
+                    '$current / $max',
+                    style: TextStyle(
+                      fontFamily: AppTextStyles.fontFredoka,
                       fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                      color: AppColors.muted,
+                      fontSize: 28,
+                      color: hasOverflow ? AppColors.primary : AppColors.ink,
+                      height: 1.0,
                     ),
                   ),
-              ],
+
+                  if (hasOverflow) ...[
+                    const SizedBox(height: AppDimens.space6),
+                    Text(
+                      AppStrings.energyOverflowBonusLabel(current - max),
+                      style: const TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: AppDimens.space8),
+
+                  // Canlı Geri Sayım (yalnızca max altındaysa) veya "Tüm enerjin doldu"
+                  if (isFull)
+                    const Text(
+                      AppStrings.energyFull,
+                      style: TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: AppColors.primary,
+                      ),
+                    )
+                  else if (countdownStr.isNotEmpty)
+                    Text(
+                      '${AppStrings.nextEnergyPrefix}$countdownStr',
+                      style: const TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
 
@@ -369,16 +418,32 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
             ),
           ),
 
+          if (remainingPurchase != null && purchaseCap != null) ...[
+            const SizedBox(height: AppDimens.space6),
+            Text(
+              AppStrings.energyDailyPurchaseRemaining(
+                remainingPurchase,
+                purchaseCap,
+              ),
+              style: const TextStyle(
+                fontFamily: AppTextStyles.fontNunito,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+
           const SizedBox(height: AppDimens.space12),
 
           // Paket Kartları
-          ...activeEnergy.packs.map((pack) {
+          ...visiblePacks.map((pack) {
             final isPackFullType = pack.id == 'full';
             final title = isPackFullType
                 ? AppStrings.energyPackFullTitle
                 : AppStrings.energyPackOneTitle;
             final desc = isPackFullType
-                ? AppStrings.energyPackFullDesc(max)
+                ? AppStrings.energyPackFullDesc(pack.energy)
                 : AppStrings.energyPackOneDesc;
             final canAfford = widget.userCoins >= pack.cost;
 
@@ -387,6 +452,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
               title: title,
               desc: desc,
               isFull: isFull,
+              isDailyLimitReached: isDailyPurchaseLimitReached,
               canAfford: canAfford,
             );
           }),
@@ -400,9 +466,10 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     required String title,
     required String desc,
     required bool isFull,
+    required bool isDailyLimitReached,
     required bool canAfford,
   }) {
-    final isDisabled = isFull || !canAfford;
+    final isDisabled = isFull || isDailyLimitReached || !canAfford;
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppDimens.space12),
@@ -453,11 +520,21 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
           const SizedBox(width: AppDimens.space8),
 
           // Fiyat Butonu / Dolu Durumu
-          AppPressable(
-            key: ValueKey('buy_energy_pack_${pack.id}'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 140),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: AppPressable(
+                key: ValueKey('buy_energy_pack_${pack.id}'),
             enablePressAnimation: !isDisabled,
             pressOffset: 2.0,
-            onTap: () => _handlePurchase(pack.id, pack.cost),
+            onTap: () {
+              if (!isFull && isDailyLimitReached) {
+                _showSnackBar(AppStrings.energyDailyPurchaseLimitReached);
+                return;
+              }
+              _handlePurchase(pack.id, pack.cost);
+            },
             builder: (context, isPressed) {
               return Opacity(
                 opacity: isDisabled ? 0.6 : 1.0,
@@ -486,16 +563,26 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                           ],
                   ),
                   child: isFull
-                      ? Text(
+                      ? const Text(
                           AppStrings.energyFullButton,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: AppTextStyles.fontNunito,
                             fontWeight: FontWeight.w800,
                             fontSize: 12,
                             color: AppColors.muted,
                           ),
                         )
-                      : Row(
+                      : isDailyLimitReached
+                          ? const Text(
+                              AppStrings.energyDailyPurchaseLimitReached,
+                              style: TextStyle(
+                                fontFamily: AppTextStyles.fontNunito,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            )
+                          : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const CoinIcon(size: 18),
@@ -514,6 +601,8 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                 ),
               );
             },
+          ),
+            ),
           ),
         ],
       ),

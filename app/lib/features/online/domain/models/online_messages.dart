@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import '../../../game/domain/energy_breakdown.dart';
 import '../../../game/domain/models.dart';
 import '../../../game/domain/reward_breakdown.dart';
 import '../../../game/domain/text_normalizer.dart';
@@ -240,6 +241,7 @@ class FinalServerMessage extends ServerMessage {
   final int? coinsAwarded;
   final int? coins;
   final RewardBreakdown? rewardBreakdown;
+  final EnergyBreakdown? energyBreakdown;
   final bool rematchAvailable;
   final List<String>? unlockedAchievements;
 
@@ -255,6 +257,7 @@ class FinalServerMessage extends ServerMessage {
     this.coinsAwarded,
     this.coins,
     this.rewardBreakdown,
+    this.energyBreakdown,
     this.rematchAvailable = false,
     this.unlockedAchievements,
   });
@@ -434,6 +437,8 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         final coins = (json['coins'] as num?)?.toInt();
         final rewardBreakdown =
             RewardBreakdown.tryParse(json['rewardBreakdown']);
+        final energyBreakdown =
+            EnergyBreakdown.tryParse(json['energyBreakdown']);
         final rematchAvailable = json['rematchAvailable'] == true;
         final rawAchievements = json['unlockedAchievements'] as List<dynamic>?;
         final unlockedAchievements = rawAchievements?.map((e) => e.toString()).toList();
@@ -449,6 +454,7 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
           coinsAwarded: coinsAwarded,
           coins: coins,
           rewardBreakdown: rewardBreakdown,
+          energyBreakdown: energyBreakdown,
           rematchAvailable: rematchAvailable,
           unlockedAchievements: unlockedAchievements,
         );

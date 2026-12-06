@@ -137,7 +137,7 @@ class OnlineGiveAnswerPowerupConfig {
 
   factory OnlineGiveAnswerPowerupConfig.fromJson(Map<String, dynamic> json) {
     return OnlineGiveAnswerPowerupConfig(
-      cost: (json['cost'] as num?)?.toInt() ?? 50,
+      cost: (json['cost'] as num?)?.toInt() ?? 60,
       remainingUses: (json['remainingUses'] as num?)?.toInt() ?? 1,
     );
   }

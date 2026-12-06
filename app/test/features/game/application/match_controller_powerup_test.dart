@@ -141,7 +141,7 @@ void main() {
         expect(state.extraTimeCost, equals(30));
         expect(state.extraTimeSeconds, equals(5));
         expect(state.extraTimeRemainingUses, equals(1));
-        expect(state.giveAnswerCost, equals(50));
+        expect(state.giveAnswerCost, equals(60));
         expect(state.giveAnswerRemainingUses, equals(1));
         expect(state.isUsingPowerup, isFalse);
         expect(controller.botMatchIdForTesting, startsWith('bot:'));
@@ -516,7 +516,7 @@ void main() {
 
         state = container.read(matchControllerProvider);
         expect(fakeApiClient.spendCalls, equals(0)); // Sıfır ağ çağrısı!
-        expect(state.powerupErrorNotice, equals(AppStrings.notEnoughCoinsForGiveAnswer(50)));
+        expect(state.powerupErrorNotice, equals(AppStrings.notEnoughCoinsForGiveAnswer(60)));
         expect(state.giveAnswerRemainingUses, equals(1));
 
         container.dispose();

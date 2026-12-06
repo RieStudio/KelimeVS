@@ -211,33 +211,66 @@ class EconomyCoinsConfig {
 @immutable
 class EconomyEnergyConfig {
   final int max;
+  final int overflowMax;
   final int regenSeconds;
   final int costPerMatch;
+  final int perEnergyCost;
   final int packOneCost;
   final int packFullCost;
+  final int coinPurchaseDailyCap;
+  final List<int> winRefundMatches;
+  final int lossBreathStreak;
 
   const EconomyEnergyConfig({
     required this.max,
+    this.overflowMax = 8,
     required this.regenSeconds,
     required this.costPerMatch,
+    this.perEnergyCost = 30,
     required this.packOneCost,
     required this.packFullCost,
+    this.coinPurchaseDailyCap = 6,
+    this.winRefundMatches = const [1, 4],
+    this.lossBreathStreak = 3,
   });
 
   const EconomyEnergyConfig.fallback()
       : max = EnergyState.defaultMax,
+        overflowMax = 8,
         regenSeconds = EnergyState.defaultRegenSeconds,
         costPerMatch = 1,
+        perEnergyCost = 30,
         packOneCost = 20,
-        packFullCost = 80;
+        packFullCost = 80,
+        coinPurchaseDailyCap = 6,
+        winRefundMatches = const [1, 4],
+        lossBreathStreak = 3;
 
   int get regenMinutes => (regenSeconds / 60).round().clamp(1, 1440);
 
   factory EconomyEnergyConfig.fromJson(Map<String, dynamic>? json) {
     const fb = EconomyEnergyConfig.fallback();
     if (json == null) return fb;
+    final rawWinRefunds = json['winRefundMatches'];
+    List<int> parsedWinRefunds = fb.winRefundMatches;
+    if (rawWinRefunds is List) {
+      final list = rawWinRefunds
+          .whereType<num>()
+          .map((e) => e.toInt())
+          .where((e) => e > 0)
+          .toList();
+      if (list.isNotEmpty) {
+        parsedWinRefunds = List<int>.unmodifiable(list);
+      }
+    }
+    final resolvedMax = _parseIntWithMin(json['max'], fallback: fb.max, min: 1);
     return EconomyEnergyConfig(
-      max: _parseIntWithMin(json['max'], fallback: fb.max, min: 1),
+      max: resolvedMax,
+      overflowMax: _parseIntWithMin(
+        json['overflowMax'],
+        fallback: fb.overflowMax,
+        min: resolvedMax,
+      ),
       regenSeconds: _parseIntWithMin(
         json['regenSeconds'],
         fallback: fb.regenSeconds,
@@ -247,6 +280,11 @@ class EconomyEnergyConfig {
         json['costPerMatch'],
         fallback: fb.costPerMatch,
         min: 1,
+      ),
+      perEnergyCost: _parseIntWithMin(
+        json['perEnergyCost'],
+        fallback: fb.perEnergyCost,
+        min: 0,
       ),
       packOneCost: _parseIntWithMin(
         json['packOneCost'],
@@ -258,15 +296,31 @@ class EconomyEnergyConfig {
         fallback: fb.packFullCost,
         min: 0,
       ),
+      coinPurchaseDailyCap: _parseIntWithMin(
+        json['coinPurchaseDailyCap'],
+        fallback: fb.coinPurchaseDailyCap,
+        min: 0,
+      ),
+      winRefundMatches: parsedWinRefunds,
+      lossBreathStreak: _parseIntWithMin(
+        json['lossBreathStreak'],
+        fallback: fb.lossBreathStreak,
+        min: 1,
+      ),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'max': max,
+        'overflowMax': overflowMax,
         'regenSeconds': regenSeconds,
         'costPerMatch': costPerMatch,
+        'perEnergyCost': perEnergyCost,
         'packOneCost': packOneCost,
         'packFullCost': packFullCost,
+        'coinPurchaseDailyCap': coinPurchaseDailyCap,
+        'winRefundMatches': winRefundMatches,
+        'lossBreathStreak': lossBreathStreak,
       };
 
   @override
@@ -275,14 +329,29 @@ class EconomyEnergyConfig {
       other is EconomyEnergyConfig &&
           runtimeType == other.runtimeType &&
           max == other.max &&
+          overflowMax == other.overflowMax &&
           regenSeconds == other.regenSeconds &&
           costPerMatch == other.costPerMatch &&
+          perEnergyCost == other.perEnergyCost &&
           packOneCost == other.packOneCost &&
-          packFullCost == other.packFullCost;
+          packFullCost == other.packFullCost &&
+          coinPurchaseDailyCap == other.coinPurchaseDailyCap &&
+          listEquals(winRefundMatches, other.winRefundMatches) &&
+          lossBreathStreak == other.lossBreathStreak;
 
   @override
-  int get hashCode =>
-      Object.hash(max, regenSeconds, costPerMatch, packOneCost, packFullCost);
+  int get hashCode => Object.hash(
+        max,
+        overflowMax,
+        regenSeconds,
+        costPerMatch,
+        perEnergyCost,
+        packOneCost,
+        packFullCost,
+        coinPurchaseDailyCap,
+        Object.hashAll(winRefundMatches),
+        lossBreathStreak,
+      );
 }
 
 @immutable

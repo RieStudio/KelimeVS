@@ -106,6 +106,8 @@ class StorePurchaseEnergySuccess extends StorePurchaseEnergyResult {
   final int? nextEnergyAtMs;
   final int serverNowMs;
   final String pack;
+  final int? coinPurchaseRemaining;
+  final int? coinPurchaseCap;
 
   const StorePurchaseEnergySuccess({
     required this.coins,
@@ -114,6 +116,8 @@ class StorePurchaseEnergySuccess extends StorePurchaseEnergyResult {
     required this.nextEnergyAtMs,
     required this.serverNowMs,
     required this.pack,
+    this.coinPurchaseRemaining,
+    this.coinPurchaseCap,
   });
 }
 
@@ -134,6 +138,17 @@ class StorePurchaseEnergyFull extends StorePurchaseEnergyResult {
 class StorePurchaseEnergyDisabled extends StorePurchaseEnergyResult {
   final String message;
   const StorePurchaseEnergyDisabled([this.message = AppStrings.energyDisabled]);
+}
+
+class StorePurchaseEnergyDailyLimitReached extends StorePurchaseEnergyResult {
+  final String message;
+  final int? coinPurchaseRemaining;
+  final int? coinPurchaseCap;
+  const StorePurchaseEnergyDailyLimitReached([
+    this.message = AppStrings.energyDailyPurchaseLimitReached,
+    this.coinPurchaseRemaining,
+    this.coinPurchaseCap,
+  ]);
 }
 
 class StorePurchaseEnergyNetworkError extends StorePurchaseEnergyResult {
@@ -324,6 +339,9 @@ class HttpStoreApiClient implements StoreApiClient {
 
       if (response.statusCode == 200) {
         final decoded = response.decodeJsonMap();
+        final rawCoinPurchase = decoded['coinPurchase'] is Map
+            ? Map<String, dynamic>.from(decoded['coinPurchase'] as Map)
+            : null;
         return StorePurchaseEnergySuccess(
           coins: (decoded['coins'] as num?)?.toInt() ?? 0,
           energy: (decoded['energy'] as num?)?.toInt() ?? 0,
@@ -336,6 +354,9 @@ class HttpStoreApiClient implements StoreApiClient {
               (decoded['serverNowMs'] as num?)?.toInt() ??
               DateTime.now().millisecondsSinceEpoch,
           pack: decoded['pack'] as String? ?? pack,
+          coinPurchaseRemaining:
+              (rawCoinPurchase?['remainingToday'] as num?)?.toInt(),
+          coinPurchaseCap: (rawCoinPurchase?['cap'] as num?)?.toInt(),
         );
       } else if (response.statusCode == 402) {
         final decoded = response.decodeJsonMap();
@@ -343,6 +364,18 @@ class HttpStoreApiClient implements StoreApiClient {
             decoded['message'] as String? ?? AppStrings.insufficientCoins;
         final coins = (decoded['coins'] as num?)?.toInt();
         return StorePurchaseEnergyNotEnoughCoins(msg, coins);
+      } else if (response.statusCode == 429) {
+        final decoded = response.decodeJsonMap();
+        final msg = decoded['message'] as String? ??
+            AppStrings.energyDailyPurchaseLimitReached;
+        final rawCoinPurchase = decoded['coinPurchase'] is Map
+            ? Map<String, dynamic>.from(decoded['coinPurchase'] as Map)
+            : null;
+        return StorePurchaseEnergyDailyLimitReached(
+          msg,
+          (rawCoinPurchase?['remainingToday'] as num?)?.toInt() ?? 0,
+          (rawCoinPurchase?['cap'] as num?)?.toInt(),
+        );
       } else if (response.statusCode == 400) {
         final decoded = response.decodeJsonMap();
         final error = decoded['error'] as String?;

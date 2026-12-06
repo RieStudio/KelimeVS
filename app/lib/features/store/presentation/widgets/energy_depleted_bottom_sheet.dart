@@ -95,7 +95,7 @@ class _EnergyDepletedBottomSheetState
     return '$mm:$ss';
   }
 
-  Future<void> _handleBuyOneEnergy(int cost) async {
+  Future<void> _handlePurchaseEnergyPack(String packId, int cost) async {
     if (_isPurchasing) return;
     if (!ensureNetworkConnected(context, ref)) return;
 
@@ -121,7 +121,7 @@ class _EnergyDepletedBottomSheetState
     setState(() => _isPurchasing = true);
     final res = await ref
         .read(storeNotifierProvider.notifier)
-        .purchaseEnergy('one');
+        .purchaseEnergy(packId);
     if (!mounted) return;
     setState(() => _isPurchasing = false);
 
@@ -129,6 +129,22 @@ class _EnergyDepletedBottomSheetState
       Navigator.of(context).pop();
       widget.onEnergyPurchased?.call();
     } else if (res is StorePurchaseEnergyNotEnoughCoins) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              res.message,
+              style: const TextStyle(
+                fontFamily: AppTextStyles.fontNunito,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            backgroundColor: AppColors.ink,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    } else if (res is StorePurchaseEnergyDailyLimitReached) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -196,17 +212,48 @@ class _EnergyDepletedBottomSheetState
   @override
   Widget build(BuildContext context) {
     final economyEnergy = ref.watch(economyConfigProvider).energy;
+    final perEnergyCost = economyEnergy.perEnergyCost > 0
+        ? economyEnergy.perEnergyCost
+        : economyEnergy.packOneCost;
     final packOne = widget.energy.packs.firstWhere(
       (p) => p.id == 'one',
       orElse: () => EnergyPack(
         id: 'one',
-        cost: economyEnergy.packOneCost,
+        cost: perEnergyCost,
         energy: 1,
       ),
     );
-    final countdownStr = _formatRemainingCountdown(
-      widget.energy.nextEnergyAtMs,
-    );
+    final packFullMatch = widget.energy.packs.where((p) => p.id == 'full');
+    final packFull = packFullMatch.isNotEmpty ? packFullMatch.first : null;
+    final missing = math.max(0, widget.energy.max - widget.energy.current);
+    final remainingToday = widget.energy.coinPurchaseRemaining;
+    final isDailyLimitReached = remainingToday != null && remainingToday <= 0;
+
+    final int fullAddAmount = packFull != null
+        ? packFull.energy
+        : (remainingToday != null
+            ? math.min(missing, remainingToday)
+            : missing);
+    final int fullCost =
+        packFull != null ? packFull.cost : fullAddAmount * perEnergyCost;
+    final bool showFullOption = missing >= 2 &&
+        fullAddAmount >= 2 &&
+        fullCost > 0 &&
+        (remainingToday == null || remainingToday >= 2);
+
+    final bool canAffordOne = widget.userCoins >= packOne.cost;
+    final bool canBuyOne = !isDailyLimitReached && canAffordOne;
+    final String? oneDisabledReason = isDailyLimitReached
+        ? AppStrings.energyDailyPurchaseLimitReached
+        : (!canAffordOne ? AppStrings.energyInsufficientCoinsShort : null);
+
+    final bool canAffordFull = widget.userCoins >= fullCost;
+    final String? fullDisabledReason =
+        !canAffordFull ? AppStrings.energyInsufficientCoinsShort : null;
+
+    final countdownStr = widget.energy.current < widget.energy.max
+        ? _formatRemainingCountdown(widget.energy.nextEnergyAtMs)
+        : '';
     final profile = ref.watch(profileProvider);
     final adRewards = profile.adRewards;
     final isOnline =
@@ -228,9 +275,10 @@ class _EnergyDepletedBottomSheetState
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Üst Çubuk: Başlık ve Kapat Butonu
             Row(
@@ -378,14 +426,51 @@ class _EnergyDepletedBottomSheetState
               const SizedBox(height: AppDimens.space12),
             ],
 
-            // Buton 1: "1 Enerji · 20 Jeton"
+            // Buton 1: "+1 Enerji · {perEnergyCost} Jeton"
             PrimaryButton(
               key: const Key('energy_sheet_buy_button'),
-              text: AppStrings.energyBuyPackAction(packOne.cost),
-              onPressed: _isPurchasing
+              text: AppStrings.energyBuyOneOption(packOne.cost),
+              onPressed: (_isPurchasing || !canBuyOne)
                   ? null
-                  : () => _handleBuyOneEnergy(packOne.cost),
+                  : () => _handlePurchaseEnergyPack('one', packOne.cost),
             ),
+            if (oneDisabledReason != null) ...[
+              const SizedBox(height: AppDimens.space4),
+              Text(
+                oneDisabledReason,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: AppTextStyles.fontNunito,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+
+            if (showFullOption) ...[
+              const SizedBox(height: AppDimens.space12),
+              PrimaryButton(
+                key: const Key('energy_sheet_buy_full_button'),
+                text: AppStrings.energyCompleteOption(fullAddAmount, fullCost),
+                onPressed: (_isPurchasing || !canAffordFull)
+                    ? null
+                    : () => _handlePurchaseEnergyPack('full', fullCost),
+              ),
+              if (fullDisabledReason != null) ...[
+                const SizedBox(height: AppDimens.space4),
+                Text(
+                  fullDisabledReason,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: AppTextStyles.fontNunito,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ],
 
             const SizedBox(height: AppDimens.space8),
 
@@ -407,6 +492,7 @@ class _EnergyDepletedBottomSheetState
             ),
           ],
         ),
+      ),
       ),
     );
   }

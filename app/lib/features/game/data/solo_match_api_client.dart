@@ -5,6 +5,7 @@ import '../../../core/config/server_config.dart';
 import '../../../core/network/auth_http_executor.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../../profile/domain/energy_state.dart';
+import '../domain/energy_breakdown.dart';
 import '../domain/reward_breakdown.dart';
 
 /// Solo maç sonucunun sunucuya iletilmesi için gerekli istek gövdesi.
@@ -73,6 +74,7 @@ class SubmitSoloMatchSuccess extends SubmitSoloMatchResult {
   final int coinsAwarded;
   final int coins;
   final RewardBreakdown? rewardBreakdown;
+  final EnergyBreakdown? energyBreakdown;
   final EnergyState? energy;
   final List<String> unlockedAchievements;
 
@@ -85,6 +87,7 @@ class SubmitSoloMatchSuccess extends SubmitSoloMatchResult {
     this.coinsAwarded = 0,
     this.coins = 0,
     this.rewardBreakdown,
+    this.energyBreakdown,
     this.energy,
     this.unlockedAchievements = const [],
   });
@@ -174,6 +177,8 @@ class HttpSoloMatchApiClient implements SoloMatchApiClient {
         final coins = (decoded['coins'] as num?)?.toInt() ?? 0;
         final rewardBreakdown =
             RewardBreakdown.tryParse(decoded['rewardBreakdown']);
+        final energyBreakdown =
+            EnergyBreakdown.tryParse(decoded['energyBreakdown']);
         final energyJson = decoded['energy'] as Map<String, dynamic>?;
         final energy = energyJson != null ? EnergyState.fromJson(energyJson) : null;
         final rawAchievements = decoded['unlockedAchievements'] as List<dynamic>?;
@@ -189,6 +194,7 @@ class HttpSoloMatchApiClient implements SoloMatchApiClient {
           coinsAwarded: coinsAwarded,
           coins: coins,
           rewardBreakdown: rewardBreakdown,
+          energyBreakdown: energyBreakdown,
           energy: energy,
           unlockedAchievements: unlocked,
         );

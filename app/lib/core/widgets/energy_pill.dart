@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/profile/domain/energy_state.dart';
+import '../strings/app_strings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
@@ -23,8 +24,9 @@ class EnergyPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasOverflow = current > max;
     final content = Semantics(
-      label: '$current / $max Enerji',
+      label: AppStrings.energyPillSemantics(current, max),
       button: onTap != null,
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -32,9 +34,14 @@ class EnergyPill extends StatelessWidget {
           vertical: AppDimens.space6,
         ),
         decoration: BoxDecoration(
-          color: AppColors.card,
+          color: hasOverflow
+              ? AppColors.coin.withValues(alpha: 0.25)
+              : AppColors.card,
           borderRadius: AppDimens.borderRadiusFull,
-          border: Border.all(color: AppColors.ink, width: AppDimens.borderThin),
+          border: Border.all(
+            color: hasOverflow ? AppColors.primary : AppColors.ink,
+            width: AppDimens.borderThin,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -45,12 +52,12 @@ class EnergyPill extends StatelessWidget {
             const SizedBox(width: AppDimens.space6),
             // Sayı
             Text(
-              '$current',
-              style: const TextStyle(
+              hasOverflow ? '$current/$max' : '$current',
+              style: TextStyle(
                 fontFamily: AppTextStyles.fontFredoka,
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
-                color: AppColors.ink,
+                color: hasOverflow ? AppColors.primary : AppColors.ink,
                 height: 1.0,
               ),
             ),
