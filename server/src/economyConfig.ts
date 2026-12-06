@@ -38,6 +38,19 @@ export interface EconomyEnv {
   readonly AD_REWARD_COINS_AMOUNT?: string;
   readonly AD_REWARD_COINS_DAILY_CAP?: string;
   readonly AD_REWARD_MIN_INTERVAL_SECONDS?: string;
+  readonly AD_REWARD_TOTAL_DAILY_CAP?: string;
+  readonly AD_WIN_DOUBLE_DAILY_CAP?: string;
+  readonly AD_LOSS_BREATH_DAILY_CAP?: string;
+  readonly AD_WALL_ENERGY_DAILY_CAP?: string;
+  readonly AD_STORE_COINS_DAILY_CAP?: string;
+  readonly AD_WALL_ENERGY_AMOUNT?: string;
+  readonly AD_STORE_COINS_AMOUNT?: string;
+  readonly AD_LOSS_BREATH_COINS?: string;
+  readonly AD_LOSS_BREATH_ENERGY?: string;
+  readonly AD_WIN_DOUBLE_MAX_COINS?: string;
+  readonly AD_MIN_VIEW_SECONDS?: string;
+  readonly AD_TOKEN_TTL_SECONDS?: string;
+  readonly AD_MATCH_WINDOW_SECONDS?: string;
   readonly LEADERBOARD_PAIR_WIN_CAP?: string;
 }
 
@@ -81,11 +94,28 @@ export interface EconomyConfig {
   };
   readonly ads: {
     readonly enabled: boolean;
+    readonly minIntervalSeconds: number;
+    readonly totalDailyCap: number;
+    readonly placements: {
+      readonly win_double: number;
+      readonly loss_breath: number;
+      readonly wall_energy: number;
+      readonly store_coins: number;
+    };
+    readonly amounts: {
+      readonly wallEnergy: number;
+      readonly storeCoins: number;
+      readonly lossBreathCoins: number;
+      readonly lossBreathEnergy: number;
+      readonly winDoubleMaxCoins: number;
+    };
+    readonly minViewSeconds: number;
+    readonly tokenTtlSeconds: number;
+    readonly matchWindowSeconds: number;
     readonly energyAmount: number;
     readonly energyDailyCap: number;
     readonly coinsAmount: number;
     readonly coinsDailyCap: number;
-    readonly minIntervalSeconds: number;
   };
   readonly powerups: {
     readonly extraTimeCost: number;
@@ -140,11 +170,28 @@ export interface PublicEconomyConfig {
   };
   readonly ads: {
     readonly enabled: boolean;
+    readonly minIntervalSeconds: number;
+    readonly totalDailyCap: number;
+    readonly placements: {
+      readonly win_double: number;
+      readonly loss_breath: number;
+      readonly wall_energy: number;
+      readonly store_coins: number;
+    };
+    readonly amounts: {
+      readonly wallEnergy: number;
+      readonly storeCoins: number;
+      readonly lossBreathCoins: number;
+      readonly lossBreathEnergy: number;
+      readonly winDoubleMaxCoins: number;
+    };
+    readonly minViewSeconds: number;
+    readonly tokenTtlSeconds: number;
+    readonly matchWindowSeconds: number;
     readonly energyAmount: number;
     readonly energyDailyCap: number;
     readonly coinsAmount: number;
     readonly coinsDailyCap: number;
-    readonly minIntervalSeconds: number;
   };
   readonly powerups: {
     readonly extraTimeCost: number;
@@ -195,11 +242,28 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
   },
   ads: {
     enabled: true,
-    energyAmount: 1,
-    energyDailyCap: 10,
-    coinsAmount: 15,
-    coinsDailyCap: 10,
-    minIntervalSeconds: 60,
+    minIntervalSeconds: 45,
+    totalDailyCap: 10,
+    placements: {
+      win_double: 4,
+      loss_breath: 3,
+      wall_energy: 4,
+      store_coins: 2,
+    },
+    amounts: {
+      wallEnergy: 2,
+      storeCoins: 20,
+      lossBreathCoins: 10,
+      lossBreathEnergy: 1,
+      winDoubleMaxCoins: 24,
+    },
+    minViewSeconds: 12,
+    tokenTtlSeconds: 600,
+    matchWindowSeconds: 600,
+    energyAmount: 2,
+    energyDailyCap: 4,
+    coinsAmount: 20,
+    coinsDailyCap: 2,
   },
   powerups: {
     extraTimeCost: 30,
@@ -283,6 +347,22 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
   const packFullCost = parseNonNegativeInt(
     env.ENERGY_PACK_FULL_COST,
     perEnergyCost * energyMax
+  );
+  const wallEnergyAmount = parsePositiveInt(
+    env.AD_WALL_ENERGY_AMOUNT ?? env.AD_REWARD_ENERGY_AMOUNT,
+    ECONOMY_CONFIG_DEFAULTS.ads.amounts.wallEnergy
+  );
+  const storeCoinsAmount = parsePositiveInt(
+    env.AD_STORE_COINS_AMOUNT ?? env.AD_REWARD_COINS_AMOUNT,
+    ECONOMY_CONFIG_DEFAULTS.ads.amounts.storeCoins
+  );
+  const wallEnergyDailyCap = parseNonNegativeInt(
+    env.AD_WALL_ENERGY_DAILY_CAP ?? env.AD_REWARD_ENERGY_DAILY_CAP,
+    ECONOMY_CONFIG_DEFAULTS.ads.placements.wall_energy
+  );
+  const storeCoinsDailyCap = parseNonNegativeInt(
+    env.AD_STORE_COINS_DAILY_CAP ?? env.AD_REWARD_COINS_DAILY_CAP,
+    ECONOMY_CONFIG_DEFAULTS.ads.placements.store_coins
   );
   return {
     version: ECONOMY_CONFIG_DEFAULTS.version,
@@ -381,26 +461,58 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
     },
     ads: {
       enabled: parseAdsEnabled(env.AD_REWARDS_ENABLED),
-      energyAmount: parsePositiveInt(
-        env.AD_REWARD_ENERGY_AMOUNT,
-        ECONOMY_CONFIG_DEFAULTS.ads.energyAmount
-      ),
-      energyDailyCap: parseNonNegativeInt(
-        env.AD_REWARD_ENERGY_DAILY_CAP,
-        ECONOMY_CONFIG_DEFAULTS.ads.energyDailyCap
-      ),
-      coinsAmount: parsePositiveInt(
-        env.AD_REWARD_COINS_AMOUNT,
-        ECONOMY_CONFIG_DEFAULTS.ads.coinsAmount
-      ),
-      coinsDailyCap: parseNonNegativeInt(
-        env.AD_REWARD_COINS_DAILY_CAP,
-        ECONOMY_CONFIG_DEFAULTS.ads.coinsDailyCap
-      ),
       minIntervalSeconds: parseNonNegativeInt(
         env.AD_REWARD_MIN_INTERVAL_SECONDS,
         ECONOMY_CONFIG_DEFAULTS.ads.minIntervalSeconds
       ),
+      totalDailyCap: parseNonNegativeInt(
+        env.AD_REWARD_TOTAL_DAILY_CAP,
+        ECONOMY_CONFIG_DEFAULTS.ads.totalDailyCap
+      ),
+      placements: {
+        win_double: parseNonNegativeInt(
+          env.AD_WIN_DOUBLE_DAILY_CAP,
+          ECONOMY_CONFIG_DEFAULTS.ads.placements.win_double
+        ),
+        loss_breath: parseNonNegativeInt(
+          env.AD_LOSS_BREATH_DAILY_CAP,
+          ECONOMY_CONFIG_DEFAULTS.ads.placements.loss_breath
+        ),
+        wall_energy: wallEnergyDailyCap,
+        store_coins: storeCoinsDailyCap,
+      },
+      amounts: {
+        wallEnergy: wallEnergyAmount,
+        storeCoins: storeCoinsAmount,
+        lossBreathCoins: parsePositiveInt(
+          env.AD_LOSS_BREATH_COINS,
+          ECONOMY_CONFIG_DEFAULTS.ads.amounts.lossBreathCoins
+        ),
+        lossBreathEnergy: parsePositiveInt(
+          env.AD_LOSS_BREATH_ENERGY,
+          ECONOMY_CONFIG_DEFAULTS.ads.amounts.lossBreathEnergy
+        ),
+        winDoubleMaxCoins: parsePositiveInt(
+          env.AD_WIN_DOUBLE_MAX_COINS,
+          ECONOMY_CONFIG_DEFAULTS.ads.amounts.winDoubleMaxCoins
+        ),
+      },
+      minViewSeconds: parseNonNegativeInt(
+        env.AD_MIN_VIEW_SECONDS,
+        ECONOMY_CONFIG_DEFAULTS.ads.minViewSeconds
+      ),
+      tokenTtlSeconds: parsePositiveInt(
+        env.AD_TOKEN_TTL_SECONDS,
+        ECONOMY_CONFIG_DEFAULTS.ads.tokenTtlSeconds
+      ),
+      matchWindowSeconds: parsePositiveInt(
+        env.AD_MATCH_WINDOW_SECONDS,
+        ECONOMY_CONFIG_DEFAULTS.ads.matchWindowSeconds
+      ),
+      energyAmount: wallEnergyAmount,
+      energyDailyCap: wallEnergyDailyCap,
+      coinsAmount: storeCoinsAmount,
+      coinsDailyCap: storeCoinsDailyCap,
     },
     powerups: {
       extraTimeCost: parseNonNegativeInt(
@@ -456,11 +568,17 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
     },
     ads: {
       enabled: config.ads.enabled,
-      energyAmount: config.ads.energyAmount,
-      energyDailyCap: config.ads.energyDailyCap,
-      coinsAmount: config.ads.coinsAmount,
-      coinsDailyCap: config.ads.coinsDailyCap,
       minIntervalSeconds: config.ads.minIntervalSeconds,
+      totalDailyCap: config.ads.totalDailyCap,
+      placements: config.ads.placements,
+      amounts: config.ads.amounts,
+      minViewSeconds: config.ads.minViewSeconds,
+      tokenTtlSeconds: config.ads.tokenTtlSeconds,
+      matchWindowSeconds: config.ads.matchWindowSeconds,
+      energyAmount: config.ads.amounts.wallEnergy,
+      energyDailyCap: config.ads.placements.wall_energy,
+      coinsAmount: config.ads.amounts.storeCoins,
+      coinsDailyCap: config.ads.placements.store_coins,
     },
     powerups: {
       extraTimeCost: config.powerups.extraTimeCost,

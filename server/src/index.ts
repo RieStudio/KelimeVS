@@ -1,5 +1,11 @@
 import { authenticateRequest, authenticateAuth, type AuthEnv, type AuthContext } from './auth';
-import { isValidAdClaimId, type AdRewardsEnv } from './adRewards';
+import {
+  isValidAdClaimId,
+  isValidAdPlacement,
+  isValidAdToken,
+  type AdRewardKind,
+  type AdRewardsEnv,
+} from './adRewards';
 import type { EnergyEnv } from './energy';
 import {
   getExtraTimeConfig,
@@ -740,7 +746,140 @@ export default {
       }
     }
 
-    // Ödüllü reklam talebi: POST /ads/reward (Faz 2: istemci beyanı + günlük sınır; SSV sonra)
+    // Ödüllü reklam oturumu başlatma: POST /ads/start
+    if (request.method === 'POST' && pathname === '/ads/start') {
+      const uid = await authenticateRequest(request, env);
+      if (!uid) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      let rawBody = '';
+      try {
+        rawBody = await request.text();
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz istek gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (new TextEncoder().encode(rawBody).byteLength > 4096) {
+        return new Response(
+          JSON.stringify({ error: 'payload_too_large', message: 'İstek gövdesi 4 KB sınırını aşıyor' }),
+          { status: 413, headers: jsonHeaders }
+        );
+      }
+
+      let body: { placement?: unknown; matchId?: unknown; rewardKind?: unknown };
+      try {
+        body = JSON.parse(rawBody) as { placement?: unknown; matchId?: unknown; rewardKind?: unknown };
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (!isValidAdPlacement(body?.placement)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_placement', message: 'Geçersiz reklam yeri' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (
+        body?.rewardKind !== undefined &&
+        body.rewardKind !== 'coins' &&
+        body.rewardKind !== 'energy'
+      ) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_reward_kind', message: "rewardKind 'coins' veya 'energy' olmalıdır" }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.startAdSession({
+          placement: body.placement,
+          matchId: typeof body?.matchId === 'string' ? body.matchId : undefined,
+          rewardKind: body?.rewardKind as AdRewardKind | undefined,
+          uid,
+        });
+
+        if (!res.ok) {
+          if (res.error === 'ads_disabled') {
+            return new Response(
+              JSON.stringify({ error: 'ads_disabled', message: 'Ödüllü reklamlar şu anda aktif değil' }),
+              { status: 503, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'energy_full' || res.error === 'already_claimed') {
+            return new Response(
+              JSON.stringify({ error: res.error }),
+              { status: 409, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'too_soon') {
+            return new Response(
+              JSON.stringify({
+                error: 'too_soon',
+                message: 'Lütfen yeni bir reklam ödülü için biraz bekle',
+                retryAfterSeconds: res.retryAfterSeconds,
+                nextClaimAtMs: res.nextClaimAtMs,
+              }),
+              { status: 429, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'daily_limit_reached') {
+            return new Response(
+              JSON.stringify({
+                error: 'daily_limit_reached',
+                message: 'Bugünkü reklam ödülü sınırına ulaştın',
+              }),
+              { status: 429, headers: jsonHeaders }
+            );
+          }
+          return new Response(
+            JSON.stringify({ error: res.error }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            token: res.token,
+            expiresAtMs: res.expiresAtMs,
+            placement: res.placement,
+          }),
+          { status: 200, headers: jsonHeaders }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Ödüllü reklam talebi: POST /ads/reward (token oturumu veya geriye uyumlu type+claimId)
     if (request.method === 'POST' && pathname === '/ads/reward') {
       const uid = await authenticateRequest(request, env);
       if (!uid) {
@@ -767,9 +906,14 @@ export default {
         );
       }
 
-      let body: { type?: unknown; claimId?: unknown };
+      let body: { token?: unknown; rewardKind?: unknown; type?: unknown; claimId?: unknown };
       try {
-        body = JSON.parse(rawBody) as { type?: unknown; claimId?: unknown };
+        body = JSON.parse(rawBody) as {
+          token?: unknown;
+          rewardKind?: unknown;
+          type?: unknown;
+          claimId?: unknown;
+        };
       } catch {
         return new Response(
           JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
@@ -777,21 +921,41 @@ export default {
         );
       }
 
-      if (body?.type !== 'energy' && body?.type !== 'coins') {
-        return new Response(
-          JSON.stringify({ error: 'invalid_type', message: "type alanı 'energy' veya 'coins' olmalıdır" }),
-          { status: 400, headers: jsonHeaders }
-        );
-      }
+      const hasToken = body?.token !== undefined;
+      if (hasToken) {
+        if (!isValidAdToken(body.token)) {
+          return new Response(
+            JSON.stringify({ error: 'invalid_token', message: 'Geçersiz reklam oturumu' }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+        if (
+          body?.rewardKind !== undefined &&
+          body.rewardKind !== 'coins' &&
+          body.rewardKind !== 'energy'
+        ) {
+          return new Response(
+            JSON.stringify({ error: 'invalid_reward_kind', message: "rewardKind 'coins' veya 'energy' olmalıdır" }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+      } else {
+        if (body?.type !== 'energy' && body?.type !== 'coins') {
+          return new Response(
+            JSON.stringify({ error: 'invalid_type', message: "type alanı 'energy' veya 'coins' olmalıdır" }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
 
-      if (!isValidAdClaimId(body?.claimId)) {
-        return new Response(
-          JSON.stringify({
-            error: 'invalid_claim_id',
-            message: 'claimId 8-64 karakter uzunluğunda [A-Za-z0-9_-] olmalıdır',
-          }),
-          { status: 400, headers: jsonHeaders }
-        );
+        if (!isValidAdClaimId(body?.claimId)) {
+          return new Response(
+            JSON.stringify({
+              error: 'invalid_claim_id',
+              message: 'claimId 8-64 karakter uzunluğunda [A-Za-z0-9_-] olmalıdır',
+            }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
       }
 
       try {
@@ -803,11 +967,19 @@ export default {
           );
         }
 
-        const res = await profileStub.claimAdReward({
-          type: body.type,
-          claimId: body.claimId,
-          uid,
-        });
+        const res = await profileStub.claimAdReward(
+          hasToken
+            ? {
+                token: body.token as string,
+                rewardKind: body.rewardKind as AdRewardKind | undefined,
+                uid,
+              }
+            : {
+                type: body.type as 'energy' | 'coins',
+                claimId: body.claimId as string,
+                uid,
+              }
+        );
 
         if (!res.ok) {
           if (res.error === 'ads_disabled') {
@@ -820,6 +992,21 @@ export default {
             return new Response(
               JSON.stringify({ error: 'energy_full', message: 'Enerjin zaten dolu' }),
               { status: 409, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'already_claimed') {
+            return new Response(
+              JSON.stringify({ error: 'already_claimed' }),
+              { status: 409, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'too_early') {
+            return new Response(
+              JSON.stringify({
+                error: 'too_early',
+                retryAfterSeconds: res.retryAfterSeconds,
+              }),
+              { status: 429, headers: jsonHeaders }
             );
           }
           if (res.error === 'too_soon') {

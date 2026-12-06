@@ -745,8 +745,8 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         ['energy', -1, 5, 'energy_spend'],
         ['coins', -30, 74, 'energy_purchase'],
         ['energy', 1, 6, 'energy_purchase'],
-        ['coins', 15, 89, 'ad_reward_coins'],
-        ['coins', 50, 139, 'admin_grant'],
+        ['coins', 20, 94, 'ad_store_coins'],
+        ['coins', 50, 144, 'admin_grant'],
         ['energy', -3, 3, 'admin_grant'],
       ]);
     });
@@ -836,7 +836,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         { reason: 'first_win_bonus', delta: 20, ref_id: 'idem_m1' },
         { reason: 'energy_win_refund', delta: 1, ref_id: 'idem_m1' },
         { reason: 'energy_spend', delta: -1, ref_id: ticket.matchId },
-        { reason: 'ad_reward_coins', delta: 15, ref_id: 'idem_claim_1' },
+        { reason: 'ad_store_coins', delta: 20, ref_id: 'idem_claim_1' },
       ]);
     });
 
@@ -908,7 +908,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       expect(refs).toContain('prune_trigger_claim');
 
       const prof = await profileDO.getProfile(uid, 12, false, nowMs + 1000);
-      expect(prof.coins).toBe(115);
+      expect(prof.coins).toBe(120);
     });
 
     it('6. GET /admin/ledger: yetkisiz 401 döner, yetkili son N satır ve toplamları döner', async () => {

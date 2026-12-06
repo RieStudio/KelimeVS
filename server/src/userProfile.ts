@@ -36,14 +36,15 @@ import {
   type EnergyCoinPurchaseInfo,
 } from './energy';
 import {
-  getAdRewardCoinsAmount,
-  getAdRewardCoinsDailyCap,
+  AD_PLACEMENTS,
   getAdRewardDayKey,
-  getAdRewardEnergyAmount,
-  getAdRewardEnergyDailyCap,
   getAdRewardMinIntervalSeconds,
   isAdRewardsEnabled,
   isValidAdClaimId,
+  isValidAdPlacement,
+  isValidAdToken,
+  type AdPlacement,
+  type AdRewardKind,
   type AdRewardType,
   type AdRewardsStatus,
 } from './adRewards';
@@ -208,14 +209,42 @@ export interface UserProfileData {
   readonly adRewards?: AdRewardsStatus;
 }
 
+export type StartAdSessionResult =
+  | {
+      readonly ok: true;
+      readonly token: string;
+      readonly expiresAtMs: number;
+      readonly placement: AdPlacement;
+    }
+  | {
+      readonly ok: false;
+      readonly error:
+        | 'ads_disabled'
+        | 'invalid_placement'
+        | 'too_soon'
+        | 'daily_limit_reached'
+        | 'energy_full'
+        | 'match_required'
+        | 'match_not_eligible'
+        | 'match_window_expired'
+        | 'already_claimed'
+        | 'invalid_reward_kind';
+      readonly retryAfterSeconds?: number;
+      readonly nextClaimAtMs?: number | null;
+      readonly adRewards?: AdRewardsStatus;
+    };
+
 export type ClaimAdRewardResult =
   | {
       readonly ok: true;
-      readonly type: AdRewardType;
+      readonly type?: AdRewardType;
+      readonly placement: AdPlacement;
       readonly granted: boolean;
       readonly alreadyProcessed?: boolean;
+      readonly reward: { readonly coins: number; readonly energy: number };
       readonly coins: number;
       readonly energy: EnergyState;
+      readonly adRewards: AdRewardsStatus;
       readonly remainingToday: { readonly energy: number; readonly coins: number };
       readonly nextClaimAtMs: number | null;
     }
@@ -225,12 +254,21 @@ export type ClaimAdRewardResult =
         | 'ads_disabled'
         | 'invalid_type'
         | 'invalid_claim_id'
+        | 'invalid_token'
+        | 'token_expired'
+        | 'too_early'
         | 'too_soon'
         | 'daily_limit_reached'
-        | 'energy_full';
+        | 'energy_full'
+        | 'match_required'
+        | 'match_not_eligible'
+        | 'match_window_expired'
+        | 'already_claimed'
+        | 'invalid_reward_kind';
       readonly retryAfterSeconds?: number;
       readonly remainingToday?: { readonly energy: number; readonly coins: number };
       readonly nextClaimAtMs?: number | null;
+      readonly adRewards?: AdRewardsStatus;
     };
 
 export interface MatchRewardResult {
@@ -357,6 +395,11 @@ export const LEDGER_REASONS = [
   'energy_purchase',
   'ad_reward_coins',
   'ad_reward_energy',
+  'ad_win_double',
+  'ad_loss_breath_coins',
+  'ad_loss_breath_energy',
+  'ad_wall_energy',
+  'ad_store_coins',
   'admin_grant',
   'retired_frame_refund',
 ] as const;
@@ -551,6 +594,23 @@ export class UserProfile extends DurableObject<Env> {
         reward_type TEXT NOT NULL,
         amount INTEGER NOT NULL,
         created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS ad_sessions (
+        token TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        placement TEXT NOT NULL,
+        ref_id TEXT,
+        issued_at INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        result_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS ad_match_claims (
+        match_id TEXT NOT NULL,
+        placement TEXT NOT NULL,
+        claimed_at INTEGER NOT NULL,
+        PRIMARY KEY (match_id, placement)
       );
     `);
 
@@ -937,6 +997,8 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM solo_tickets;
       DELETE FROM ad_rewards_daily;
       DELETE FROM processed_ad_rewards;
+      DELETE FROM ad_sessions;
+      DELETE FROM ad_match_claims;
       DELETE FROM economy_ledger;
       DELETE FROM daily_progress;
     `);
@@ -5727,12 +5789,8 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   private getAdRewardsStatusInternal(nowMs: number): AdRewardsStatus {
-    const enabled = isAdRewardsEnabled(this.env);
-    const energyCap = getAdRewardEnergyDailyCap(this.env);
-    const coinsCap = getAdRewardCoinsDailyCap(this.env);
-    const energyAmount = getAdRewardEnergyAmount(this.env);
-    const coinsAmount = getAdRewardCoinsAmount(this.env);
-    const minIntervalMs = getAdRewardMinIntervalSeconds(this.env) * 1000;
+    const adsCfg = getEconomyConfig(this.env).ads;
+    const minIntervalMs = adsCfg.minIntervalSeconds * 1000;
     const dayKey = getAdRewardDayKey(nowMs);
 
     const dailyRows = this.ctx.storage.sql
@@ -5742,12 +5800,44 @@ export class UserProfile extends DurableObject<Env> {
       )
       .toArray();
 
-    let energyUsed = 0;
-    let coinsUsed = 0;
+    const usedByPlacement: Record<AdPlacement, number> = {
+      win_double: 0,
+      loss_breath: 0,
+      wall_energy: 0,
+      store_coins: 0,
+    };
+
     for (const r of dailyRows) {
-      if (r.reward_type === 'energy') energyUsed = Number(r.count ?? 0);
-      if (r.reward_type === 'coins') coinsUsed = Number(r.count ?? 0);
+      const count = Number(r.count ?? 0);
+      if (isValidAdPlacement(r.reward_type)) {
+        usedByPlacement[r.reward_type] = count;
+      }
     }
+
+    const totalUsed = AD_PLACEMENTS.reduce(
+      (sum, p) => sum + usedByPlacement[p],
+      0
+    );
+    const totalRemaining = Math.max(0, adsCfg.totalDailyCap - totalUsed);
+
+    const placements = {
+      win_double: {
+        remaining: Math.max(0, adsCfg.placements.win_double - usedByPlacement.win_double),
+        cap: adsCfg.placements.win_double,
+      },
+      loss_breath: {
+        remaining: Math.max(0, adsCfg.placements.loss_breath - usedByPlacement.loss_breath),
+        cap: adsCfg.placements.loss_breath,
+      },
+      wall_energy: {
+        remaining: Math.max(0, adsCfg.placements.wall_energy - usedByPlacement.wall_energy),
+        cap: adsCfg.placements.wall_energy,
+      },
+      store_coins: {
+        remaining: Math.max(0, adsCfg.placements.store_coins - usedByPlacement.store_coins),
+        cap: adsCfg.placements.store_coins,
+      },
+    };
 
     const lastRows = this.ctx.storage.sql
       .exec<{ last_created_at: number | null }>(
@@ -5765,18 +5855,22 @@ export class UserProfile extends DurableObject<Env> {
         : null;
 
     return {
-      enabled,
-      energy: {
-        remaining: Math.max(0, energyCap - energyUsed),
-        cap: energyCap,
-      },
-      coins: {
-        remaining: Math.max(0, coinsCap - coinsUsed),
-        cap: coinsCap,
-      },
+      enabled: adsCfg.enabled,
+      energy: placements.wall_energy,
+      coins: placements.store_coins,
       nextClaimAtMs,
-      energyAmount,
-      coinsAmount,
+      energyAmount: adsCfg.amounts.wallEnergy,
+      coinsAmount: adsCfg.amounts.storeCoins,
+      totalRemaining,
+      totalCap: adsCfg.totalDailyCap,
+      placements,
+      amounts: {
+        wallEnergy: adsCfg.amounts.wallEnergy,
+        storeCoins: adsCfg.amounts.storeCoins,
+        lossBreathCoins: adsCfg.amounts.lossBreathCoins,
+        lossBreathEnergy: adsCfg.amounts.lossBreathEnergy,
+      },
+      minViewSeconds: adsCfg.minViewSeconds,
     };
   }
 
@@ -5854,12 +5948,289 @@ export class UserProfile extends DurableObject<Env> {
     };
   }
 
+  private verifyMatchAdEligibilityInTransaction(params: {
+    readonly placement: 'win_double' | 'loss_breath';
+    readonly matchId: string | null | undefined;
+    readonly nowMs: number;
+  }):
+    | { readonly ok: true; readonly coinsAmount?: number }
+    | {
+        readonly ok: false;
+        readonly error:
+          | 'match_required'
+          | 'match_not_eligible'
+          | 'match_window_expired'
+          | 'already_claimed';
+      } {
+    const matchId = typeof params.matchId === 'string' ? params.matchId.trim() : '';
+    if (!matchId) {
+      return { ok: false, error: 'match_required' };
+    }
+
+    const existingClaim = this.ctx.storage.sql
+      .exec<{ match_id: string }>(
+        'SELECT match_id FROM ad_match_claims WHERE match_id = ? AND placement = ? LIMIT 1',
+        matchId,
+        params.placement
+      )
+      .toArray();
+    if (existingClaim.length > 0) {
+      return { ok: false, error: 'already_claimed' };
+    }
+
+    const adsCfg = getEconomyConfig(this.env).ads;
+    const reasons =
+      params.placement === 'win_double'
+        ? "('match_win', 'solo_win', 'match_disconnect_win')"
+        : "('match_loss', 'solo_loss')";
+
+    const row = this.ctx.storage.sql
+      .exec<{ delta: number; created_at: number }>(
+        `SELECT delta, created_at FROM economy_ledger
+         WHERE currency = 'coins' AND ref_id = ? AND reason IN ${reasons}
+         ORDER BY id DESC LIMIT 1`,
+        matchId
+      )
+      .toArray()[0];
+
+    if (!row) {
+      return { ok: false, error: 'match_not_eligible' };
+    }
+
+    const ageMs = params.nowMs - Number(row.created_at);
+    if (ageMs > adsCfg.matchWindowSeconds * 1000) {
+      return { ok: false, error: 'match_window_expired' };
+    }
+
+    if (params.placement === 'win_double') {
+      const coinsAmount = Math.min(
+        adsCfg.amounts.winDoubleMaxCoins,
+        Math.max(0, Number(row.delta))
+      );
+      if (coinsAmount <= 0) {
+        return { ok: false, error: 'match_not_eligible' };
+      }
+      return { ok: true, coinsAmount };
+    }
+
+    return { ok: true };
+  }
+
+  private checkEnergyNotFullInTransaction(nowMs: number): boolean {
+    const maxEnergy = getEnergyMax(this.env);
+    const regenMinutes = getEnergyRegenMinutes(this.env);
+    const energyRows = this.ctx.storage.sql
+      .exec<{ energy?: number; energy_updated_at?: number }>(
+        'SELECT energy, energy_updated_at FROM profiles LIMIT 1'
+      )
+      .toArray();
+
+    const savedEnergy =
+      energyRows.length > 0 &&
+      energyRows[0].energy !== undefined &&
+      energyRows[0].energy !== null
+        ? Number(energyRows[0].energy)
+        : maxEnergy;
+    const savedUpdatedAt =
+      energyRows.length > 0 &&
+      energyRows[0].energy_updated_at !== undefined &&
+      energyRows[0].energy_updated_at !== null
+        ? Number(energyRows[0].energy_updated_at)
+        : 0;
+
+    const regen = calculateRegeneratedEnergy(
+      savedEnergy,
+      savedUpdatedAt,
+      nowMs,
+      maxEnergy,
+      regenMinutes
+    );
+
+    return regen.current < maxEnergy;
+  }
+
+  private addAdEnergyInTransaction(params: {
+    readonly addAmount: number;
+    readonly reason: LedgerReason;
+    readonly refId: string;
+    readonly nowMs: number;
+  }): { readonly ok: true; readonly gained: number } | { readonly ok: false; readonly error: 'energy_full' } {
+    const maxEnergy = getEnergyMax(this.env);
+    const regenMinutes = getEnergyRegenMinutes(this.env);
+    const energyRows = this.ctx.storage.sql
+      .exec<{ energy?: number; energy_updated_at?: number }>(
+        'SELECT energy, energy_updated_at FROM profiles LIMIT 1'
+      )
+      .toArray();
+
+    const savedEnergy =
+      energyRows.length > 0 &&
+      energyRows[0].energy !== undefined &&
+      energyRows[0].energy !== null
+        ? Number(energyRows[0].energy)
+        : maxEnergy;
+    const savedUpdatedAt =
+      energyRows.length > 0 &&
+      energyRows[0].energy_updated_at !== undefined &&
+      energyRows[0].energy_updated_at !== null
+        ? Number(energyRows[0].energy_updated_at)
+        : 0;
+
+    const regen = calculateRegeneratedEnergy(
+      savedEnergy,
+      savedUpdatedAt,
+      params.nowMs,
+      maxEnergy,
+      regenMinutes
+    );
+
+    if (regen.current >= maxEnergy) {
+      return { ok: false, error: 'energy_full' };
+    }
+
+    const newEnergy = Math.min(maxEnergy, regen.current + params.addAmount);
+    const newUpdatedAtMs = newEnergy >= maxEnergy ? params.nowMs : regen.updatedAtMs;
+    this.ctx.storage.sql.exec(
+      'UPDATE profiles SET energy = ?, energy_updated_at = ?',
+      newEnergy,
+      newUpdatedAtMs
+    );
+    const gained = newEnergy - regen.current;
+    this.recordLedgerEntry(
+      'energy',
+      gained,
+      newEnergy,
+      params.reason,
+      params.refId,
+      params.nowMs
+    );
+    return { ok: true, gained };
+  }
+
   /**
-   * Ödüllü reklam talebini (istemci beyanı + günlük sınır + bekleme süresi) atomik olarak işler.
+   * Ödüllü reklam oturumu başlatır (nonce token üretir ve ön kontrolleri yapar).
+   */
+  async startAdSession(params: {
+    readonly placement: AdPlacement;
+    readonly matchId?: string;
+    readonly rewardKind?: AdRewardKind;
+    readonly uid?: string;
+    readonly nowMs?: number;
+  }): Promise<StartAdSessionResult> {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    if (!isValidAdPlacement(params.placement)) {
+      return { ok: false, error: 'invalid_placement' };
+    }
+
+    const profile = await this.getProfile(params.uid, 0, undefined, nowMs);
+    const effectiveUid = profile.uid;
+
+    return this.runInTransaction(() => {
+      const adsCfg = getEconomyConfig(this.env).ads;
+      if (!adsCfg.enabled) {
+        return { ok: false, error: 'ads_disabled' };
+      }
+
+      const status = this.getAdRewardsStatusInternal(nowMs);
+      if (status.nextClaimAtMs !== null && status.nextClaimAtMs > nowMs) {
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((status.nextClaimAtMs - nowMs) / 1000)
+        );
+        return {
+          ok: false,
+          error: 'too_soon',
+          retryAfterSeconds,
+          nextClaimAtMs: status.nextClaimAtMs,
+          adRewards: status,
+        };
+      }
+
+      const placementQuota = status.placements[params.placement];
+      if (status.totalRemaining <= 0 || placementQuota.remaining <= 0) {
+        return {
+          ok: false,
+          error: 'daily_limit_reached',
+          adRewards: status,
+        };
+      }
+
+      if (params.placement === 'win_double' || params.placement === 'loss_breath') {
+        const elig = this.verifyMatchAdEligibilityInTransaction({
+          placement: params.placement,
+          matchId: params.matchId,
+          nowMs,
+        });
+        if (!elig.ok) {
+          return { ok: false, error: elig.error, adRewards: status };
+        }
+        if (
+          params.placement === 'loss_breath' &&
+          params.rewardKind === 'energy' &&
+          !this.checkEnergyNotFullInTransaction(nowMs)
+        ) {
+          return { ok: false, error: 'energy_full', adRewards: status };
+        }
+      } else if (
+        params.placement === 'wall_energy' &&
+        !this.checkEnergyNotFullInTransaction(nowMs)
+      ) {
+        return { ok: false, error: 'energy_full', adRewards: status };
+      }
+
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      let rand = '';
+      for (let i = 0; i < 24; i++) {
+        rand += chars[bytes[i] % chars.length];
+      }
+      const token = `ad_${rand}`;
+      const expiresAtMs = nowMs + adsCfg.tokenTtlSeconds * 1000;
+      const refId =
+        typeof params.matchId === 'string' && params.matchId.trim().length > 0
+          ? params.matchId.trim()
+          : null;
+
+      this.ctx.storage.sql.exec(
+        'INSERT INTO ad_sessions (token, uid, placement, ref_id, issued_at, used) VALUES (?, ?, ?, ?, ?, 0)',
+        token,
+        effectiveUid,
+        params.placement,
+        refId,
+        nowMs
+      );
+
+      // Süresi geçmiş eski oturumları temizle
+      this.ctx.storage.sql.exec(
+        'DELETE FROM ad_sessions WHERE issued_at < ?',
+        nowMs - adsCfg.tokenTtlSeconds * 2000
+      );
+
+      return {
+        ok: true,
+        token,
+        expiresAtMs,
+        placement: params.placement,
+      };
+    });
+  }
+
+  /**
+   * Ödüllü reklam talebini hem yeni nonce token (`{ token, rewardKind? }`)
+   * hem de geriye dönük uyumlu eski biçim (`{ type, claimId }`) ile atomik olarak işler.
    */
   async claimAdReward(params: {
-    readonly type: AdRewardType;
-    readonly claimId: string;
+    readonly token?: string;
+    readonly rewardKind?: AdRewardKind;
+    readonly type?: AdRewardType;
+    readonly claimId?: string;
     readonly uid?: string;
     readonly nowMs?: number;
   }): Promise<ClaimAdRewardResult> {
@@ -5870,49 +6241,145 @@ export class UserProfile extends DurableObject<Env> {
       throw new Error('account_deleted');
     }
 
-    if (params.type !== 'energy' && params.type !== 'coins') {
-      return { ok: false, error: 'invalid_type' };
-    }
-
-    if (!isValidAdClaimId(params.claimId)) {
-      return { ok: false, error: 'invalid_claim_id' };
+    const isTokenFlow = params.token !== undefined;
+    if (isTokenFlow) {
+      if (!isValidAdToken(params.token)) {
+        return { ok: false, error: 'invalid_token' };
+      }
+    } else {
+      if (params.type !== 'energy' && params.type !== 'coins') {
+        return { ok: false, error: 'invalid_type' };
+      }
+      if (!isValidAdClaimId(params.claimId)) {
+        return { ok: false, error: 'invalid_claim_id' };
+      }
     }
 
     const profile = await this.getProfile(params.uid, 0, undefined, nowMs);
     const effectiveUid = profile.uid;
 
     return this.runInTransaction(() => {
-      if (!isAdRewardsEnabled(this.env)) {
+      const adsCfg = getEconomyConfig(this.env).ads;
+      if (!adsCfg.enabled) {
         return { ok: false, error: 'ads_disabled' };
       }
 
-      const existing = this.ctx.storage.sql
-        .exec<{ reward_type: string; amount: number }>(
-          'SELECT reward_type, amount FROM processed_ad_rewards WHERE reward_id = ? LIMIT 1',
-          params.claimId
-        )
-        .toArray();
+      let placement: AdPlacement;
+      let matchId: string | null = null;
+      let idempotencyKey: string;
 
-      if (existing.length > 0) {
-        const coinRows = this.ctx.storage.sql
-          .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+      if (isTokenFlow) {
+        const session = this.ctx.storage.sql
+          .exec<{
+            token: string;
+            uid: string;
+            placement: string;
+            ref_id: string | null;
+            issued_at: number;
+            used: number;
+            result_json: string | null;
+          }>(
+            'SELECT token, uid, placement, ref_id, issued_at, used, result_json FROM ad_sessions WHERE token = ? LIMIT 1',
+            params.token!
+          )
+          .toArray()[0];
+
+        if (!session || session.uid !== effectiveUid || !isValidAdPlacement(session.placement)) {
+          return { ok: false, error: 'invalid_token' };
+        }
+
+        if (session.used === 1) {
+          let prevReward = { coins: 0, energy: 0 };
+          if (session.result_json) {
+            try {
+              const parsed = JSON.parse(session.result_json) as {
+                coins?: number;
+                energy?: number;
+              };
+              prevReward = {
+                coins: Number(parsed.coins ?? 0),
+                energy: Number(parsed.energy ?? 0),
+              };
+            } catch {}
+          }
+          const coinRows = this.ctx.storage.sql
+            .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+            .toArray();
+          const currentCoins = coinRows.length > 0 ? Number(coinRows[0].coins) : 0;
+          const energyState = this.buildEnergyStateInTransaction(effectiveUid, nowMs);
+          const status = this.getAdRewardsStatusInternal(nowMs);
+          return {
+            ok: true,
+            placement: session.placement,
+            granted: false,
+            alreadyProcessed: true,
+            reward: prevReward,
+            coins: currentCoins,
+            energy: energyState,
+            adRewards: status,
+            remainingToday: {
+              energy: status.energy.remaining,
+              coins: status.coins.remaining,
+            },
+            nextClaimAtMs: status.nextClaimAtMs,
+          };
+        }
+
+        if (nowMs > Number(session.issued_at) + adsCfg.tokenTtlSeconds * 1000) {
+          return { ok: false, error: 'token_expired' };
+        }
+
+        const minViewMs = adsCfg.minViewSeconds * 1000;
+        if (minViewMs > 0 && nowMs - Number(session.issued_at) < minViewMs) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((Number(session.issued_at) + minViewMs - nowMs) / 1000)
+          );
+          return { ok: false, error: 'too_early', retryAfterSeconds };
+        }
+
+        placement = session.placement;
+        matchId = session.ref_id;
+        idempotencyKey = session.token;
+      } else {
+        placement = params.type === 'energy' ? 'wall_energy' : 'store_coins';
+        idempotencyKey = params.claimId!;
+
+        const existing = this.ctx.storage.sql
+          .exec<{ reward_type: string; amount: number }>(
+            'SELECT reward_type, amount FROM processed_ad_rewards WHERE reward_id = ? LIMIT 1',
+            idempotencyKey
+          )
           .toArray();
-        const currentCoins = coinRows.length > 0 ? Number(coinRows[0].coins) : 0;
-        const energyState = this.buildEnergyStateInTransaction(effectiveUid, nowMs);
-        const status = this.getAdRewardsStatusInternal(nowMs);
-        return {
-          ok: true,
-          type: params.type,
-          granted: false,
-          alreadyProcessed: true,
-          coins: currentCoins,
-          energy: energyState,
-          remainingToday: {
-            energy: status.energy.remaining,
-            coins: status.coins.remaining,
-          },
-          nextClaimAtMs: status.nextClaimAtMs,
-        };
+
+        if (existing.length > 0) {
+          const coinRows = this.ctx.storage.sql
+            .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+            .toArray();
+          const currentCoins = coinRows.length > 0 ? Number(coinRows[0].coins) : 0;
+          const energyState = this.buildEnergyStateInTransaction(effectiveUid, nowMs);
+          const status = this.getAdRewardsStatusInternal(nowMs);
+          const prevAmt = Number(existing[0].amount ?? 0);
+          return {
+            ok: true,
+            type: params.type,
+            placement,
+            granted: false,
+            alreadyProcessed: true,
+            reward:
+              params.type === 'energy'
+                ? { coins: 0, energy: prevAmt }
+                : { coins: prevAmt, energy: 0 },
+            coins: currentCoins,
+            energy: energyState,
+            adRewards: status,
+            remainingToday: {
+              energy: status.energy.remaining,
+              coins: status.coins.remaining,
+            },
+            nextClaimAtMs: status.nextClaimAtMs,
+          };
+        }
       }
 
       const statusBefore = this.getAdRewardsStatusInternal(nowMs);
@@ -5926,14 +6393,12 @@ export class UserProfile extends DurableObject<Env> {
           error: 'too_soon',
           retryAfterSeconds,
           nextClaimAtMs: statusBefore.nextClaimAtMs,
+          adRewards: statusBefore,
         };
       }
 
-      const remainingForType =
-        params.type === 'energy'
-          ? statusBefore.energy.remaining
-          : statusBefore.coins.remaining;
-      if (remainingForType <= 0) {
+      const placementQuota = statusBefore.placements[placement];
+      if (statusBefore.totalRemaining <= 0 || placementQuota.remaining <= 0) {
         return {
           ok: false,
           error: 'daily_limit_reached',
@@ -5941,98 +6406,148 @@ export class UserProfile extends DurableObject<Env> {
             energy: statusBefore.energy.remaining,
             coins: statusBefore.coins.remaining,
           },
+          adRewards: statusBefore,
         };
       }
 
-      const dayKey = getAdRewardDayKey(nowMs);
-      let grantedAmount = 0;
+      let coinsDelta = 0;
+      let energyDelta = 0;
+      const ledgerRefId = matchId ? `${idempotencyKey}:${matchId}` : idempotencyKey;
 
-      if (params.type === 'energy') {
-        const maxEnergy = getEnergyMax(this.env);
-        const regenMinutes = getEnergyRegenMinutes(this.env);
-        const energyRows = this.ctx.storage.sql
-          .exec<{ energy?: number; energy_updated_at?: number }>(
-            'SELECT energy, energy_updated_at FROM profiles LIMIT 1'
-          )
-          .toArray();
-
-        const savedEnergy =
-          energyRows.length > 0 &&
-          energyRows[0].energy !== undefined &&
-          energyRows[0].energy !== null
-            ? Number(energyRows[0].energy)
-            : maxEnergy;
-        const savedUpdatedAt =
-          energyRows.length > 0 &&
-          energyRows[0].energy_updated_at !== undefined &&
-          energyRows[0].energy_updated_at !== null
-            ? Number(energyRows[0].energy_updated_at)
-            : 0;
-
-        const regen = calculateRegeneratedEnergy(
-          savedEnergy,
-          savedUpdatedAt,
+      if (placement === 'win_double') {
+        const elig = this.verifyMatchAdEligibilityInTransaction({
+          placement: 'win_double',
+          matchId,
           nowMs,
-          maxEnergy,
-          regenMinutes
-        );
-
-        if (regen.current >= maxEnergy) {
-          return { ok: false, error: 'energy_full' };
+        });
+        if (!elig.ok) {
+          return { ok: false, error: elig.error, adRewards: statusBefore };
         }
-
-        const addAmount = getAdRewardEnergyAmount(this.env);
-        const newEnergy = Math.min(maxEnergy, regen.current + addAmount);
-        const newUpdatedAtMs = newEnergy >= maxEnergy ? nowMs : regen.updatedAtMs;
-        this.ctx.storage.sql.exec(
-          'UPDATE profiles SET energy = ?, energy_updated_at = ?',
-          newEnergy,
-          newUpdatedAtMs
-        );
-        grantedAmount = newEnergy - regen.current;
-        this.recordLedgerEntry(
-          'energy',
-          grantedAmount,
-          newEnergy,
-          'ad_reward_energy',
-          params.claimId,
-          nowMs
-        );
-      } else {
-        grantedAmount = getAdRewardCoinsAmount(this.env);
+        coinsDelta = elig.coinsAmount ?? 0;
         this.ctx.storage.sql.exec(
           'UPDATE profiles SET coins = coins + ?',
-          grantedAmount
+          coinsDelta
         );
         const coinRows = this.ctx.storage.sql
           .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
           .toArray();
-        const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : grantedAmount;
+        const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : coinsDelta;
         this.recordLedgerEntry(
           'coins',
-          grantedAmount,
+          coinsDelta,
           balanceAfter,
-          'ad_reward_coins',
-          params.claimId,
+          'ad_win_double',
+          ledgerRefId,
+          nowMs
+        );
+      } else if (placement === 'loss_breath') {
+        if (params.rewardKind !== 'coins' && params.rewardKind !== 'energy') {
+          return { ok: false, error: 'invalid_reward_kind', adRewards: statusBefore };
+        }
+        const elig = this.verifyMatchAdEligibilityInTransaction({
+          placement: 'loss_breath',
+          matchId,
+          nowMs,
+        });
+        if (!elig.ok) {
+          return { ok: false, error: elig.error, adRewards: statusBefore };
+        }
+        if (params.rewardKind === 'energy') {
+          const energyRes = this.addAdEnergyInTransaction({
+            addAmount: adsCfg.amounts.lossBreathEnergy,
+            reason: 'ad_loss_breath_energy',
+            refId: ledgerRefId,
+            nowMs,
+          });
+          if (!energyRes.ok) {
+            return { ok: false, error: energyRes.error, adRewards: statusBefore };
+          }
+          energyDelta = energyRes.gained;
+        } else {
+          coinsDelta = adsCfg.amounts.lossBreathCoins;
+          this.ctx.storage.sql.exec(
+            'UPDATE profiles SET coins = coins + ?',
+            coinsDelta
+          );
+          const coinRows = this.ctx.storage.sql
+            .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+            .toArray();
+          const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : coinsDelta;
+          this.recordLedgerEntry(
+            'coins',
+            coinsDelta,
+            balanceAfter,
+            'ad_loss_breath_coins',
+            ledgerRefId,
+            nowMs
+          );
+        }
+      } else if (placement === 'wall_energy') {
+        const energyRes = this.addAdEnergyInTransaction({
+          addAmount: adsCfg.amounts.wallEnergy,
+          reason: 'ad_wall_energy',
+          refId: ledgerRefId,
+          nowMs,
+        });
+        if (!energyRes.ok) {
+          return { ok: false, error: energyRes.error, adRewards: statusBefore };
+        }
+        energyDelta = energyRes.gained;
+      } else {
+        coinsDelta = adsCfg.amounts.storeCoins;
+        this.ctx.storage.sql.exec(
+          'UPDATE profiles SET coins = coins + ?',
+          coinsDelta
+        );
+        const coinRows = this.ctx.storage.sql
+          .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+          .toArray();
+        const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : coinsDelta;
+        this.recordLedgerEntry(
+          'coins',
+          coinsDelta,
+          balanceAfter,
+          'ad_store_coins',
+          ledgerRefId,
           nowMs
         );
       }
+
       this.pruneEconomyLedgerIfDue(nowMs);
 
+      const dayKey = getAdRewardDayKey(nowMs);
       this.ctx.storage.sql.exec(
         `INSERT INTO ad_rewards_daily (day_key, reward_type, count) VALUES (?, ?, 1)
          ON CONFLICT(day_key, reward_type) DO UPDATE SET count = count + 1`,
         dayKey,
-        params.type
+        placement
       );
 
+      if ((placement === 'win_double' || placement === 'loss_breath') && matchId) {
+        this.ctx.storage.sql.exec(
+          'INSERT OR IGNORE INTO ad_match_claims (match_id, placement, claimed_at) VALUES (?, ?, ?)',
+          matchId,
+          placement,
+          nowMs
+        );
+      }
+
+      const grantedAmount = coinsDelta > 0 ? coinsDelta : energyDelta;
       this.ctx.storage.sql.exec(
         'INSERT INTO processed_ad_rewards (reward_id, reward_type, amount, created_at) VALUES (?, ?, ?, ?)',
-        params.claimId,
-        params.type,
+        idempotencyKey,
+        placement,
         grantedAmount,
         nowMs
       );
+
+      if (isTokenFlow) {
+        this.ctx.storage.sql.exec(
+          'UPDATE ad_sessions SET used = 1, result_json = ? WHERE token = ?',
+          JSON.stringify({ coins: coinsDelta, energy: energyDelta }),
+          idempotencyKey
+        );
+      }
 
       this.ctx.storage.sql.exec(
         `DELETE FROM processed_ad_rewards
@@ -6056,10 +6571,13 @@ export class UserProfile extends DurableObject<Env> {
 
       return {
         ok: true,
-        type: params.type,
+        ...(params.type ? { type: params.type } : {}),
+        placement,
         granted: true,
+        reward: { coins: coinsDelta, energy: energyDelta },
         coins: updatedCoins,
         energy: updatedEnergy,
+        adRewards: updatedStatus,
         remainingToday: {
           energy: updatedStatus.energy.remaining,
           coins: updatedStatus.coins.remaining,

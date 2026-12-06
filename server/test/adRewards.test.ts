@@ -155,7 +155,7 @@ describe('Ad Rewards DO & HTTP API', () => {
       nowMs,
     });
 
-    expect(res).toEqual({ ok: false, error: 'energy_full' });
+    expect(res).toMatchObject({ ok: false, error: 'energy_full' });
 
     const me = await profile.getProfile('u1', 0, false, nowMs);
     expect(me.adRewards?.energy.remaining).toBe(10);
@@ -238,7 +238,7 @@ describe('Ad Rewards DO & HTTP API', () => {
       nowMs: nowMs + 15_000,
     });
 
-    expect(tooSoon).toEqual({
+    expect(tooSoon).toMatchObject({
       ok: false,
       error: 'too_soon',
       retryAfterSeconds: 45,
@@ -366,7 +366,11 @@ describe('Ad Rewards DO & HTTP API', () => {
 
   it('budama: processed_ad_rewards max 100 kayıt, ad_rewards_daily 7 günden eski günleri siler', async () => {
     const { ctx, db } = createMockCtx();
-    const env = createTestEnv({ AD_REWARD_COINS_DAILY_CAP: '200', AD_REWARD_MIN_INTERVAL_SECONDS: '0' });
+    const env = createTestEnv({
+      AD_REWARD_TOTAL_DAILY_CAP: '200',
+      AD_REWARD_COINS_DAILY_CAP: '200',
+      AD_REWARD_MIN_INTERVAL_SECONDS: '0',
+    });
     const profile = new UserProfile(ctx, env);
     const baseMs = Date.UTC(2026, 10, 25, 12, 0, 0);
 
