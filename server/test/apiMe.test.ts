@@ -979,9 +979,23 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
       expect(body.economy).toEqual({
         version: 1,
         coins: {
-          win: 30,
-          loss: 5,
-          disconnectWin: 30,
+          win: 24,
+          loss: 12,
+          disconnectWin: 24,
+          drawCoins: 6,
+          firstWinBonus: 20,
+          streak3Bonus: 10,
+          streak5Bonus: 15,
+          streakBonusDailyCap: 25,
+          comebackBonus: 8,
+          comebackDailyCap: 2,
+          comebackMinLosses: 2,
+          tempo: {
+            fullMatches: 15,
+            reducedMatches: 30,
+            reducedPercent: 70,
+            floorPercent: 40,
+          },
         },
         energy: {
           max: 5,

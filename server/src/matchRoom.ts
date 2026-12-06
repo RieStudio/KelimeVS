@@ -26,6 +26,7 @@ import {
   type SerializedMatchState,
 } from './storage';
 import type { MatchRewardOutcome, SpendCoinsResult } from './userProfile';
+import type { RewardBreakdown } from './matchReward';
 import { resolveDisplayName } from './displayName';
 import type { Env } from './index';
 import { getEconomyConfig } from './economyConfig';
@@ -56,6 +57,7 @@ export interface MatchRoomInitParams {
 export interface PlayerRewardInfo {
   readonly coinsAwarded: number;
   readonly coins: number;
+  readonly rewardBreakdown?: RewardBreakdown;
   readonly unlockedAchievements?: readonly string[];
 }
 
@@ -1111,6 +1113,7 @@ export class MatchRoom extends DurableObject<Env> {
         p1Reward = {
           coinsAwarded: r1.coinsAwarded,
           coins: r1.coins,
+          ...(r1.rewardBreakdown !== undefined ? { rewardBreakdown: r1.rewardBreakdown } : {}),
           ...(r1.unlockedAchievements && r1.unlockedAchievements.length > 0
             ? { unlockedAchievements: r1.unlockedAchievements }
             : {}),
@@ -1139,6 +1142,7 @@ export class MatchRoom extends DurableObject<Env> {
         p2Reward = {
           coinsAwarded: r2.coinsAwarded,
           coins: r2.coins,
+          ...(r2.rewardBreakdown !== undefined ? { rewardBreakdown: r2.rewardBreakdown } : {}),
           ...(r2.unlockedAchievements && r2.unlockedAchievements.length > 0
             ? { unlockedAchievements: r2.unlockedAchievements }
             : {}),
@@ -2084,6 +2088,9 @@ export class MatchRoom extends DurableObject<Env> {
         ? {
             coinsAwarded: playerReward.coinsAwarded,
             coins: playerReward.coins,
+            ...(playerReward.rewardBreakdown !== undefined
+              ? { rewardBreakdown: playerReward.rewardBreakdown }
+              : {}),
             ...(playerReward.unlockedAchievements && playerReward.unlockedAchievements.length > 0
               ? { unlockedAchievements: playerReward.unlockedAchievements }
               : {}),

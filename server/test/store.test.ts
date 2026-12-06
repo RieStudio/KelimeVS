@@ -1056,20 +1056,20 @@ describe('Store & Avatar Frames - Server Tests', () => {
         .toArray();
       expect(dailyRows.length).toBe(0);
 
-      // Kullanıcı ranked maç kazansın (+30 jeton)
+      // Kullanıcı ranked maç kazansın (+24 taban + 20 ilk galibiyet bonusu = 44 jeton)
       const matchReward = await profile.applyMatchReward({
         matchId: 'm_after_migration',
         outcome: 'win',
         uid,
       });
-      expect(matchReward.coinsAwarded).toBe(30);
+      expect(matchReward.coinsAwarded).toBe(44);
 
-      // daily_coins tablosunda sadece maç kazancı (30) görünmeli
+      // daily_coins tablosunda sadece maç kazancı (44) görünmeli
       const dailyRowsAfter = ctx.storage.sql
         .exec<{ day_key: string; earned: number }>('SELECT day_key, earned FROM daily_coins')
         .toArray();
       expect(dailyRowsAfter.length).toBe(1);
-      expect(dailyRowsAfter[0].earned).toBe(30);
+      expect(dailyRowsAfter[0].earned).toBe(44);
     });
 
     it('7. Emekli çerçeveye sahip olmayan kullanıcıda geçiş çalışmaz, frameMigration dönmez', async () => {

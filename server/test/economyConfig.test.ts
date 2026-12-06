@@ -14,10 +14,24 @@ describe('economyConfig', () => {
       timezone: 'Europe/Istanbul',
       coins: {
         startCoins: 100,
-        winCoins: 30,
-        lossCoins: 5,
-        disconnectWinCoins: 30,
+        winCoins: 24,
+        lossCoins: 12,
+        disconnectWinCoins: 24,
         disconnectLossCoins: 0,
+        drawCoins: 6,
+        firstWinBonus: 20,
+        streak3Bonus: 10,
+        streak5Bonus: 15,
+        streakBonusDailyCap: 25,
+        comebackBonus: 8,
+        comebackDailyCap: 2,
+        comebackMinLosses: 2,
+        tempo: {
+          fullMatches: 15,
+          reducedMatches: 30,
+          reducedPercent: 70,
+          floorPercent: 40,
+        },
         dailyMatchCap: null,
       },
       energy: {
@@ -80,8 +94,8 @@ describe('economyConfig', () => {
     });
 
     expect(cfg.coins.startCoins).toBe(100);
-    expect(cfg.coins.winCoins).toBe(30);
-    expect(cfg.coins.lossCoins).toBe(5);
+    expect(cfg.coins.winCoins).toBe(24);
+    expect(cfg.coins.lossCoins).toBe(12);
     expect(cfg.energy).toEqual({
       enabled: false,
       max: 5,
@@ -155,6 +169,20 @@ describe('economyConfig', () => {
         win: 24,
         loss: 12,
         disconnectWin: 24,
+        drawCoins: 6,
+        firstWinBonus: 20,
+        streak3Bonus: 10,
+        streak5Bonus: 15,
+        streakBonusDailyCap: 25,
+        comebackBonus: 8,
+        comebackDailyCap: 2,
+        comebackMinLosses: 2,
+        tempo: {
+          fullMatches: 15,
+          reducedMatches: 30,
+          reducedPercent: 70,
+          floorPercent: 40,
+        },
       },
       energy: {
         max: 6,

@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { getEconomyConfig } from './economyConfig';
+import { computeMatchReward, type MatchCoinOutcome, type RewardBreakdown } from './matchReward';
 import { getIstanbulDayKey } from './weekInfo';
 import { validateNickname, isGuestPatternNickname } from './engine/nicknameValidator';
 import { generateGuestNickname, resolveDisplayName } from './displayName';
@@ -153,6 +154,7 @@ export interface ApplyBotMatchRewardResult {
   readonly alreadyProcessed?: boolean;
   readonly coinsAwarded?: number;
   readonly coins?: number;
+  readonly rewardBreakdown?: RewardBreakdown;
   readonly energy: EnergyState;
   readonly unlockedAchievements: readonly string[];
 }
@@ -230,6 +232,7 @@ export type ClaimAdRewardResult =
 export interface MatchRewardResult {
   readonly coinsAwarded: number;
   readonly coins: number;
+  readonly rewardBreakdown?: RewardBreakdown;
   readonly nickname?: string | null;
   readonly alreadyProcessed?: boolean;
   readonly unlockedAchievements?: readonly string[];
@@ -326,6 +329,9 @@ export const LEDGER_REASONS = [
   'match_draw',
   'match_disconnect_win',
   'match_disconnect_loss',
+  'first_win_bonus',
+  'streak_bonus',
+  'comeback_bonus',
   'solo_win',
   'solo_loss',
   'solo_forfeit',
@@ -559,6 +565,13 @@ export class UserProfile extends DurableObject<Env> {
       );
     }
 
+    const hasLossStreak = profileCols.some((c) => c.name === 'loss_streak');
+    if (!hasLossStreak) {
+      this.ctx.storage.sql.exec(
+        'ALTER TABLE profiles ADD COLUMN loss_streak INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+
     const hasCorrectAnswers = profileCols.some((c) => c.name === 'correct_answers');
     if (!hasCorrectAnswers) {
       this.ctx.storage.sql.exec(
@@ -780,6 +793,15 @@ export class UserProfile extends DurableObject<Env> {
 
       CREATE INDEX IF NOT EXISTS idx_economy_ledger_created_at
         ON economy_ledger(created_at);
+
+      CREATE TABLE IF NOT EXISTS daily_progress (
+        day_key TEXT PRIMARY KEY,
+        matches_counted INTEGER NOT NULL DEFAULT 0,
+        first_win_claimed INTEGER NOT NULL DEFAULT 0,
+        streak_bonus_coins INTEGER NOT NULL DEFAULT 0,
+        comeback_count INTEGER NOT NULL DEFAULT 0,
+        draw_count INTEGER NOT NULL DEFAULT 0
+      );
     `);
 
     this.initialized = true;
@@ -878,6 +900,7 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM ad_rewards_daily;
       DELETE FROM processed_ad_rewards;
       DELETE FROM economy_ledger;
+      DELETE FROM daily_progress;
     `);
 
     // Tombstone kaydı ekle veya güncelle
@@ -1534,8 +1557,9 @@ export class UserProfile extends DurableObject<Env> {
         correct_answers: number;
         current_streak: number | null;
         max_streak: number | null;
+        loss_streak: number | null;
       }>(
-        'SELECT uid, played, won, lost, correct_answers, current_streak, max_streak FROM profiles LIMIT 1'
+        'SELECT uid, played, won, lost, correct_answers, current_streak, max_streak, loss_streak FROM profiles LIMIT 1'
       )
       .toArray();
 
@@ -1546,12 +1570,16 @@ export class UserProfile extends DurableObject<Env> {
     const prof = profRows[0];
     const curStreak = prof.current_streak ?? 0;
     const maxStreak = prof.max_streak ?? 0;
+    const curLossStreak = prof.loss_streak ?? 0;
 
     let newCurrentStreak = curStreak;
+    let newLossStreak = curLossStreak;
     if (params.isWin) {
       newCurrentStreak = curStreak + 1;
+      newLossStreak = 0;
     } else if (params.isLoss) {
       newCurrentStreak = 0;
+      newLossStreak = curLossStreak + 1;
     }
     const newMaxStreak = Math.max(maxStreak, newCurrentStreak);
 
@@ -1571,6 +1599,7 @@ export class UserProfile extends DurableObject<Env> {
            correct_answers = ?,
            current_streak = ?,
            max_streak = ?,
+           loss_streak = ?,
            achievements_initialized = 1
        WHERE uid = ?`,
       newPlayed,
@@ -1579,6 +1608,7 @@ export class UserProfile extends DurableObject<Env> {
       newCorrectAnswers,
       newCurrentStreak,
       newMaxStreak,
+      newLossStreak,
       prof.uid
     );
 
@@ -1675,57 +1705,35 @@ export class UserProfile extends DurableObject<Env> {
       };
     }
 
-    // 2-3. Jeton ödülü ve günlük tavan hesabı
+    // 2. Jeton ödülü ve sayaçları tek atomik transaction içinde hesapla & uygula
     const nowMs = Date.now();
-    const { actualCoinsAwarded, dayKey } = this.calculateMatchCoins(params.outcome, nowMs);
+    const dayKey = getIstanbulDayKey(nowMs);
 
     const isWin =
       params.outcome === 'win' || params.outcome === 'win_by_opponent_disconnect';
     const isLoss =
       params.outcome === 'loss' || params.outcome === 'loss_by_disconnect';
     const correctCount = Math.max(0, params.correctAnswers ?? 0);
+    const matchReason: LedgerReason =
+      params.outcome === 'win'
+        ? 'match_win'
+        : params.outcome === 'loss'
+          ? 'match_loss'
+          : params.outcome === 'win_by_opponent_disconnect'
+            ? 'match_disconnect_win'
+            : 'match_disconnect_loss';
 
-    // 4-6. Atomik SQLite işlemi (tüm yazmalar tek transactionSync içinde, processed_matches en sonda)
-    const counterRes = this.runInTransaction(() => {
-      // 4. Günlük kazanç sayacını güncelle
-      this.ctx.storage.sql.exec(
-        `INSERT INTO daily_coins (day_key, earned) VALUES (?, ?)
-         ON CONFLICT(day_key) DO UPDATE SET earned = earned + ?`,
+    const txRes = this.runInTransaction(() => {
+      const rewardRes = this.applyMatchCoinRewardInTransaction({
+        uid: profile.uid,
+        matchId: params.matchId,
+        outcome: params.outcome,
+        baseReason: matchReason,
+        nowMs,
         dayKey,
-        actualCoinsAwarded,
-        actualCoinsAwarded
-      );
+      });
 
-      // Bakiyeyi güncelle
-      this.ctx.storage.sql.exec(
-        'UPDATE profiles SET coins = coins + ? WHERE uid = ?',
-        actualCoinsAwarded,
-        profile.uid
-      );
-      const coinRows = this.ctx.storage.sql
-        .exec<{ coins: number }>('SELECT coins FROM profiles WHERE uid = ? LIMIT 1', profile.uid)
-        .toArray();
-      const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : profile.coins + actualCoinsAwarded;
-      const matchReason: LedgerReason =
-        params.outcome === 'win'
-          ? 'match_win'
-          : params.outcome === 'loss'
-            ? 'match_loss'
-            : params.outcome === 'win_by_opponent_disconnect'
-              ? 'match_disconnect_win'
-              : 'match_disconnect_loss';
-      this.recordLedgerEntry(
-        'coins',
-        actualCoinsAwarded,
-        balanceAfter,
-        matchReason,
-        params.matchId,
-        nowMs
-      );
-      this.pruneEconomyLedgerIfDue(nowMs);
-
-      // 5. İstatistikleri, seriyi ve başarımları uygula
-      const res = this.applyResultToCounters({
+      const counterRes = this.applyResultToCounters({
         matchId: params.matchId,
         isWin,
         isLoss,
@@ -1734,14 +1742,14 @@ export class UserProfile extends DurableObject<Env> {
         nowMs,
       });
 
-      // 6. İŞLEMİN EN SONUNDA: İşlenen maçı kaydet
+      // İŞLEMİN EN SONUNDA: İşlenen maçı kaydet
       this.ctx.storage.sql.exec(
         `INSERT INTO processed_matches (match_id, applied_at, outcome, coins_awarded)
          VALUES (?, ?, ?, ?)`,
         params.matchId,
         nowMs,
         params.outcome,
-        actualCoinsAwarded
+        rewardRes.total
       );
 
       // Son 100 maçı koruyup daha eskilerini temizle
@@ -1752,63 +1760,180 @@ export class UserProfile extends DurableObject<Env> {
         )
       `);
 
-      return res;
+      this.pruneEconomyLedgerIfDue(nowMs);
+
+      return {
+        counterRes,
+        rewardRes,
+      };
     });
 
-    // 7. Güncel bakiyeyi oku
+    // Güncel bakiyeyi oku
     const updatedProfile = await this.getProfile();
     return {
-      coinsAwarded: actualCoinsAwarded,
+      coinsAwarded: txRes.rewardRes.total,
       coins: updatedProfile.coins,
+      rewardBreakdown: txRes.rewardRes.breakdown,
       nickname: updatedProfile.nickname,
-      unlockedAchievements: counterRes.unlockedAchievements,
+      unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };
   }
 
   /**
-   * Online ve solo maçlar için taban jeton ödülü ve günlük tavanı (DAILY_MATCH_COIN_CAP) ortak hesaplar.
+   * Online ve solo maçlar için Ekonomi v2 jeton ödüllerini, daily_progress sayaçlarını
+   * ve bileşen bazlı defter satırlarını mevcut SQLite transaction'ı içinde uygular.
    */
-  private calculateMatchCoins(
-    outcome: MatchRewardOutcome,
-    nowMs = Date.now()
-  ): { actualCoinsAwarded: number; dayKey: string } {
-    const { coins } = getEconomyConfig(this.env);
-    let baseReward = 0;
-    switch (outcome) {
-      case 'win': {
-        baseReward = coins.winCoins;
-        break;
-      }
-      case 'loss': {
-        baseReward = coins.lossCoins;
-        break;
-      }
-      case 'win_by_opponent_disconnect': {
-        baseReward = coins.disconnectWinCoins;
-        break;
-      }
-      case 'loss_by_disconnect': {
-        baseReward = coins.disconnectLossCoins;
-        break;
-      }
+  private applyMatchCoinRewardInTransaction(params: {
+    readonly uid: string;
+    readonly matchId: string;
+    readonly outcome: MatchCoinOutcome;
+    readonly isShortSoloLoss?: boolean;
+    readonly baseReason: LedgerReason;
+    readonly nowMs: number;
+    readonly dayKey: string;
+  }): { readonly total: number; readonly breakdown: RewardBreakdown } {
+    const coinsCfg = getEconomyConfig(this.env).coins;
+
+    const profRow = this.ctx.storage.sql
+      .exec<{
+        coins: number;
+        current_streak: number | null;
+        loss_streak: number | null;
+      }>('SELECT coins, current_streak, loss_streak FROM profiles WHERE uid = ? LIMIT 1', params.uid)
+      .toArray()[0];
+
+    const prevCoins = profRow ? Number(profRow.coins) : 0;
+    const prevStreak = profRow?.current_streak ?? 0;
+    const prevLossStreak = profRow?.loss_streak ?? 0;
+
+    const isVerifiedWin =
+      params.outcome === 'win' || params.outcome === 'win_by_opponent_disconnect';
+    const newCurrentStreak = isVerifiedWin ? prevStreak + 1 : 0;
+
+    const progressRow = this.ctx.storage.sql
+      .exec<{
+        matches_counted: number;
+        first_win_claimed: number;
+        streak_bonus_coins: number;
+        comeback_count: number;
+      }>(
+        'SELECT matches_counted, first_win_claimed, streak_bonus_coins, comeback_count FROM daily_progress WHERE day_key = ? LIMIT 1',
+        params.dayKey
+      )
+      .toArray()[0];
+
+    const dailyCoinsRow = this.ctx.storage.sql
+      .exec<DailyCoinsRow>(
+        'SELECT day_key, earned FROM daily_coins WHERE day_key = ? LIMIT 1',
+        params.dayKey
+      )
+      .toArray()[0];
+
+    const computed = computeMatchReward({
+      outcome: params.outcome,
+      isShortSoloLoss: params.isShortSoloLoss,
+      coinsConfig: coinsCfg,
+      matchesCountedTodayBefore: progressRow?.matches_counted ?? 0,
+      firstWinClaimedToday: (progressRow?.first_win_claimed ?? 0) === 1,
+      streakBonusCoinsToday: progressRow?.streak_bonus_coins ?? 0,
+      comebackCountToday: progressRow?.comeback_count ?? 0,
+      newCurrentStreak,
+      previousLossStreak: prevLossStreak,
+      earnedTodayInDailyCoins: dailyCoinsRow?.earned ?? 0,
+    });
+
+    if (computed.total > 0) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO daily_coins (day_key, earned) VALUES (?, ?)
+         ON CONFLICT(day_key) DO UPDATE SET earned = earned + ?`,
+        params.dayKey,
+        computed.total,
+        computed.total
+      );
+
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET coins = coins + ? WHERE uid = ?',
+        computed.total,
+        params.uid
+      );
     }
 
-    const dayKey = getIstanbulDayKey(nowMs);
-    const dailyCursor = this.ctx.storage.sql.exec<DailyCoinsRow>(
-      'SELECT day_key, earned FROM daily_coins WHERE day_key = ? LIMIT 1',
-      dayKey
-    );
-    const dailyRows = dailyCursor.toArray();
-    const currentEarnedToday = dailyRows.length > 0 ? dailyRows[0].earned : 0;
+    if (computed.countsTowardDailyTempo) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO daily_progress (day_key, matches_counted, first_win_claimed, streak_bonus_coins, comeback_count, draw_count)
+         VALUES (?, 1, ?, ?, ?, 0)
+         ON CONFLICT(day_key) DO UPDATE SET
+           matches_counted = matches_counted + 1,
+           first_win_claimed = CASE WHEN first_win_claimed = 1 OR excluded.first_win_claimed = 1 THEN 1 ELSE 0 END,
+           streak_bonus_coins = streak_bonus_coins + excluded.streak_bonus_coins,
+           comeback_count = comeback_count + excluded.comeback_count`,
+        params.dayKey,
+        computed.claimedFirstWin ? 1 : 0,
+        computed.breakdown.streak,
+        computed.usedComeback ? 1 : 0
+      );
 
-    if (coins.dailyMatchCap === null) {
-      return { actualCoinsAwarded: baseReward, dayKey };
+      const cutoffDayKey = getIstanbulDayKey(
+        params.nowMs - 7 * 24 * 60 * 60 * 1000
+      );
+      this.ctx.storage.sql.exec(
+        'DELETE FROM daily_progress WHERE day_key < ?',
+        cutoffDayKey
+      );
     }
 
-    const remainingCap = Math.max(0, coins.dailyMatchCap - currentEarnedToday);
+    // Bileşen bazlı ardışık ledger satırları
+    let runningBalance = prevCoins;
+    const { base, firstWin, streak, comeback } = computed.breakdown;
+    if (base > 0) {
+      runningBalance += base;
+      this.recordLedgerEntry(
+        'coins',
+        base,
+        runningBalance,
+        params.baseReason,
+        params.matchId,
+        params.nowMs
+      );
+    }
+    if (firstWin > 0) {
+      runningBalance += firstWin;
+      this.recordLedgerEntry(
+        'coins',
+        firstWin,
+        runningBalance,
+        'first_win_bonus',
+        params.matchId,
+        params.nowMs
+      );
+    }
+    if (streak > 0) {
+      runningBalance += streak;
+      this.recordLedgerEntry(
+        'coins',
+        streak,
+        runningBalance,
+        'streak_bonus',
+        params.matchId,
+        params.nowMs
+      );
+    }
+    if (comeback > 0) {
+      runningBalance += comeback;
+      this.recordLedgerEntry(
+        'coins',
+        comeback,
+        runningBalance,
+        'comeback_bonus',
+        params.matchId,
+        params.nowMs
+      );
+    }
 
-    const actualCoinsAwarded = Math.max(0, Math.min(baseReward, remainingCap));
-    return { actualCoinsAwarded, dayKey };
+    return {
+      total: computed.total,
+      breakdown: computed.breakdown,
+    };
   }
 
   private closeTicketAsAbandonedInTransaction(params: {
@@ -2301,58 +2426,40 @@ export class UserProfile extends DurableObject<Env> {
       };
     }
 
-    // 5. Jeton hesaplama (pes etme -> 0; kısa yenilgi < MIN_SOLO_LOSS_SECONDS -> 0; normal yenilgi/galibiyet -> ortak sayaç)
+    // 5. Jeton hesaplama (pes etme -> 0; kısa yenilgi < MIN_SOLO_LOSS_SECONDS -> 0; normal yenilgi/galibiyet -> ortak Ekonomi v2 hesabı)
     const isForfeit = params.outcome === 'forfeit' || params.endedBy === 'forfeit';
     const elapsedSeconds = Math.floor((nowMs - ticket.issued_at) / 1000);
-    let actualCoinsAwarded = 0;
-    if (!isForfeit) {
-      if (params.outcome === 'win') {
-        actualCoinsAwarded = this.calculateMatchCoins('win', nowMs).actualCoinsAwarded;
-      } else if (params.outcome === 'loss' && elapsedSeconds >= soloCfg.minLossSeconds) {
-        actualCoinsAwarded = this.calculateMatchCoins('loss', nowMs).actualCoinsAwarded;
-      }
-    }
+    const isShortSoloLoss =
+      !isForfeit && params.outcome === 'loss' && elapsedSeconds < soloCfg.minLossSeconds;
+    const coinOutcome: MatchCoinOutcome = isForfeit
+      ? 'forfeit'
+      : params.outcome === 'win'
+        ? 'win'
+        : 'loss';
 
     const isWin = !isForfeit && params.outcome === 'win';
     const isLoss = isForfeit || params.outcome === 'loss';
     const correctCount = Math.max(0, params.correctAnswers ?? 0);
+    const soloReason: LedgerReason =
+      isWin ? 'solo_win' : isForfeit ? 'solo_forfeit' : 'solo_loss';
 
-    // 6. Atomik SQLite işlemi (bileti used=1 yap, sayaçları artır, processed_matches en sonda)
+    // 6. Atomik SQLite işlemi (bileti used=1 yap, ödül/sayaçlar/defter uygula, processed_matches en sonda)
     // NOT: Enerji bilet verilirken düşüldüğü için tekrar düşülmez!
-    const counterRes = this.runInTransaction(() => {
+    const txRes = this.runInTransaction(() => {
       this.ctx.storage.sql.exec(
         'UPDATE solo_tickets SET used = 1 WHERE ticket_id = ?',
         ticket.ticket_id
       );
 
-      this.ctx.storage.sql.exec(
-        `INSERT INTO daily_coins (day_key, earned) VALUES (?, ?)
-         ON CONFLICT(day_key) DO UPDATE SET earned = earned + ?`,
-        dayKey,
-        actualCoinsAwarded,
-        actualCoinsAwarded
-      );
-
-      this.ctx.storage.sql.exec(
-        'UPDATE profiles SET coins = coins + ? WHERE uid = ?',
-        actualCoinsAwarded,
-        effectiveUid
-      );
-      const coinRows = this.ctx.storage.sql
-        .exec<{ coins: number }>('SELECT coins FROM profiles WHERE uid = ? LIMIT 1', effectiveUid)
-        .toArray();
-      const balanceAfter = coinRows.length > 0 ? coinRows[0].coins : profile.coins + actualCoinsAwarded;
-      const soloReason: LedgerReason =
-        isWin ? 'solo_win' : isForfeit ? 'solo_forfeit' : 'solo_loss';
-      this.recordLedgerEntry(
-        'coins',
-        actualCoinsAwarded,
-        balanceAfter,
-        soloReason,
+      const rewardRes = this.applyMatchCoinRewardInTransaction({
+        uid: effectiveUid,
         matchId,
-        nowMs
-      );
-      this.pruneEconomyLedgerIfDue(nowMs);
+        outcome: coinOutcome,
+        isShortSoloLoss,
+        baseReason: soloReason,
+        nowMs,
+        dayKey,
+      });
 
       this.ctx.storage.sql.exec(
         `UPDATE profiles
@@ -2369,7 +2476,7 @@ export class UserProfile extends DurableObject<Env> {
         dayKey
       );
 
-      const res = this.applyResultToCounters({
+      const counterRes = this.applyResultToCounters({
         matchId,
         isWin,
         isLoss,
@@ -2384,7 +2491,7 @@ export class UserProfile extends DurableObject<Env> {
         matchId,
         nowMs,
         params.outcome,
-        actualCoinsAwarded
+        rewardRes.total
       );
 
       this.ctx.storage.sql.exec(`
@@ -2394,7 +2501,12 @@ export class UserProfile extends DurableObject<Env> {
         )
       `);
 
-      return res;
+      this.pruneEconomyLedgerIfDue(nowMs);
+
+      return {
+        counterRes,
+        rewardRes,
+      };
     });
 
     const updatedProfile = await this.getProfile(effectiveUid);
@@ -2403,10 +2515,11 @@ export class UserProfile extends DurableObject<Env> {
     return {
       ok: true,
       counted: true,
-      coinsAwarded: actualCoinsAwarded,
+      coinsAwarded: txRes.rewardRes.total,
       coins: updatedProfile.coins,
+      rewardBreakdown: txRes.rewardRes.breakdown,
       energy: energyState,
-      unlockedAchievements: counterRes.unlockedAchievements,
+      unlockedAchievements: txRes.counterRes.unlockedAchievements,
     };
   }
 

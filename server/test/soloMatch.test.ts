@@ -101,9 +101,9 @@ function createEnv(overrides: Partial<Env> = {}) {
   const env: Env = {
     ALLOW_DEV_AUTH: 'true',
     START_COINS: '100',
-    WIN_COINS: '30',
-    LOSS_COINS: '5',
-    DISCONNECT_WIN_COINS: '30',
+    WIN_COINS: '24',
+    LOSS_COINS: '12',
+    DISCONNECT_WIN_COINS: '24',
     DISCONNECT_LOSS_COINS: '0',
     DAILY_MATCH_COIN_CAP: '300',
     ENERGY_ENABLED: 'true',
@@ -490,7 +490,7 @@ describe('Ön Doğrulama (Item 0) - ensureAchievementsBackfilled Atomiklik ve Ya
 });
 
 describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => {
-  it('1. Geçerli galibiyet: Enerji düşer (-1), jeton artar (+30), istatistikler, seriler, başarımlar ve audit sayaçları artar', async () => {
+  it('1. Geçerli galibiyet: Enerji düşer (-1), jeton artar (+44: 24+20 ilk galibiyet), istatistikler, seriler, başarımlar ve audit sayaçları artar', async () => {
     const { rawDb, ctx } = createMockCtx();
     const env = createEnv().env;
     const profileDO = new UserProfile(ctx, env);
@@ -515,8 +515,8 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     expect(result.ok).toBe(true);
     expect(result.counted).toBe(true);
     expect(result.alreadyProcessed).toBeFalsy();
-    expect(result.coinsAwarded).toBe(30);
-    expect(result.coins).toBe(130); // 100 + 30
+    expect(result.coinsAwarded).toBe(44);
+    expect(result.coins).toBe(144); // 100 + 24 + 20
     expect(result.energy.current).toBe(4); // 5 - 1
     expect(result.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
@@ -542,10 +542,10 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     const processed = rawDb.prepare('SELECT * FROM processed_matches WHERE match_id = ?').get(ticket.matchId!) as any;
     expect(processed).toBeDefined();
     expect(processed.outcome).toBe('win');
-    expect(processed.coins_awarded).toBe(30);
+    expect(processed.coins_awarded).toBe(44);
   });
 
-  it('2. Geçerli mağlubiyet: Enerji düşer (-1), jeton artar (+5), seri 0 olur, audit sayaçları artar', async () => {
+  it('2. Geçerli mağlubiyet: Enerji düşer (-1), jeton artar (+12), seri 0 olur, audit sayaçları artar', async () => {
     const { rawDb, ctx } = createMockCtx();
     const env = createEnv().env;
     const profileDO = new UserProfile(ctx, env);
@@ -582,8 +582,8 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
 
     expect(lossResult.ok).toBe(true);
     expect(lossResult.counted).toBe(true);
-    expect(lossResult.coinsAwarded).toBe(5);
-    expect(lossResult.coins).toBe(135); // 100 + 30 + 5
+    expect(lossResult.coinsAwarded).toBe(12);
+    expect(lossResult.coins).toBe(156); // 100 + 44 + 12
     expect(lossResult.energy.current).toBe(3); // 5 - 1 - 1
     expect(lossResult.unlockedAchievements).toEqual([]);
 
@@ -669,7 +669,7 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
 
     expect(r1.ok).toBe(true);
     expect(r1.alreadyProcessed).toBeFalsy();
-    expect(r1.coins).toBe(130);
+    expect(r1.coins).toBe(144);
     expect(r1.energy.current).toBe(4);
     expect(r1.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
@@ -688,8 +688,8 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
 
     expect(r2.ok).toBe(true);
     expect(r2.alreadyProcessed).toBe(true);
-    expect(r2.coinsAwarded).toBe(30);
-    expect(r2.coins).toBe(130); // Jeton İKİNCİ KEZ ARTMAZ
+    expect(r2.coinsAwarded).toBe(44);
+    expect(r2.coins).toBe(144); // Jeton İKİNCİ KEZ ARTMAZ
     expect(r2.energy.current).toBe(4); // Enerji İKİNCİ KEZ DÜŞMEZ
     expect(r2.unlockedAchievements).toEqual(['first_match', 'first_win']);
 
@@ -903,8 +903,8 @@ describe('UserProfile DO - applyBotMatchReward Mantığı ve Kuralları', () => 
     });
     expect(longRes.ok).toBe(true);
     expect(longRes.counted).toBe(true);
-    expect(longRes.coinsAwarded).toBe(5);
-    expect(longRes.coins).toBe(105);
+    expect(longRes.coinsAwarded).toBe(12);
+    expect(longRes.coins).toBe(112);
   });
 
   it("7d. Eski istemci uyumu: outcome='loss' + endedBy='forfeit' (25 sn) -> 0 jeton, yenilgi sayılır", async () => {
@@ -1112,8 +1112,16 @@ describe('HTTP Endpoint Entegrasyonu (POST /matches/solo & /matches/solo/result)
     const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.counted).toBe(true);
-    expect(data.coinsAwarded).toBe(30);
-    expect(data.coins).toBe(130);
+    expect(data.coinsAwarded).toBe(44);
+    expect(data.coins).toBe(144);
+    expect(data.rewardBreakdown).toEqual({
+      base: 24,
+      firstWin: 20,
+      streak: 0,
+      comeback: 0,
+      tempoPercent: 100,
+      matchIndexToday: 1,
+    });
     expect(data.energy.current).toBe(4);
     expect(data.unlockedAchievements).toEqual(['first_match', 'first_win']);
   });
@@ -1148,7 +1156,7 @@ describe('HTTP Endpoint Entegrasyonu (POST /matches/solo & /matches/solo/result)
     const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.counted).toBe(true);
-    expect(data.coinsAwarded).toBe(5);
+    expect(data.coinsAwarded).toBe(12);
     expect(data.energy.current).toBe(4);
   });
 
@@ -1250,7 +1258,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     const beforeEnergy = await profileDO.getEnergyState(uid, baseMs + 25_000);
     expect(beforeEnergy.current).toBe(4);
     expect(beforeProfile.currentStreak).toBe(1);
-    expect(beforeProfile.coins).toBe(130);
+    expect(beforeProfile.coins).toBe(144);
 
     // Yeni bilet al -> enerji 3'e düşer
     const tVoid = await profileDO.issueSoloTicket(uid, baseMs + 30_000);
@@ -1277,7 +1285,7 @@ describe('Solo Void / Draw Limit (outcome: void) ve Budama Testleri', () => {
     expect(afterProfile.stats.lost).toBe(0);
     expect(afterProfile.currentStreak).toBe(1);
     expect(afterProfile.maxStreak).toBe(1);
-    expect(afterProfile.coins).toBe(130);
+    expect(afterProfile.coins).toBe(144);
     expect(afterProfile.achievements?.map((a) => a.id)).toEqual(['first_match', 'first_win']);
     expect(recordMatchResult).not.toHaveBeenCalled();
 

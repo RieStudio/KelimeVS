@@ -84,9 +84,9 @@ function createEnv(overrides?: Partial<Env>): Env {
     MATCH_ROOM: {} as any,
     USER_PROFILE: {} as any,
     START_COINS: '100',
-    WIN_COINS: '30',
-    LOSS_COINS: '5',
-    DISCONNECT_WIN_COINS: '30',
+    WIN_COINS: '24',
+    LOSS_COINS: '12',
+    DISCONNECT_WIN_COINS: '24',
     DISCONNECT_LOSS_COINS: '0',
     DAILY_MATCH_COIN_CAP: '300',
     ...overrides,
@@ -195,32 +195,32 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
     const profileDO = new UserProfile(ctx, env);
 
     // Başlangıç: 100 jeton
-    // 1. Normal Galibiyet (+30)
+    // 1. Normal Galibiyet (+24 taban + 20 ilk galibiyet = 44)
     const r1 = await profileDO.applyMatchReward({
       matchId: 'match_1',
       outcome: 'win',
       uid: 'user_1',
     });
-    expect(r1.coinsAwarded).toBe(30);
-    expect(r1.coins).toBe(130);
+    expect(r1.coinsAwarded).toBe(44);
+    expect(r1.coins).toBe(144);
 
-    // 2. Normal Mağlubiyet (+5)
+    // 2. Normal Mağlubiyet (+12)
     const r2 = await profileDO.applyMatchReward({
       matchId: 'match_2',
       outcome: 'loss',
       uid: 'user_1',
     });
-    expect(r2.coinsAwarded).toBe(5);
-    expect(r2.coins).toBe(135);
+    expect(r2.coinsAwarded).toBe(12);
+    expect(r2.coins).toBe(156);
 
-    // 3. Rakip bağlantısı koptuğu için galibiyet (+30)
+    // 3. Rakip bağlantısı koptuğu için galibiyet (+24)
     const r3 = await profileDO.applyMatchReward({
       matchId: 'match_3',
       outcome: 'win_by_opponent_disconnect',
       uid: 'user_1',
     });
-    expect(r3.coinsAwarded).toBe(30);
-    expect(r3.coins).toBe(165);
+    expect(r3.coinsAwarded).toBe(24);
+    expect(r3.coins).toBe(180);
 
     // 4. Kendi bağlantısı koptuğu için mağlubiyet (+0)
     const r4 = await profileDO.applyMatchReward({
@@ -229,7 +229,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       uid: 'user_1',
     });
     expect(r4.coinsAwarded).toBe(0);
-    expect(r4.coins).toBe(165);
+    expect(r4.coins).toBe(180);
 
     const stats = (await profileDO.getProfile('user_1')).stats;
     expect(stats.played).toBe(4);
@@ -242,14 +242,14 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
     const env = createEnv();
     const profileDO = new UserProfile(ctx, env);
 
-    // İlk çağrı
+    // İlk çağrı (1. galibiyet: 24 + 20 = 44)
     const firstCall = await profileDO.applyMatchReward({
       matchId: 'match_idempotent_test',
       outcome: 'win',
       uid: 'user_1',
     });
-    expect(firstCall.coinsAwarded).toBe(30);
-    expect(firstCall.coins).toBe(130);
+    expect(firstCall.coinsAwarded).toBe(44);
+    expect(firstCall.coins).toBe(144);
 
     // İkinci çağrı (aynı matchId)
     const secondCall = await profileDO.applyMatchReward({
@@ -258,11 +258,11 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       uid: 'user_1',
     });
     expect(secondCall.alreadyProcessed).toBe(true);
-    expect(secondCall.coinsAwarded).toBe(30);
-    expect(secondCall.coins).toBe(130);
+    expect(secondCall.coinsAwarded).toBe(44);
+    expect(secondCall.coins).toBe(144);
 
     const profile = await profileDO.getProfile('user_1');
-    expect(profile.coins).toBe(130);
+    expect(profile.coins).toBe(144);
     expect(profile.stats.played).toBe(1);
     expect(profile.stats.won).toBe(1);
   });
@@ -272,8 +272,8 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
     const env = createEnv({ DAILY_MATCH_COIN_CAP: '300' });
     const profileDO = new UserProfile(ctx, env);
 
-    // 9 maç galibiyet = 9 * 30 = 270 jeton
-    for (let i = 1; i <= 9; i++) {
+    // 10 galibiyet: 9*24 + 20 (ilk galibiyet) + 10 (3 seri) + 15 (5 seri) + 24 = 285 jeton
+    for (let i = 1; i <= 10; i++) {
       await profileDO.applyMatchReward({
         matchId: `m_${i}`,
         outcome: 'win',
@@ -281,28 +281,28 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       });
     }
 
-    // 10. maç: 300'e tamamlar (30 jeton alır, toplam kazanılan 300)
-    const r10 = await profileDO.applyMatchReward({
-      matchId: 'm_10',
-      outcome: 'win',
-      uid: 'user_cap',
-    });
-    expect(r10.coinsAwarded).toBe(30);
-    expect(r10.coins).toBe(100 + 300); // 400
-
-    // 11. maç: Günlük sınır dolduğu için coinsAwarded = 0 olmalıdır
-    const r11 = await profileDO.applyMatchReward({
+    // 11. maç: 24 yerine kalan 15 jetonla 300 tavanına tamamlar
+    const r11Cap = await profileDO.applyMatchReward({
       matchId: 'm_11',
       outcome: 'win',
       uid: 'user_cap',
     });
-    expect(r11.coinsAwarded).toBe(0);
-    expect(r11.coins).toBe(400);
+    expect(r11Cap.coinsAwarded).toBe(15);
+    expect(r11Cap.coins).toBe(100 + 300); // 400
+
+    // 12. maç: Günlük sınır dolduğu için coinsAwarded = 0 olmalıdır
+    const r12Cap = await profileDO.applyMatchReward({
+      matchId: 'm_12',
+      outcome: 'win',
+      uid: 'user_cap',
+    });
+    expect(r12Cap.coinsAwarded).toBe(0);
+    expect(r12Cap.coins).toBe(400);
 
     // İstatistik ise artmaya devam eder
     const profile = await profileDO.getProfile('user_cap');
-    expect(profile.stats.played).toBe(11);
-    expect(profile.stats.won).toBe(11);
+    expect(profile.stats.played).toBe(12);
+    expect(profile.stats.won).toBe(12);
   });
 
   describe('Misafir (Anonim) Otomatik Takma Ad & Migrasyon & Cooldown', () => {
@@ -730,22 +730,23 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
       expect(rows.map((r) => [r.currency, r.delta, r.balance_after, r.reason])).toEqual([
         ['coins', 100, 100, 'start_grant'],
-        ['coins', 30, 130, 'match_win'],
-        ['coins', 5, 135, 'match_loss'],
-        ['coins', 30, 165, 'match_disconnect_win'],
+        ['coins', 24, 124, 'match_win'],
+        ['coins', 20, 144, 'first_win_bonus'],
+        ['coins', 12, 156, 'match_loss'],
+        ['coins', 24, 180, 'match_disconnect_win'],
         ['energy', -1, 4, 'energy_spend'],
         ['energy', 1, 5, 'energy_refund'],
         ['energy', -1, 4, 'energy_spend'],
-        ['coins', 30, 195, 'solo_win'],
-        ['coins', -30, 165, 'powerup_spend'],
-        ['coins', 30, 195, 'powerup_refund'],
-        ['coins', -100, 95, 'store_purchase'],
+        ['coins', 24, 204, 'solo_win'],
+        ['coins', -30, 174, 'powerup_spend'],
+        ['coins', 30, 204, 'powerup_refund'],
+        ['coins', -100, 104, 'store_purchase'],
         ['energy', -1, 3, 'energy_spend'],
-        ['coins', -20, 75, 'energy_purchase'],
+        ['coins', -20, 84, 'energy_purchase'],
         ['energy', 1, 4, 'energy_purchase'],
-        ['coins', 15, 90, 'ad_reward_coins'],
+        ['coins', 15, 99, 'ad_reward_coins'],
         ['energy', 1, 5, 'ad_reward_energy'],
-        ['coins', 50, 140, 'admin_grant'],
+        ['coins', 50, 149, 'admin_grant'],
         ['energy', -2, 3, 'admin_grant'],
       ]);
     });
@@ -831,7 +832,8 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         .toArray();
       expect(rows).toEqual([
         { reason: 'start_grant', delta: 100, ref_id: uid },
-        { reason: 'match_win', delta: 30, ref_id: 'idem_m1' },
+        { reason: 'match_win', delta: 24, ref_id: 'idem_m1' },
+        { reason: 'first_win_bonus', delta: 20, ref_id: 'idem_m1' },
         { reason: 'energy_spend', delta: -1, ref_id: ticket.matchId },
         { reason: 'ad_reward_coins', delta: 15, ref_id: 'idem_claim_1' },
       ]);
@@ -943,10 +945,11 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       expect(authRes.status).toBe(200);
       const body = (await authRes.json()) as any;
       expect(body.uid).toBe('admin_ledger_u1');
-      expect(body.totals).toEqual({ coins: 130, energy: 0 });
-      expect(body.entries.length).toBe(2);
-      expect(body.entries[0].reason).toBe('match_win');
-      expect(body.entries[1].reason).toBe('start_grant');
+      expect(body.totals).toEqual({ coins: 144, energy: 0 });
+      expect(body.entries.length).toBe(3);
+      expect(body.entries[0].reason).toBe('first_win_bonus');
+      expect(body.entries[1].reason).toBe('match_win');
+      expect(body.entries[2].reason).toBe('start_grant');
     });
   });
 });

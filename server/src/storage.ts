@@ -8,6 +8,7 @@ import {
   type RoundRecord,
   type TurnAttempt,
 } from './engine';
+import type { RewardBreakdown } from './matchReward';
 import type {
   ClientAttempt,
   ClientFinalMessage,
@@ -229,10 +230,11 @@ export function buildFinalMessage(params: {
   readonly opponentFrame?: string;
   readonly coinsAwarded?: number;
   readonly coins?: number;
+  readonly rewardBreakdown?: RewardBreakdown;
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }): ClientFinalMessage {
-  const { state, playerUid, opponentUid, opponentName, opponentFrame, coinsAwarded, coins, rematchAvailable, unlockedAchievements } = params;
+  const { state, playerUid, opponentUid, opponentName, opponentFrame, coinsAwarded, coins, rewardBreakdown, rematchAvailable, unlockedAchievements } = params;
 
   const rounds: ClientRoundRecord[] = state.roundHistory.map((r) => ({
     questionId: r.questionId,
@@ -262,6 +264,7 @@ export function buildFinalMessage(params: {
     ...(!isBot && opponentUid ? { opponentUid } : {}),
     ...(coinsAwarded !== undefined ? { coinsAwarded } : {}),
     ...(coins !== undefined ? { coins } : {}),
+    ...(rewardBreakdown !== undefined ? { rewardBreakdown } : {}),
     ...(rematchAvailable !== undefined ? { rematchAvailable } : {}),
     ...(unlockedAchievements && unlockedAchievements.length > 0 ? { unlockedAchievements } : {}),
   };

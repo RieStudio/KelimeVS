@@ -90,6 +90,8 @@ export type MatchRoomClientMessage =
   | { readonly t: 'sync' }
   | { readonly t: 'use_powerup'; readonly type: 'extra_time' | 'give_answer' };
 
+import type { RewardBreakdown } from './matchReward';
+
 export interface ClientAttempt {
   readonly mine: boolean;
   readonly text: string;
@@ -153,6 +155,7 @@ export interface ClientFinalMessage {
   readonly opponentUid?: string;
   readonly coinsAwarded?: number;
   readonly coins?: number;
+  readonly rewardBreakdown?: RewardBreakdown;
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }

@@ -377,8 +377,8 @@ describe('Bilet Modeli - POST /matches/solo & applyBotMatchReward Doğrulamalar�
     const data = (await res.json()) as any;
     expect(data.ok).toBe(true);
     expect(data.counted).toBe(true);
-    expect(data.coinsAwarded).toBe(30);
-    expect(data.coins).toBe(130);
+    expect(data.coinsAwarded).toBe(44);
+    expect(data.coins).toBe(144);
     expect(data.energy.current).toBe(4); // 4 olarak kaldı, ikinci kez düşülmedi!
 
     const p = await profile.getProfile(uid);
@@ -434,7 +434,7 @@ describe('Bilet Modeli - POST /matches/solo & applyBotMatchReward Doğrulamalar�
     expect(data2.ok).toBe(true);
     expect(data2.counted).toBe(true);
     expect(data2.alreadyProcessed).toBe(true);
-    expect(data2.coinsAwarded).toBe(30);
+    expect(data2.coinsAwarded).toBe(44);
 
     const p = await profile.getProfile(uid);
     expect(p.stats.played).toBe(1); // Çift sayılmadı
@@ -650,7 +650,8 @@ describe('Bilet Modeli - Jeton Tavanı (DAILY_MATCH_COIN_CAP = unlimited) & Güv
     const profile = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid)) as unknown as UserProfile;
 
     let totalAwarded = 0;
-    // 11 galibiyet: her biri 30 coin -> toplam 330 coin (eski 300 tavanını aşar)
+    // 11 galibiyet: 11*24 + 20 (ilk galibiyet) + 10 (3 seri) + 15 (5 seri) = 309 jeton (eski 300 tavanını aşar)
+    const expectedRewards = [44, 24, 34, 24, 39, 24, 24, 24, 24, 24, 24];
     for (let i = 0; i < 11; i++) {
       const ticket = await profile.issueSoloTicket(uid, Date.now() - 30000);
       const res = await profile.applyBotMatchReward({
@@ -665,13 +666,13 @@ describe('Bilet Modeli - Jeton Tavanı (DAILY_MATCH_COIN_CAP = unlimited) & Güv
         endedBy: 'normal',
       });
       expect(res.ok).toBe(true);
-      expect(res.coinsAwarded).toBe(30);
+      expect(res.coinsAwarded).toBe(expectedRewards[i]);
       totalAwarded += res.coinsAwarded!;
     }
 
-    expect(totalAwarded).toBe(330);
+    expect(totalAwarded).toBe(309);
     const prof = await profile.getProfile(uid);
-    expect(prof.coins).toBe(100 + 330); // 100 başlangıç + 330
+    expect(prof.coins).toBe(100 + 309); // 100 başlangıç + 309
   });
 
   it('solo maçlarda günlük güvenlik tavanı 1000 maçtır (SOLO_DAILY_SAFETY_CAP)', async () => {
@@ -1118,7 +1119,7 @@ describe('Matchmaker Fallback & Yarış Durumu (Race Condition) Testleri', () =>
     expect(json2.coinsAwarded).toBe(0);
     expect(json2.coins).toBe(100);
 
-    // 3. 25 saniyelik 'loss' -> 5 jeton
+    // 3. 25 saniyelik 'loss' -> 12 jeton (comeback sadece galibiyette verilir)
     const t3 = await profile.issueSoloTicket(uid, Date.now() - 25_000);
     const res3 = await worker.fetch(
       new Request('http://127.0.0.1/matches/solo', {
@@ -1141,8 +1142,8 @@ describe('Matchmaker Fallback & Yarış Durumu (Race Condition) Testleri', () =>
     );
     expect(res3.status).toBe(200);
     const json3 = (await res3.json()) as any;
-    expect(json3.coinsAwarded).toBe(5);
-    expect(json3.coins).toBe(105);
+    expect(json3.coinsAwarded).toBe(12);
+    expect(json3.coins).toBe(112);
 
     const ctx = ctxMap.get(uid);
     const row = ctx.rawDb.prepare('SELECT played, lost FROM profiles WHERE uid = ?').get(uid) as {

@@ -4,6 +4,18 @@ export interface EconomyEnv {
   readonly LOSS_COINS?: string;
   readonly DISCONNECT_WIN_COINS?: string;
   readonly DISCONNECT_LOSS_COINS?: string;
+  readonly DRAW_COINS?: string;
+  readonly FIRST_WIN_BONUS?: string;
+  readonly STREAK3_BONUS?: string;
+  readonly STREAK5_BONUS?: string;
+  readonly STREAK_BONUS_DAILY_CAP?: string;
+  readonly COMEBACK_BONUS?: string;
+  readonly COMEBACK_DAILY_CAP?: string;
+  readonly COMEBACK_MIN_LOSSES?: string;
+  readonly TEMPO_FULL_MATCHES?: string;
+  readonly TEMPO_REDUCED_MATCHES?: string;
+  readonly TEMPO_REDUCED_PERCENT?: string;
+  readonly TEMPO_FLOOR_PERCENT?: string;
   readonly DAILY_MATCH_COIN_CAP?: string;
   readonly EXTRA_TIME_COST?: string;
   readonly EXTRA_TIME_SECONDS?: string;
@@ -33,6 +45,20 @@ export interface EconomyConfig {
     readonly lossCoins: number;
     readonly disconnectWinCoins: number;
     readonly disconnectLossCoins: number;
+    readonly drawCoins: number;
+    readonly firstWinBonus: number;
+    readonly streak3Bonus: number;
+    readonly streak5Bonus: number;
+    readonly streakBonusDailyCap: number;
+    readonly comebackBonus: number;
+    readonly comebackDailyCap: number;
+    readonly comebackMinLosses: number;
+    readonly tempo: {
+      readonly fullMatches: number;
+      readonly reducedMatches: number;
+      readonly reducedPercent: number;
+      readonly floorPercent: number;
+    };
     readonly dailyMatchCap: number | null;
   };
   readonly energy: {
@@ -75,6 +101,20 @@ export interface PublicEconomyConfig {
     readonly win: number;
     readonly loss: number;
     readonly disconnectWin: number;
+    readonly drawCoins: number;
+    readonly firstWinBonus: number;
+    readonly streak3Bonus: number;
+    readonly streak5Bonus: number;
+    readonly streakBonusDailyCap: number;
+    readonly comebackBonus: number;
+    readonly comebackDailyCap: number;
+    readonly comebackMinLosses: number;
+    readonly tempo: {
+      readonly fullMatches: number;
+      readonly reducedMatches: number;
+      readonly reducedPercent: number;
+      readonly floorPercent: number;
+    };
   };
   readonly energy: {
     readonly max: number;
@@ -105,10 +145,24 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
   timezone: 'Europe/Istanbul',
   coins: {
     startCoins: 100,
-    winCoins: 30,
-    lossCoins: 5,
-    disconnectWinCoins: 30,
+    winCoins: 24,
+    lossCoins: 12,
+    disconnectWinCoins: 24,
     disconnectLossCoins: 0,
+    drawCoins: 6,
+    firstWinBonus: 20,
+    streak3Bonus: 10,
+    streak5Bonus: 15,
+    streakBonusDailyCap: 25,
+    comebackBonus: 8,
+    comebackDailyCap: 2,
+    comebackMinLosses: 2,
+    tempo: {
+      fullMatches: 15,
+      reducedMatches: 30,
+      reducedPercent: 70,
+      floorPercent: 40,
+    },
     dailyMatchCap: null,
   },
   energy: {
@@ -195,6 +249,56 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
         env.DISCONNECT_LOSS_COINS,
         ECONOMY_CONFIG_DEFAULTS.coins.disconnectLossCoins
       ),
+      drawCoins: parseNonNegativeInt(
+        env.DRAW_COINS,
+        ECONOMY_CONFIG_DEFAULTS.coins.drawCoins
+      ),
+      firstWinBonus: parseNonNegativeInt(
+        env.FIRST_WIN_BONUS,
+        ECONOMY_CONFIG_DEFAULTS.coins.firstWinBonus
+      ),
+      streak3Bonus: parseNonNegativeInt(
+        env.STREAK3_BONUS,
+        ECONOMY_CONFIG_DEFAULTS.coins.streak3Bonus
+      ),
+      streak5Bonus: parseNonNegativeInt(
+        env.STREAK5_BONUS,
+        ECONOMY_CONFIG_DEFAULTS.coins.streak5Bonus
+      ),
+      streakBonusDailyCap: parseNonNegativeInt(
+        env.STREAK_BONUS_DAILY_CAP,
+        ECONOMY_CONFIG_DEFAULTS.coins.streakBonusDailyCap
+      ),
+      comebackBonus: parseNonNegativeInt(
+        env.COMEBACK_BONUS,
+        ECONOMY_CONFIG_DEFAULTS.coins.comebackBonus
+      ),
+      comebackDailyCap: parseNonNegativeInt(
+        env.COMEBACK_DAILY_CAP,
+        ECONOMY_CONFIG_DEFAULTS.coins.comebackDailyCap
+      ),
+      comebackMinLosses: parsePositiveInt(
+        env.COMEBACK_MIN_LOSSES,
+        ECONOMY_CONFIG_DEFAULTS.coins.comebackMinLosses
+      ),
+      tempo: {
+        fullMatches: parsePositiveInt(
+          env.TEMPO_FULL_MATCHES,
+          ECONOMY_CONFIG_DEFAULTS.coins.tempo.fullMatches
+        ),
+        reducedMatches: parsePositiveInt(
+          env.TEMPO_REDUCED_MATCHES,
+          ECONOMY_CONFIG_DEFAULTS.coins.tempo.reducedMatches
+        ),
+        reducedPercent: parsePositiveInt(
+          env.TEMPO_REDUCED_PERCENT,
+          ECONOMY_CONFIG_DEFAULTS.coins.tempo.reducedPercent
+        ),
+        floorPercent: parsePositiveInt(
+          env.TEMPO_FLOOR_PERCENT,
+          ECONOMY_CONFIG_DEFAULTS.coins.tempo.floorPercent
+        ),
+      },
       dailyMatchCap: parseDailyMatchCap(env.DAILY_MATCH_COIN_CAP),
     },
     energy: {
@@ -270,6 +374,15 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
       win: config.coins.winCoins,
       loss: config.coins.lossCoins,
       disconnectWin: config.coins.disconnectWinCoins,
+      drawCoins: config.coins.drawCoins,
+      firstWinBonus: config.coins.firstWinBonus,
+      streak3Bonus: config.coins.streak3Bonus,
+      streak5Bonus: config.coins.streak5Bonus,
+      streakBonusDailyCap: config.coins.streakBonusDailyCap,
+      comebackBonus: config.coins.comebackBonus,
+      comebackDailyCap: config.coins.comebackDailyCap,
+      comebackMinLosses: config.coins.comebackMinLosses,
+      tempo: config.coins.tempo,
     },
     energy: {
       max: config.energy.max,
