@@ -120,10 +120,14 @@ enum RewardedClaimOutcomeStatus {
 class RewardedClaimOutcome {
   final RewardedClaimOutcomeStatus status;
   final String message;
+  final int coinsAdded;
+  final int energyAdded;
 
   const RewardedClaimOutcome({
     required this.status,
     required this.message,
+    this.coinsAdded = 0,
+    this.energyAdded = 0,
   });
 }
 
@@ -155,13 +159,16 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
   bool _isRetryingPending = false;
   final bool Function()? isAdsEnabledOverride;
   final int Function() _nowMs;
+  final Future<void> Function(Duration duration) _wait;
   int? _serverClockOffsetMs;
   int? _lastSyncedNextClaimAtMs;
 
   AdRewardController({
     this.isAdsEnabledOverride,
     int Function()? nowMs,
-  }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+    Future<void> Function(Duration duration)? wait,
+  })  : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
+        _wait = wait ?? Future<void>.delayed;
 
   bool get _isAdsEnabled =>
       isAdsEnabledOverride != null ? isAdsEnabledOverride!() : AdConfig.isAdsEnabled;
@@ -249,7 +256,19 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     }
   }
 
-  Future<RewardedClaimOutcome> watchAndClaim(String type) async {
+  /// Eski imza ile geriye dönük uyumluluk (`wall_energy` / `store_coins`).
+  Future<RewardedClaimOutcome> watchAndClaim(String type) {
+    final placement =
+        type == 'energy' ? AdPlacement.wallEnergy : AdPlacement.storeCoins;
+    return watchAndClaimPlacement(placement);
+  }
+
+  /// Yer (`placement`) bazlı tek birleşik ödüllü reklam akışı.
+  Future<RewardedClaimOutcome> watchAndClaimPlacement(
+    AdPlacement placement, {
+    String? matchId,
+    AdRewardKind? rewardKind,
+  }) async {
     if (state.isClaiming) {
       adsLog('rewarded show skipped reason=claiming');
       return const RewardedClaimOutcome(
@@ -257,11 +276,49 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
         message: AppStrings.adRewardLoading,
       );
     }
-    if (!_isAdsEnabled) {
+    final profile = ref.read(profileProvider);
+    final adRewards = profile.adRewards;
+    if (!_isAdsEnabled || !adRewards.enabled) {
       adsLog('rewarded show skipped reason=disabled');
       return const RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.error,
         message: AppStrings.adRewardDisabledError,
+      );
+    }
+
+    if (!adRewards.isPlacementAware &&
+        (placement == AdPlacement.winDouble ||
+            placement == AdPlacement.lossBreath)) {
+      return const RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.error,
+        message: AppStrings.adRewardGenericError,
+      );
+    }
+
+    if (!adRewards.canClaimPlacement(placement)) {
+      return const RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.error,
+        message: AppStrings.adRewardDailyLimitError,
+      );
+    }
+
+    final cooldownEnd = state.cooldownEndLocalMs;
+    final now = _nowMs();
+    if (cooldownEnd != null && cooldownEnd > now) {
+      final remSec = ((cooldownEnd - now) / 1000).ceil();
+      return RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.error,
+        message: AppStrings.adRewardTooSoon(remSec),
+      );
+    }
+
+    final wantsEnergy = placement == AdPlacement.wallEnergy ||
+        (placement == AdPlacement.lossBreath &&
+            rewardKind == AdRewardKind.energy);
+    if (wantsEnergy && (profile.energy?.isFull ?? false)) {
+      return const RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.energyFull,
+        message: AppStrings.adRewardEnergyFullError,
       );
     }
 
@@ -280,28 +337,149 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
     state = state.copyWith(isClaiming: true);
     try {
-      final claimId = generateSecureAdClaimId();
-      final earned = await service.showRewarded();
-      if (!earned) {
-        return const RewardedClaimOutcome(
-          status: RewardedClaimOutcomeStatus.dismissed,
-          message: AppStrings.adRewardDismissed,
+      final api = ref.read(adRewardsApiClientProvider);
+      final pendingStore = ref.read(pendingAdClaimStoreProvider);
+
+      // Eski sunucu uyumu: `placements` yoksa doğrudan `{ type, claimId }` akışını kullan.
+      if (!adRewards.isPlacementAware) {
+        final legacyType =
+            placement == AdPlacement.wallEnergy ? 'energy' : 'coins';
+        final claimId = generateSecureAdClaimId();
+        final earned = await service.showRewarded();
+        if (!earned) {
+          return const RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.dismissed,
+            message: AppStrings.adRewardDismissed,
+          );
+        }
+
+        await pendingStore.save(
+          PendingAdClaim(
+            type: legacyType,
+            claimId: claimId,
+            createdAtMs: _nowMs(),
+          ),
+        );
+
+        final result = await api.claimReward(type: legacyType, claimId: claimId);
+        return await _handleClaimResult(
+          result,
+          pendingStore,
+          fallbackType: legacyType,
+          fallbackPlacement: placement,
+          fallbackRewardKind: rewardKind,
         );
       }
 
-      final pendingStore = ref.read(pendingAdClaimStoreProvider);
-      await pendingStore.save(
-        PendingAdClaim(
-          type: type,
-          claimId: claimId,
-          createdAtMs: _nowMs(),
-        ),
+      // Yeni yer bazlı akış: 1) /ads/start -> token
+      final startResult = await api.startSession(
+        placement: placement,
+        matchId: matchId,
+        rewardKind: rewardKind,
       );
 
-      final result = await ref
-          .read(adRewardsApiClientProvider)
-          .claimReward(type: type, claimId: claimId);
-      return await _handleClaimResult(result, type, pendingStore);
+      switch (startResult) {
+        case AdStartSessionSuccess(:final token, :final expiresAtMs):
+          final earned = await service.showRewarded();
+          if (!earned) {
+            return const RewardedClaimOutcome(
+              status: RewardedClaimOutcomeStatus.dismissed,
+              message: AppStrings.adRewardDismissed,
+            );
+          }
+
+          await pendingStore.save(
+            PendingAdClaim.token(
+              token: token,
+              placement: placement,
+              rewardKind: rewardKind,
+              expiresAtMs: expiresAtMs,
+              createdAtMs: _nowMs(),
+            ),
+          );
+
+          var claimResult = await api.claimWithToken(
+            token: token,
+            rewardKind: rewardKind,
+          );
+          if (claimResult case AdRewardClaimTooEarly(:final retryAfterSeconds)) {
+            final waitSec = math.max(1, math.min(retryAfterSeconds, 30));
+            await _wait(Duration(seconds: waitSec));
+            claimResult = await api.claimWithToken(
+              token: token,
+              rewardKind: rewardKind,
+            );
+          }
+
+          return await _handleClaimResult(
+            claimResult,
+            pendingStore,
+            fallbackType:
+                placement == AdPlacement.wallEnergy ? 'energy' : 'coins',
+            fallbackPlacement: placement,
+            fallbackRewardKind: rewardKind,
+          );
+
+        case AdStartSessionTooSoon(
+            :final retryAfterSeconds,
+            :final nextClaimAtMs,
+            :final adRewards,
+          ):
+          _applyErrorAdRewards(adRewards);
+          _applyCooldown(retryAfterSeconds, nextClaimAtMs);
+          return RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: AppStrings.adRewardTooSoon(retryAfterSeconds),
+          );
+
+        case AdStartSessionDailyLimitReached(:final adRewards):
+          _applyErrorAdRewards(adRewards);
+          return const RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: AppStrings.adRewardDailyLimitError,
+          );
+
+        case AdStartSessionEnergyFull(:final adRewards):
+          _applyErrorAdRewards(adRewards);
+          _markEnergyFullInProfile();
+          return const RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.energyFull,
+            message: AppStrings.adRewardEnergyFullError,
+          );
+
+        case AdStartSessionAdsDisabled(:final adRewards):
+          _applyErrorAdRewards(
+            adRewards ??
+                ref.read(profileProvider).adRewards.copyWith(enabled: false),
+          );
+          return const RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: AppStrings.adRewardDisabledError,
+          );
+
+        case AdStartSessionAccountDeleted():
+          return const RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: AppStrings.adRewardGenericError,
+          );
+
+        case AdStartSessionIneligible(
+            :final code,
+            :final message,
+            :final adRewards,
+          ):
+          _applyErrorAdRewards(adRewards);
+          return RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: _mapPermanentErrorCode(code, message),
+          );
+
+        case AdStartSessionRetryableError(:final message):
+          return RewardedClaimOutcome(
+            status: RewardedClaimOutcomeStatus.error,
+            message: message,
+          );
+      }
     } finally {
       state = state.copyWith(isClaiming: false);
     }
@@ -315,22 +493,104 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     final pending = await pendingStore.load();
     if (pending == null) return;
 
+    if (pending.isExpiredAt(_nowMs())) {
+      await pendingStore.clear();
+      return;
+    }
+
     _isRetryingPending = true;
     try {
-      final result = await ref
-          .read(adRewardsApiClientProvider)
-          .claimReward(type: pending.type, claimId: pending.claimId);
-      await _handleClaimResult(result, pending.type, pendingStore);
+      final api = ref.read(adRewardsApiClientProvider);
+      if (pending.isTokenClaim) {
+        var result = await api.claimWithToken(
+          token: pending.token!,
+          rewardKind: pending.rewardKind,
+        );
+        if (result case AdRewardClaimTooEarly(:final retryAfterSeconds)) {
+          final waitSec = math.max(1, math.min(retryAfterSeconds, 30));
+          await _wait(Duration(seconds: waitSec));
+          result = await api.claimWithToken(
+            token: pending.token!,
+            rewardKind: pending.rewardKind,
+          );
+        }
+        await _handleClaimResult(
+          result,
+          pendingStore,
+          fallbackType:
+              pending.placement == AdPlacement.wallEnergy ? 'energy' : 'coins',
+          fallbackPlacement: pending.placement,
+          fallbackRewardKind: pending.rewardKind,
+        );
+      } else {
+        final result = await api.claimReward(
+          type: pending.type,
+          claimId: pending.claimId,
+        );
+        await _handleClaimResult(
+          result,
+          pendingStore,
+          fallbackType: pending.type,
+        );
+      }
     } finally {
       _isRetryingPending = false;
     }
   }
 
+  void _applyErrorAdRewards(AdRewardsInfo? adRewards) {
+    if (adRewards == null) return;
+    ref.read(profileProvider.notifier).updateAdRewards(adRewards);
+  }
+
+  void _applyCooldown(int retryAfterSeconds, int? nextClaimAtMs) {
+    final endLocalMs = _nowMs() + math.max(0, retryAfterSeconds) * 1000;
+    _lastSyncedNextClaimAtMs = nextClaimAtMs;
+    state = state.copyWith(cooldownEndLocalMs: endLocalMs);
+    if (nextClaimAtMs != null) {
+      final currentInfo = ref.read(profileProvider).adRewards;
+      ref.read(profileProvider.notifier).updateAdRewards(
+            currentInfo.copyWith(nextClaimAtMs: nextClaimAtMs),
+          );
+    }
+  }
+
+  void _markEnergyFullInProfile() {
+    final currentEnergy = ref.read(profileProvider).energy;
+    if (currentEnergy != null && !currentEnergy.isFull) {
+      ref.read(profileProvider.notifier).updateEnergy(
+            currentEnergy.copyWith(
+              current: currentEnergy.max,
+              clearNextEnergyAtMs: true,
+            ),
+          );
+    }
+  }
+
+  String _mapPermanentErrorCode(String code, String fallbackMessage) {
+    return switch (code) {
+      'already_claimed' => AppStrings.adRewardAlreadyClaimedError,
+      'token_expired' => AppStrings.adRewardTokenExpiredError,
+      'match_window_expired' => AppStrings.adRewardMatchWindowExpiredError,
+      'match_not_eligible' ||
+      'match_required' =>
+        AppStrings.adRewardMatchNotEligibleError,
+      'ads_disabled' => AppStrings.adRewardDisabledError,
+      'energy_full' => AppStrings.adRewardEnergyFullError,
+      'daily_limit_reached' => AppStrings.adRewardDailyLimitError,
+      _ => fallbackMessage.isNotEmpty
+          ? fallbackMessage
+          : AppStrings.adRewardGenericError,
+    };
+  }
+
   Future<RewardedClaimOutcome> _handleClaimResult(
     AdRewardClaimResult result,
-    String type,
-    PendingAdClaimStore pendingStore,
-  ) async {
+    PendingAdClaimStore pendingStore, {
+    required String fallbackType,
+    AdPlacement? fallbackPlacement,
+    AdRewardKind? fallbackRewardKind,
+  }) async {
     switch (result) {
       case AdRewardClaimSuccess():
         await pendingStore.clear();
@@ -346,42 +606,63 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
           cooldownEndLocalMs: endLocalMs,
           clearCooldownEndLocalMs: endLocalMs == null,
         );
-        ref.read(profileProvider.notifier).updateAdRewards(
-              currentInfo.copyWith(
-                energy: AdRewardQuota(
-                  remaining: result.remainingEnergy,
-                  cap: currentInfo.energy.cap,
-                ),
-                coins: AdRewardQuota(
-                  remaining: result.remainingCoins,
-                  cap: currentInfo.coins.cap,
-                ),
-                nextClaimAtMs: result.nextClaimAtMs,
-                clearNextClaimAtMs: result.nextClaimAtMs == null,
+        final nextAdRewards = result.adRewards ??
+            currentInfo.copyWith(
+              energy: AdRewardQuota(
+                remaining: result.remainingEnergy,
+                cap: currentInfo.energy.cap,
               ),
+              coins: AdRewardQuota(
+                remaining: result.remainingCoins,
+                cap: currentInfo.coins.cap,
+              ),
+              nextClaimAtMs: result.nextClaimAtMs,
+              clearNextClaimAtMs: result.nextClaimAtMs == null,
             );
+        ref.read(profileProvider.notifier).updateAdRewards(nextAdRewards);
         unawaited(ref.read(storeNotifierProvider.notifier).refresh());
-        final amount = type == 'energy'
-            ? currentInfo.energyAmount
-            : currentInfo.coinsAmount;
+
+        final effectivePlacement = result.placement ?? fallbackPlacement;
+        final int coinsAdded = result.coinsAdded > 0
+            ? result.coinsAdded
+            : (result.energyAdded == 0 &&
+                    (fallbackType == 'coins' ||
+                        effectivePlacement == AdPlacement.storeCoins)
+                ? currentInfo.coinsAmount
+                : 0);
+        final int energyAdded = result.energyAdded > 0
+            ? result.energyAdded
+            : (result.coinsAdded == 0 &&
+                    (fallbackType == 'energy' ||
+                        effectivePlacement == AdPlacement.wallEnergy)
+                ? currentInfo.energyAmount
+                : 0);
+
+        final message = energyAdded > 0
+            ? AppStrings.adRewardEnergyGranted(energyAdded)
+            : AppStrings.adRewardCoinsGranted(coinsAdded);
         return RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.granted,
-          message: type == 'energy'
-              ? AppStrings.adRewardEnergyGranted(amount)
-              : AppStrings.adRewardCoinsGranted(amount),
+          message: message,
+          coinsAdded: coinsAdded,
+          energyAdded: energyAdded,
         );
 
-      case AdRewardClaimTooSoon(:final retryAfterSeconds, :final nextClaimAtMs):
+      case AdRewardClaimTooEarly():
         await pendingStore.clear();
-        final endLocalMs = _nowMs() + math.max(0, retryAfterSeconds) * 1000;
-        _lastSyncedNextClaimAtMs = nextClaimAtMs;
-        state = state.copyWith(cooldownEndLocalMs: endLocalMs);
-        if (nextClaimAtMs != null) {
-          final currentInfo = ref.read(profileProvider).adRewards;
-          ref.read(profileProvider.notifier).updateAdRewards(
-                currentInfo.copyWith(nextClaimAtMs: nextClaimAtMs),
-              );
-        }
+        return const RewardedClaimOutcome(
+          status: RewardedClaimOutcomeStatus.error,
+          message: AppStrings.adRewardGenericError,
+        );
+
+      case AdRewardClaimTooSoon(
+          :final retryAfterSeconds,
+          :final nextClaimAtMs,
+          :final adRewards,
+        ):
+        await pendingStore.clear();
+        _applyErrorAdRewards(adRewards);
+        _applyCooldown(retryAfterSeconds, nextClaimAtMs);
         return RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.error,
           message: AppStrings.adRewardTooSoon(retryAfterSeconds),
@@ -389,49 +670,47 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
       case AdRewardClaimDailyLimitReached(
           :final remainingEnergy,
-          :final remainingCoins
+          :final remainingCoins,
+          :final adRewards,
         ):
         await pendingStore.clear();
-        final currentInfo = ref.read(profileProvider).adRewards;
-        ref.read(profileProvider.notifier).updateAdRewards(
-              currentInfo.copyWith(
-                energy: AdRewardQuota(
-                  remaining: remainingEnergy,
-                  cap: currentInfo.energy.cap,
+        if (adRewards != null) {
+          _applyErrorAdRewards(adRewards);
+        } else {
+          final currentInfo = ref.read(profileProvider).adRewards;
+          ref.read(profileProvider.notifier).updateAdRewards(
+                currentInfo.copyWith(
+                  energy: AdRewardQuota(
+                    remaining: remainingEnergy,
+                    cap: currentInfo.energy.cap,
+                  ),
+                  coins: AdRewardQuota(
+                    remaining: remainingCoins,
+                    cap: currentInfo.coins.cap,
+                  ),
                 ),
-                coins: AdRewardQuota(
-                  remaining: remainingCoins,
-                  cap: currentInfo.coins.cap,
-                ),
-              ),
-            );
+              );
+        }
         return const RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.error,
           message: AppStrings.adRewardDailyLimitError,
         );
 
-      case AdRewardClaimEnergyFull():
+      case AdRewardClaimEnergyFull(:final adRewards):
         await pendingStore.clear();
-        final currentEnergy = ref.read(profileProvider).energy;
-        if (currentEnergy != null && !currentEnergy.isFull) {
-          ref.read(profileProvider.notifier).updateEnergy(
-                currentEnergy.copyWith(
-                  current: currentEnergy.max,
-                  clearNextEnergyAtMs: true,
-                ),
-              );
-        }
+        _applyErrorAdRewards(adRewards);
+        _markEnergyFullInProfile();
         return const RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.energyFull,
           message: AppStrings.adRewardEnergyFullError,
         );
 
-      case AdRewardClaimAdsDisabled():
+      case AdRewardClaimAdsDisabled(:final adRewards):
         await pendingStore.clear();
-        final currentInfo = ref.read(profileProvider).adRewards;
-        ref.read(profileProvider.notifier).updateAdRewards(
-              currentInfo.copyWith(enabled: false),
-            );
+        _applyErrorAdRewards(
+          adRewards ??
+              ref.read(profileProvider).adRewards.copyWith(enabled: false),
+        );
         return const RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.error,
           message: AppStrings.adRewardDisabledError,
@@ -444,11 +723,16 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
           message: AppStrings.adRewardGenericError,
         );
 
-      case AdRewardClaimPermanentError(:final message):
+      case AdRewardClaimPermanentError(
+          :final code,
+          :final message,
+          :final adRewards,
+        ):
         await pendingStore.clear();
+        _applyErrorAdRewards(adRewards);
         return RewardedClaimOutcome(
           status: RewardedClaimOutcomeStatus.error,
-          message: message,
+          message: _mapPermanentErrorCode(code, message),
         );
 
       case AdRewardClaimRetryableError(:final message):

@@ -784,6 +784,18 @@ abstract final class AppStrings {
   static const String adPrivacyOptions = 'Reklam Gizliliği Seçenekleri';
   static String adWatchForEnergy(int amount) => 'Reklam İzle +$amount Enerji';
   static String adWatchForCoins(int amount) => 'Reklam İzle +$amount Jeton';
+  static String adWallEnergyButton(int amount) => 'Reklamla +$amount enerji';
+  static String adStoreCoinsButton(int amount) => 'Reklamla +$amount jeton';
+  static String adRemainingToday(int remaining, int cap) =>
+      'Bugün $remaining/$cap';
+  static String adWinDoubleButton(int amount) =>
+      'Ödülü ikiye katla · +$amount';
+  static String adWinDoubleClaimed(int amount) => 'Eklendi · +$amount';
+  static const String adLossBreathTitle = 'Bir nefes';
+  static String adLossBreathCoinsButton(int amount) =>
+      'Reklamla +$amount jeton';
+  static String adLossBreathEnergyButton(int amount) =>
+      'Reklamla +$amount enerji';
   static const String adRewardCoinsLimitToast =
       'Bugünkü ücretsiz jeton hakkın doldu. Yarın tekrar gel!';
   static const String adRewardEnergyLimitToast =
@@ -803,6 +815,13 @@ abstract final class AppStrings {
   static const String adRewardEnergyFullError = 'Enerjin zaten dolu.';
   static const String adRewardDisabledError =
       'Ödüllü reklamlar şu anda aktif değil.';
+  static const String adRewardAlreadyClaimedError = 'Bu ödül zaten alındı.';
+  static const String adRewardTokenExpiredError =
+      'Reklam süresi doldu, tekrar deneyebilirsin.';
+  static const String adRewardMatchWindowExpiredError =
+      'Bu maç için süre doldu.';
+  static const String adRewardMatchNotEligibleError =
+      'Bu maç için ödül uygun değil.';
   static const String adRewardGenericError =
       'Ödül doğrulanamadı, lütfen tekrar dene.';
   static const String licensesTitle = 'Lisanslar';

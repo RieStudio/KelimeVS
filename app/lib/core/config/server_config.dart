@@ -53,6 +53,9 @@ abstract final class ServerConfig {
   /// Enerji satın alma yolu.
   static const String energyPath = '/store/energy';
 
+  /// Ödüllü reklam oturum başlatma yolu.
+  static const String adsStartPath = '/ads/start';
+
   /// Ödüllü reklam talep yolu.
   static const String adsRewardPath = '/ads/reward';
 

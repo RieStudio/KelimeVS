@@ -32,6 +32,23 @@ class _TestNetworkNotifier extends NetworkStatusNotifier {
 
 class _EnergyFullAdRewardsApiClient implements AdRewardsApiClient {
   @override
+  Future<AdStartSessionResult> startSession({
+    required AdPlacement placement,
+    String? matchId,
+    AdRewardKind? rewardKind,
+  }) async {
+    return const AdStartSessionEnergyFull();
+  }
+
+  @override
+  Future<AdRewardClaimResult> claimWithToken({
+    required String token,
+    AdRewardKind? rewardKind,
+  }) async {
+    return const AdRewardClaimEnergyFull();
+  }
+
+  @override
   Future<AdRewardClaimResult> claimReward({
     required String type,
     required String claimId,
@@ -444,9 +461,8 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
-      expect(find.text('2/10'), findsNothing);
-      expect(find.textContaining('Bugün kalan:'), findsNothing);
+      expect(find.text('Reklamla +1 enerji'), findsOneWidget);
+      expect(find.text('Bugün 2/10'), findsOneWidget);
 
       // Reklam butonu enerji kartının üstünde konumlanmalı
       final adBtnTop = tester
@@ -546,8 +562,8 @@ void main() {
       await tester.pump();
 
       expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklam İzle +1 Enerji'), findsOneWidget);
-      expect(find.text('0/10'), findsNothing);
+      expect(find.text('Reklamla +1 enerji'), findsOneWidget);
+      expect(find.text('Bugün 0/10'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('energy_tab_watch_ad_button')));
       await tester.pumpAndSettle();

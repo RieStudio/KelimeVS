@@ -86,6 +86,27 @@ class _FakeAdRewardsApiClient implements AdRewardsApiClient {
   _FakeAdRewardsApiClient(this.nextResult);
 
   @override
+  Future<AdStartSessionResult> startSession({
+    required AdPlacement placement,
+    String? matchId,
+    AdRewardKind? rewardKind,
+  }) async {
+    return AdStartSessionSuccess(
+      token: 'ad_fake_token_1234',
+      expiresAtMs: DateTime.now().millisecondsSinceEpoch + 600000,
+      placement: placement,
+    );
+  }
+
+  @override
+  Future<AdRewardClaimResult> claimWithToken({
+    required String token,
+    AdRewardKind? rewardKind,
+  }) async {
+    return nextResult;
+  }
+
+  @override
   Future<AdRewardClaimResult> claimReward({
     required String type,
     required String claimId,
@@ -343,6 +364,18 @@ void main() {
           pendingAdClaimStoreProvider.overrideWithValue(pendingStore),
           networkStatusProvider
               .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
+          profileProvider.overrideWith(
+            () => _FakeProfileNotifier(
+              const ProfileState(
+                isLoaded: true,
+                adRewards: AdRewardsInfo(
+                  enabled: true,
+                  energy: AdRewardQuota(remaining: 5, cap: 5),
+                  coins: AdRewardQuota(remaining: 5, cap: 5),
+                ),
+              ),
+            ),
+          ),
           adRewardControllerProvider.overrideWith(
             () => AdRewardController(isAdsEnabledOverride: () => true),
           ),
@@ -428,6 +461,7 @@ void main() {
     });
 
     test('429/409/410 yanıtları doğru mesaj ve kalıcı temizlik üretir', () async {
+      var fakeNowMs = 1_700_000_000_000;
       final fakeAd = FakeAdService(
         rewardEarnedOnShow: true,
         initialRewardedStatus: AdRewardedLoadStatus.ready,
@@ -447,10 +481,22 @@ void main() {
           networkStatusProvider
               .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
           profileProvider.overrideWith(
-            () => _FakeProfileNotifier(const ProfileState(isLoaded: true)),
+            () => _FakeProfileNotifier(
+              const ProfileState(
+                isLoaded: true,
+                adRewards: AdRewardsInfo(
+                  enabled: true,
+                  energy: AdRewardQuota(remaining: 5, cap: 5),
+                  coins: AdRewardQuota(remaining: 5, cap: 5),
+                ),
+              ),
+            ),
           ),
           adRewardControllerProvider.overrideWith(
-            () => AdRewardController(isAdsEnabledOverride: () => true),
+            () => AdRewardController(
+              isAdsEnabledOverride: () => true,
+              nowMs: () => fakeNowMs,
+            ),
           ),
         ],
       );
@@ -462,6 +508,7 @@ void main() {
       expect(outcome.message, AppStrings.adRewardTooSoon(30));
       expect(pendingStore.saved, isNull);
 
+      fakeNowMs += 31_000;
       api.nextResult = const AdRewardClaimEnergyFull();
       outcome = await container
           .read(adRewardControllerProvider.notifier)
@@ -554,8 +601,8 @@ void main() {
       expect(find.byKey(const Key('coins_tab_ad_reward_card')), findsNothing);
       expect(find.text('Ücretsiz Jeton'), findsNothing);
       expect(find.byKey(const Key('coins_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklam İzle +15 Jeton'), findsOneWidget);
-      expect(find.text('7/10'), findsNothing);
+      expect(find.text('Reklamla +15 jeton'), findsOneWidget);
+      expect(find.text('Bugün 7/10'), findsOneWidget);
     });
 
     testWidgets(

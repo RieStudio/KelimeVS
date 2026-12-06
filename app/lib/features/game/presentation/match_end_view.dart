@@ -1,9 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/ads/ad_providers.dart';
+import '../../../core/ads/ad_rewards_state.dart';
+import '../../../core/ads/ad_service.dart';
+import '../../../core/ads/widgets/rewarded_ad_button.dart';
+import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
 import '../../../core/strings/app_strings.dart';
@@ -66,6 +73,8 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   String? _lastActiveRequestId;
   Timer? _countdownTicker;
   final Set<String> _handledAchievementKeys = {};
+  int? _winDoubleClaimedAmount;
+  String? _lossBreathClaimedText;
 
   /// Rakip adını sanitize eder (ortak [OpponentNameSanitizer] sınıfını kullanır).
   static String _sanitizeOpponentName(String? raw, {String? opponentUid}) =>
@@ -181,6 +190,87 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
         serverNowMs: profile.serverNowMs,
       ),
     );
+  }
+
+  Future<void> _handleWinDoubleAd(String matchId, int fallbackAmount) async {
+    if (!ensureNetworkConnected(context, ref)) return;
+    final outcome = await ref
+        .read(adRewardControllerProvider.notifier)
+        .watchAndClaimPlacement(AdPlacement.winDouble, matchId: matchId);
+    if (!mounted) return;
+    if (outcome.status == RewardedClaimOutcomeStatus.granted) {
+      HapticFeedback.lightImpact();
+      final added =
+          outcome.coinsAdded > 0 ? outcome.coinsAdded : fallbackAmount;
+      setState(() => _winDoubleClaimedAmount = added);
+    }
+    _showAdOutcomeSnackBar(outcome.message);
+  }
+
+  Future<void> _handleLossBreathAd(
+    String matchId,
+    AdRewardKind kind,
+  ) async {
+    if (!ensureNetworkConnected(context, ref)) return;
+    final outcome = await ref
+        .read(adRewardControllerProvider.notifier)
+        .watchAndClaimPlacement(
+          AdPlacement.lossBreath,
+          matchId: matchId,
+          rewardKind: kind,
+        );
+    if (!mounted) return;
+    if (outcome.status == RewardedClaimOutcomeStatus.granted) {
+      HapticFeedback.lightImpact();
+      final added = kind == AdRewardKind.energy
+          ? outcome.energyAdded
+          : outcome.coinsAdded;
+      setState(() {
+        _lossBreathClaimedText = added > 0
+            ? AppStrings.adWinDoubleClaimed(added)
+            : outcome.message;
+      });
+    }
+    _showAdOutcomeSnackBar(outcome.message);
+  }
+
+  void _showAdOutcomeSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: const TextStyle(
+              fontFamily: AppTextStyles.fontNunito,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  void _handleAdNotReadyTap(AdService adService) {
+    final consent = ref.read(adConsentProvider);
+    if (!consent.isSdkInitialized) {
+      unawaited(ref.read(adConsentProvider.notifier).initialize());
+    } else {
+      unawaited(ref.read(adRewardControllerProvider.notifier).preloadIfReady());
+      final status = adService.rewardedStatusListenable.value;
+      if (AdConfig.isAdsEnabled &&
+          AdConfig.rewardedAdUnitId.isNotEmpty &&
+          status != AdRewardedLoadStatus.loading &&
+          status != AdRewardedLoadStatus.ready) {
+        unawaited(
+          adService.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId),
+        );
+      }
+    }
+    _showAdOutcomeSnackBar(AppStrings.adRewardNotReady);
   }
 
   bool _ensureEnergyAvailable(bool isFriendly) {
@@ -575,11 +665,20 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                               if (!isFriendly && coinsAwarded != null) ...[
                                 const SizedBox(height: AppDimens.space20),
                                 _buildCoinRewardSection(
-                                  coinsAwarded: coinsAwarded,
+                                  coinsAwarded: coinsAwarded +
+                                      (_winDoubleClaimedAmount ?? 0),
                                   rewardBreakdown: rewardBreakdown,
                                   energyBreakdown: energyBreakdown,
                                   coinsConfig: coinsConfig,
                                   energyConfig: energyConfig,
+                                  isWinner: isWinner,
+                                  isVoided: uiState.isVoided,
+                                  isForfeit: isForfeit,
+                                ),
+                                _buildPostMatchAdOffer(
+                                  profileState: profileState,
+                                  rewardBreakdown: rewardBreakdown,
+                                  matchId: matchId,
                                   isWinner: isWinner,
                                   isVoided: uiState.isVoided,
                                   isForfeit: isForfeit,
@@ -1267,6 +1366,223 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPostMatchAdOffer({
+    required ProfileState profileState,
+    required RewardBreakdown? rewardBreakdown,
+    required String? matchId,
+    required bool isWinner,
+    required bool isVoided,
+    required bool isForfeit,
+  }) {
+    if (isVoided || isForfeit || matchId == null || matchId.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (rewardBreakdown == null || rewardBreakdown.base <= 0) {
+      return const SizedBox.shrink();
+    }
+
+    final adRewards = profileState.adRewards;
+    if (!AdConfig.isAdsEnabled ||
+        !adRewards.enabled ||
+        !adRewards.isPlacementAware) {
+      return const SizedBox.shrink();
+    }
+
+    final isOnline =
+        ref.watch(networkStatusProvider).status != NetworkStatus.offline;
+    final adService = ref.watch(adServiceProvider);
+    final rewardState = ref.watch(adRewardControllerProvider);
+    final isClaiming = rewardState.isClaiming;
+    final cooldownEndLocalMs = rewardState.cooldownEndLocalMs;
+
+    if (isWinner) {
+      final canOfferWinDouble =
+          adRewards.canClaimPlacement(AdPlacement.winDouble) ||
+              _winDoubleClaimedAmount != null;
+      if (!canOfferWinDouble) return const SizedBox.shrink();
+
+      final doubleAmount = math.min(
+        rewardBreakdown.base,
+        adRewards.amounts.winDoubleMaxCoins,
+      );
+      if (doubleAmount <= 0) return const SizedBox.shrink();
+
+      if (_winDoubleClaimedAmount != null) {
+        return Padding(
+          padding: const EdgeInsets.only(top: AppDimens.space12),
+          child: Container(
+            key: const Key('match_end_win_double_claimed'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.space16,
+              vertical: AppDimens.space8,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: AppDimens.borderRadiusFull,
+              border: Border.all(
+                color: AppColors.mint,
+                width: AppDimens.borderThin,
+              ),
+            ),
+            child: Text(
+              AppStrings.adWinDoubleClaimed(_winDoubleClaimedAmount!),
+              style: AppTextStyles.secondaryText.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Padding(
+        padding: const EdgeInsets.only(top: AppDimens.space12),
+        child: ValueListenableBuilder<AdRewardedLoadStatus>(
+          valueListenable: adService.rewardedStatusListenable,
+          builder: (context, loadStatus, _) {
+            return RewardedAdActionButton(
+              buttonKey: const Key('match_end_win_double_button'),
+              label: AppStrings.adWinDoubleButton(doubleAmount),
+              remaining: adRewards.remainingFor(AdPlacement.winDouble),
+              cap: adRewards.capFor(AdPlacement.winDouble),
+              cooldownEndLocalMs: cooldownEndLocalMs,
+              isOnline: isOnline,
+              loadStatus: loadStatus,
+              isClaiming: isClaiming,
+              onPressed: () => _handleWinDoubleAd(matchId, doubleAmount),
+              onOfflineTap: () => ensureNetworkConnected(context, ref),
+              onNotReadyTap: () => _handleAdNotReadyTap(adService),
+              onLimitReachedTap: () =>
+                  _showAdOutcomeSnackBar(AppStrings.adRewardDailyLimitError),
+            );
+          },
+        ),
+      );
+    }
+
+    // Normal yenilgi -> "Bir nefes" kartı
+    final canOfferLossBreath =
+        adRewards.canClaimPlacement(AdPlacement.lossBreath) ||
+            _lossBreathClaimedText != null;
+    if (!canOfferLossBreath) return const SizedBox.shrink();
+
+    final isEnergyFull = profileState.energy?.isFull ?? false;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppDimens.space12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Container(
+          key: const Key('match_end_loss_breath_card'),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppDimens.space14,
+            vertical: AppDimens.space12,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: AppDimens.borderRadiusListCard,
+            border: Border.all(
+              color: AppColors.mint,
+              width: AppDimens.borderThin,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                AppStrings.adLossBreathTitle,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.secondaryText.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: AppDimens.space10),
+              if (_lossBreathClaimedText != null)
+                Text(
+                  _lossBreathClaimedText!,
+                  key: const Key('match_end_loss_breath_claimed'),
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.secondaryText.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                )
+              else
+                ValueListenableBuilder<AdRewardedLoadStatus>(
+                  valueListenable: adService.rewardedStatusListenable,
+                  builder: (context, loadStatus, _) {
+                    return Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: AppDimens.space8,
+                      runSpacing: AppDimens.space8,
+                      children: [
+                        RewardedAdActionButton(
+                          buttonKey:
+                              const Key('match_end_loss_breath_coins_button'),
+                          label: AppStrings.adLossBreathCoinsButton(
+                            adRewards.amounts.lossBreathCoins,
+                          ),
+                          remaining:
+                              adRewards.remainingFor(AdPlacement.lossBreath),
+                          cap: adRewards.capFor(AdPlacement.lossBreath),
+                          cooldownEndLocalMs: cooldownEndLocalMs,
+                          isOnline: isOnline,
+                          loadStatus: loadStatus,
+                          isClaiming: isClaiming,
+                          onPressed: () => _handleLossBreathAd(
+                            matchId,
+                            AdRewardKind.coins,
+                          ),
+                          onOfflineTap: () =>
+                              ensureNetworkConnected(context, ref),
+                          onNotReadyTap: () => _handleAdNotReadyTap(adService),
+                          onLimitReachedTap: () => _showAdOutcomeSnackBar(
+                            AppStrings.adRewardDailyLimitError,
+                          ),
+                        ),
+                        if (!isEnergyFull)
+                          RewardedAdActionButton(
+                            buttonKey: const Key(
+                              'match_end_loss_breath_energy_button',
+                            ),
+                            label: AppStrings.adLossBreathEnergyButton(
+                              adRewards.amounts.lossBreathEnergy,
+                            ),
+                            remaining:
+                                adRewards.remainingFor(AdPlacement.lossBreath),
+                            cap: adRewards.capFor(AdPlacement.lossBreath),
+                            cooldownEndLocalMs: cooldownEndLocalMs,
+                            isOnline: isOnline,
+                            loadStatus: loadStatus,
+                            isClaiming: isClaiming,
+                            onPressed: () => _handleLossBreathAd(
+                              matchId,
+                              AdRewardKind.energy,
+                            ),
+                            onOfflineTap: () =>
+                                ensureNetworkConnected(context, ref),
+                            onNotReadyTap: () =>
+                                _handleAdNotReadyTap(adService),
+                            onLimitReachedTap: () => _showAdOutcomeSnackBar(
+                              AppStrings.adRewardDailyLimitError,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

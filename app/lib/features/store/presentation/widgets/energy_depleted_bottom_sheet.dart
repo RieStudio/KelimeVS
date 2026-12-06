@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/ads/ad_providers.dart';
+import '../../../../core/ads/ad_rewards_state.dart';
 import '../../../../core/ads/ad_service.dart';
 import '../../../../core/ads/widgets/rewarded_ad_button.dart';
 import '../../../../core/config/ad_config.dart';
@@ -167,7 +168,7 @@ class _EnergyDepletedBottomSheetState
     if (!ensureNetworkConnected(context, ref)) return;
     final outcome = await ref
         .read(adRewardControllerProvider.notifier)
-        .watchAndClaim('energy');
+        .watchAndClaimPlacement(AdPlacement.wallEnergy);
     if (!mounted) return;
     if (outcome.status == RewardedClaimOutcomeStatus.granted) {
       HapticFeedback.lightImpact();
@@ -262,7 +263,8 @@ class _EnergyDepletedBottomSheetState
     final rewardState = ref.watch(adRewardControllerProvider);
     final isClaiming = rewardState.isClaiming;
     final cooldownEndLocalMs = rewardState.cooldownEndLocalMs;
-    final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled;
+    final isEnergyFull = widget.energy.isFull || (profile.energy?.isFull ?? false);
+    final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled && !isEnergyFull;
 
     return Container(
       decoration: const BoxDecoration(
@@ -350,76 +352,101 @@ class _EnergyDepletedBottomSheetState
               ValueListenableBuilder<AdRewardedLoadStatus>(
                 valueListenable: adService.rewardedStatusListenable,
                 builder: (context, loadStatus, _) {
-                  return RewardedAdActionButton(
-                    buttonKey: const Key('energy_sheet_watch_ad_button'),
-                    label: AppStrings.adWatchForEnergy(adRewards.energyAmount),
-                    remaining: adRewards.energy.remaining,
-                    cap: adRewards.energy.cap,
-                    cooldownEndLocalMs: cooldownEndLocalMs,
-                    isOnline: isOnline,
-                    loadStatus: loadStatus,
-                    isClaiming: isClaiming,
-                    onPressed: _handleWatchRewardedAd,
-                    onOfflineTap: () => ensureNetworkConnected(context, ref),
-                    onLimitReachedTap: () {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              AppStrings.adRewardEnergyLimitToast,
-                              style: TextStyle(
-                                fontFamily: AppTextStyles.fontNunito,
-                                fontWeight: FontWeight.w700,
+                  final wallAmount = adRewards.isPlacementAware
+                      ? adRewards.amounts.wallEnergy
+                      : adRewards.energyAmount;
+                  final remaining =
+                      adRewards.remainingFor(AdPlacement.wallEnergy);
+                  final cap = adRewards.capFor(AdPlacement.wallEnergy);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RewardedAdActionButton(
+                        buttonKey: const Key('energy_sheet_watch_ad_button'),
+                        label: AppStrings.adWallEnergyButton(wallAmount),
+                        remaining: remaining,
+                        cap: cap,
+                        cooldownEndLocalMs: cooldownEndLocalMs,
+                        isOnline: isOnline,
+                        loadStatus: loadStatus,
+                        isClaiming: isClaiming,
+                        onPressed: _handleWatchRewardedAd,
+                        onOfflineTap: () => ensureNetworkConnected(context, ref),
+                        onLimitReachedTap: () {
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  AppStrings.adRewardEnergyLimitToast,
+                                  style: TextStyle(
+                                    fontFamily: AppTextStyles.fontNunito,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                backgroundColor: AppColors.ink,
+                                behavior: SnackBarBehavior.floating,
+                                duration: Duration(seconds: 2),
                               ),
-                            ),
-                            backgroundColor: AppColors.ink,
-                            behavior: SnackBarBehavior.floating,
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                    },
-                    onNotReadyTap: () {
-                      final consent = ref.read(adConsentProvider);
-                      if (!consent.isSdkInitialized) {
-                        unawaited(
-                          ref.read(adConsentProvider.notifier).initialize(),
-                        );
-                      } else {
-                        unawaited(
-                          ref
-                              .read(adRewardControllerProvider.notifier)
-                              .preloadIfReady(),
-                        );
-                        final status = adService.rewardedStatusListenable.value;
-                        if (AdConfig.isAdsEnabled &&
-                            AdConfig.rewardedAdUnitId.isNotEmpty &&
-                            status != AdRewardedLoadStatus.loading &&
-                            status != AdRewardedLoadStatus.ready) {
-                          unawaited(
-                            adService.preloadRewarded(
-                              adUnitId: AdConfig.rewardedAdUnitId,
-                            ),
-                          );
-                        }
-                      }
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Reklam hazırlanıyor, lütfen bekleyin...',
-                              style: TextStyle(
-                                fontFamily: AppTextStyles.fontNunito,
-                                fontWeight: FontWeight.w700,
+                            );
+                        },
+                        onNotReadyTap: () {
+                          final consent = ref.read(adConsentProvider);
+                          if (!consent.isSdkInitialized) {
+                            unawaited(
+                              ref.read(adConsentProvider.notifier).initialize(),
+                            );
+                          } else {
+                            unawaited(
+                              ref
+                                  .read(adRewardControllerProvider.notifier)
+                                  .preloadIfReady(),
+                            );
+                            final status =
+                                adService.rewardedStatusListenable.value;
+                            if (AdConfig.isAdsEnabled &&
+                                AdConfig.rewardedAdUnitId.isNotEmpty &&
+                                status != AdRewardedLoadStatus.loading &&
+                                status != AdRewardedLoadStatus.ready) {
+                              unawaited(
+                                adService.preloadRewarded(
+                                  adUnitId: AdConfig.rewardedAdUnitId,
+                                ),
+                              );
+                            }
+                          }
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  AppStrings.adRewardNotReady,
+                                  style: TextStyle(
+                                    fontFamily: AppTextStyles.fontNunito,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                backgroundColor: AppColors.ink,
+                                behavior: SnackBarBehavior.floating,
+                                duration: Duration(seconds: 2),
                               ),
-                            ),
-                            backgroundColor: AppColors.ink,
-                            behavior: SnackBarBehavior.floating,
-                            duration: Duration(seconds: 2),
+                            );
+                        },
+                      ),
+                      if (cap > 0) ...[
+                        const SizedBox(height: AppDimens.space6),
+                        Text(
+                          AppStrings.adRemainingToday(remaining, cap),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: AppTextStyles.fontNunito,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: AppColors.muted,
                           ),
-                        );
-                    },
+                        ),
+                      ],
+                    ],
                   );
                 },
               ),
