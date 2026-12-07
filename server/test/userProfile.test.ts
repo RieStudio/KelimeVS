@@ -645,7 +645,10 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
   describe('Economy Ledger (economy_ledger)', () => {
     it('1. Tüm jeton ve enerji akışları beklenen reason, delta ve balance_after ile deftere yazılır', async () => {
       const ctx = createMockCtx();
-      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const env = {
+        ENERGY_ENABLED: 'true',
+        AD_LEGACY_CLAIM_ENABLED: 'true',
+      } as unknown as Env;
       const profileDO = new UserProfile(ctx, env);
       const uid = 'ledger_flows_user';
       const t0 = Date.now();
@@ -759,7 +762,10 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
     it('2. retired_frame_refund deftere yazılır', async () => {
       const ctx = createMockCtx();
-      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const env = {
+        ENERGY_ENABLED: 'true',
+        AD_LEGACY_CLAIM_ENABLED: 'true',
+      } as unknown as Env;
       const profileDO = new UserProfile(ctx, env);
       const uid = 'ledger_retired_user';
 
@@ -789,7 +795,10 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
     it('3. Idempotency ve delta=0: aynı matchId/claimId ikinci kez yazılmaz, delta=0 kaydedilmez', async () => {
       const ctx = createMockCtx();
-      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const env = {
+        ENERGY_ENABLED: 'true',
+        AD_LEGACY_CLAIM_ENABLED: 'true',
+      } as unknown as Env;
       const profileDO = new UserProfile(ctx, env);
       const uid = 'ledger_idem_user';
       const t0 = Date.now();
@@ -848,7 +857,10 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
     it('4. Atomiklik: transaction içinde hata fırlarsa defter satırı da rollback olur', async () => {
       const ctx = createMockCtx();
-      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const env = {
+        ENERGY_ENABLED: 'true',
+        AD_LEGACY_CLAIM_ENABLED: 'true',
+      } as unknown as Env;
       const profileDO = new UserProfile(ctx, env);
       const uid = 'ledger_atomic_user';
 
@@ -879,7 +891,10 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
     it('5. Budama: 90 günden eski kayıtlar silinir, yenisi kalır ve bakiye etkilenmez', async () => {
       const ctx = createMockCtx();
-      const env = { ENERGY_ENABLED: 'true' } as unknown as Env;
+      const env = {
+        ENERGY_ENABLED: 'true',
+        AD_LEGACY_CLAIM_ENABLED: 'true',
+      } as unknown as Env;
       const profileDO = new UserProfile(ctx, env);
       const uid = 'ledger_prune_user';
       const nowMs = 1_710_000_000_000;

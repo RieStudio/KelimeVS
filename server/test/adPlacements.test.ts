@@ -523,7 +523,7 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
 
   it('günlük limitler (toplam 16, placement cap 4/3/4/8), 45s ortak bekleme, eski format paylaşımı ve Europe/Istanbul gece sıfırlaması', async () => {
     const { ctx, db } = createMockCtx();
-    const env = createTestEnv();
+    const env = createTestEnv({ AD_LEGACY_CLAIM_ENABLED: 'true' });
     const profile = new UserProfile(ctx, env);
     // 10:00 UTC = 13:00 Europe/Istanbul (2026-11-25)
     let nowMs = Date.UTC(2026, 10, 25, 10, 0, 0);
@@ -655,7 +655,7 @@ describe('Placement-based Rewarded Ads (/ads/start & /ads/reward)', () => {
 
   it('store_coins 300 sn bekleme kuralı: 5 dk dolmadan token ve eski format reddedilir, wall_energy etkilenmez/tetiklemez', async () => {
     const { ctx, db } = createMockCtx();
-    const env = createTestEnv();
+    const env = createTestEnv({ AD_LEGACY_CLAIM_ENABLED: 'true' });
     const profile = new UserProfile(ctx, env);
     const t0 = Date.UTC(2026, 10, 25, 12, 0, 0);
 

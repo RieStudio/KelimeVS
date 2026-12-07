@@ -25,7 +25,12 @@ export function isValidAdPlacement(value: unknown): value is AdPlacement {
   );
 }
 
-export type AdRewardsEnv = EconomyEnv;
+export interface AdRewardsEnv extends EconomyEnv {
+  readonly AD_SSV_ENABLED?: string;
+  readonly AD_SSV_REQUIRE?: string;
+  readonly AD_LEGACY_CLAIM_ENABLED?: string;
+  readonly AD_SSV_TIMESTAMP_TOLERANCE_SECONDS?: string;
+}
 
 export interface AdPlacementQuota {
   readonly remaining: number;
@@ -58,6 +63,7 @@ export interface AdRewardsStatus {
     readonly lossBreathEnergy: number;
   };
   readonly minViewSeconds: number;
+  readonly ssvRequired: boolean;
 }
 
 export function isAdRewardsEnabled(env: AdRewardsEnv): boolean {
@@ -82,6 +88,34 @@ export function getAdRewardCoinsDailyCap(env: AdRewardsEnv): number {
 
 export function getAdRewardMinIntervalSeconds(env: AdRewardsEnv): number {
   return getEconomyConfig(env).ads.minIntervalSeconds;
+}
+
+function parseEnvFlag(raw: string | undefined, fallback: boolean): boolean {
+  if (raw === undefined) return fallback;
+  const s = raw.trim().toLowerCase();
+  if (s === 'true' || s === '1') return true;
+  if (s === 'false' || s === '0') return false;
+  return fallback;
+}
+
+export function isAdSsvEnabled(env: AdRewardsEnv): boolean {
+  return parseEnvFlag(env.AD_SSV_ENABLED, true);
+}
+
+export function isAdSsvRequired(env: AdRewardsEnv): boolean {
+  return parseEnvFlag(env.AD_SSV_REQUIRE, false);
+}
+
+export function isAdLegacyClaimEnabled(env: AdRewardsEnv): boolean {
+  return parseEnvFlag(env.AD_LEGACY_CLAIM_ENABLED, false);
+}
+
+export function getAdSsvTimestampToleranceSeconds(env: AdRewardsEnv): number {
+  const raw = env.AD_SSV_TIMESTAMP_TOLERANCE_SECONDS;
+  if (raw === undefined) return 900;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 900;
+  return parsed;
 }
 
 export function isValidAdClaimId(claimId: unknown): claimId is string {

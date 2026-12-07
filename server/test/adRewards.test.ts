@@ -111,6 +111,7 @@ function createTestEnv(overrides: Partial<Env> = {}): Env {
     AD_REWARD_COINS_DAILY_CAP: '10',
     AD_REWARD_MIN_INTERVAL_SECONDS: '60',
     AD_STORE_COINS_COOLDOWN_SECONDS: '0',
+    AD_LEGACY_CLAIM_ENABLED: 'true',
     ...overrides,
   } as unknown as Env;
 }

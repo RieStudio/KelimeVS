@@ -39,7 +39,10 @@ import {
   AD_PLACEMENTS,
   getAdRewardDayKey,
   getAdRewardMinIntervalSeconds,
+  getAdSsvTimestampToleranceSeconds,
+  isAdLegacyClaimEnabled,
   isAdRewardsEnabled,
+  isAdSsvRequired,
   isValidAdClaimId,
   isValidAdPlacement,
   isValidAdToken,
@@ -255,7 +258,9 @@ export type StartAdSessionResult =
         | 'match_not_eligible'
         | 'match_window_expired'
         | 'already_claimed'
-        | 'invalid_reward_kind';
+        | 'invalid_reward_kind'
+        | 'ssv_pending'
+        | 'legacy_flow_deprecated';
       readonly retryAfterSeconds?: number;
       readonly nextClaimAtMs?: number | null;
       readonly adRewards?: AdRewardsStatus;
@@ -291,7 +296,9 @@ export type ClaimAdRewardResult =
         | 'match_not_eligible'
         | 'match_window_expired'
         | 'already_claimed'
-        | 'invalid_reward_kind';
+        | 'invalid_reward_kind'
+        | 'ssv_pending'
+        | 'legacy_flow_deprecated';
       readonly retryAfterSeconds?: number;
       readonly remainingToday?: { readonly energy: number; readonly coins: number };
       readonly nextClaimAtMs?: number | null;
@@ -632,7 +639,15 @@ export class UserProfile extends DurableObject<Env> {
         ref_id TEXT,
         issued_at INTEGER NOT NULL,
         used INTEGER NOT NULL DEFAULT 0,
-        result_json TEXT
+        result_json TEXT,
+        ssv_verified INTEGER NOT NULL DEFAULT 0,
+        ssv_transaction_id TEXT,
+        ssv_verified_at INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS processed_ssv_transactions (
+        transaction_id TEXT PRIMARY KEY,
+        processed_at INTEGER NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS ad_match_claims (
@@ -666,6 +681,27 @@ export class UserProfile extends DurableObject<Env> {
       this.ctx.storage.sql.exec(
         'ALTER TABLE profiles ADD COLUMN energy_updated_at INTEGER NOT NULL DEFAULT 0'
       );
+    }
+
+    const adSessionCols = this.ctx.storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(ad_sessions)')
+      .toArray();
+    if (adSessionCols.length > 0) {
+      if (!adSessionCols.some((c) => c.name === 'ssv_verified')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE ad_sessions ADD COLUMN ssv_verified INTEGER NOT NULL DEFAULT 0'
+        );
+      }
+      if (!adSessionCols.some((c) => c.name === 'ssv_transaction_id')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE ad_sessions ADD COLUMN ssv_transaction_id TEXT'
+        );
+      }
+      if (!adSessionCols.some((c) => c.name === 'ssv_verified_at')) {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE ad_sessions ADD COLUMN ssv_verified_at INTEGER'
+        );
+      }
     }
 
     const hasLossStreak = profileCols.some((c) => c.name === 'loss_streak');
@@ -1043,6 +1079,7 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM ad_rewards_daily;
       DELETE FROM processed_ad_rewards;
       DELETE FROM ad_sessions;
+      DELETE FROM processed_ssv_transactions;
       DELETE FROM ad_match_claims;
       DELETE FROM economy_ledger;
       DELETE FROM daily_progress;
@@ -5949,6 +5986,7 @@ export class UserProfile extends DurableObject<Env> {
         lossBreathEnergy: adsCfg.amounts.lossBreathEnergy,
       },
       minViewSeconds: adsCfg.minViewSeconds,
+      ssvRequired: isAdSsvRequired(this.env),
     };
   }
 
@@ -6305,6 +6343,106 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   /**
+   * AdMob SSV callback doğrulaması sonrası oturumu `ssv_verified = 1` olarak işaretler.
+   * Aynı transaction_id tekrar gelirse yan etki olmadan `duplicate_tx` döner.
+   */
+  async markAdSessionSsvVerified(params: {
+    readonly token: string;
+    readonly uid: string;
+    readonly transactionId: string;
+    readonly timestampMs: number;
+    readonly nowMs?: number;
+  }): Promise<{
+    readonly ok: boolean;
+    readonly status:
+      | 'verified'
+      | 'duplicate_tx'
+      | 'account_deleted'
+      | 'unknown_token'
+      | 'uid_mismatch'
+      | 'token_expired'
+      | 'timestamp_out_of_range';
+  }> {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+
+    if (this.isDeleted()) {
+      return { ok: false, status: 'account_deleted' };
+    }
+
+    return this.runInTransaction(() => {
+      const existingTx = this.ctx.storage.sql
+        .exec<{ transaction_id: string }>(
+          'SELECT transaction_id FROM processed_ssv_transactions WHERE transaction_id = ? LIMIT 1',
+          params.transactionId
+        )
+        .toArray();
+      if (existingTx.length > 0) {
+        return { ok: true, status: 'duplicate_tx' as const };
+      }
+
+      const toleranceMs = getAdSsvTimestampToleranceSeconds(this.env) * 1000;
+      if (
+        !Number.isFinite(params.timestampMs) ||
+        Math.abs(nowMs - params.timestampMs) > toleranceMs
+      ) {
+        return { ok: false, status: 'timestamp_out_of_range' as const };
+      }
+
+      const session = this.ctx.storage.sql
+        .exec<{
+          token: string;
+          uid: string;
+          issued_at: number;
+          ssv_verified: number | null;
+        }>(
+          'SELECT token, uid, issued_at, ssv_verified FROM ad_sessions WHERE token = ? LIMIT 1',
+          params.token
+        )
+        .toArray()[0];
+
+      if (!session) {
+        return { ok: false, status: 'unknown_token' as const };
+      }
+
+      if (session.uid !== params.uid) {
+        return { ok: false, status: 'uid_mismatch' as const };
+      }
+
+      const adsCfg = getEconomyConfig(this.env).ads;
+      if (nowMs > Number(session.issued_at) + adsCfg.tokenTtlSeconds * 1000) {
+        return { ok: false, status: 'token_expired' as const };
+      }
+
+      this.ctx.storage.sql.exec(
+        `UPDATE ad_sessions
+         SET ssv_verified = 1,
+             ssv_transaction_id = COALESCE(ssv_transaction_id, ?),
+             ssv_verified_at = COALESCE(ssv_verified_at, ?)
+         WHERE token = ?`,
+        params.transactionId,
+        nowMs,
+        params.token
+      );
+
+      this.ctx.storage.sql.exec(
+        'INSERT OR IGNORE INTO processed_ssv_transactions (transaction_id, processed_at) VALUES (?, ?)',
+        params.transactionId,
+        nowMs
+      );
+
+      // 7 günden eski işlenmiş SSV transaction kayıtlarını buda
+      const pruneCutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
+      this.ctx.storage.sql.exec(
+        'DELETE FROM processed_ssv_transactions WHERE processed_at < ?',
+        pruneCutoffMs
+      );
+
+      return { ok: true, status: 'verified' as const };
+    });
+  }
+
+  /**
    * Ödüllü reklam talebini hem yeni nonce token (`{ token, rewardKind? }`)
    * hem de geriye dönük uyumlu eski biçim (`{ type, claimId }`) ile atomik olarak işler.
    */
@@ -6329,6 +6467,9 @@ export class UserProfile extends DurableObject<Env> {
         return { ok: false, error: 'invalid_token' };
       }
     } else {
+      if (!isAdLegacyClaimEnabled(this.env)) {
+        return { ok: false, error: 'legacy_flow_deprecated' };
+      }
       if (params.type !== 'energy' && params.type !== 'coins') {
         return { ok: false, error: 'invalid_type' };
       }
@@ -6360,8 +6501,9 @@ export class UserProfile extends DurableObject<Env> {
             issued_at: number;
             used: number;
             result_json: string | null;
+            ssv_verified: number | null;
           }>(
-            'SELECT token, uid, placement, ref_id, issued_at, used, result_json FROM ad_sessions WHERE token = ? LIMIT 1',
+            'SELECT token, uid, placement, ref_id, issued_at, used, result_json, ssv_verified FROM ad_sessions WHERE token = ? LIMIT 1',
             params.token!
           )
           .toArray()[0];
@@ -6409,6 +6551,14 @@ export class UserProfile extends DurableObject<Env> {
 
         if (nowMs > Number(session.issued_at) + adsCfg.tokenTtlSeconds * 1000) {
           return { ok: false, error: 'token_expired' };
+        }
+
+        if (isAdSsvRequired(this.env) && Number(session.ssv_verified ?? 0) !== 1) {
+          return {
+            ok: false,
+            error: 'ssv_pending',
+            retryAfterSeconds: 2,
+          };
         }
 
         const minViewMs = adsCfg.minViewSeconds * 1000;

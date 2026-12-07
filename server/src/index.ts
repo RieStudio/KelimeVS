@@ -1,11 +1,13 @@
 import { authenticateRequest, authenticateAuth, type AuthEnv, type AuthContext } from './auth';
 import {
+  isAdSsvEnabled,
   isValidAdClaimId,
   isValidAdPlacement,
   isValidAdToken,
   type AdRewardKind,
   type AdRewardsEnv,
 } from './adRewards';
+import { verifyAdMobSsvRequest } from './adSsv';
 import type { EnergyEnv } from './energy';
 import {
   getExtraTimeConfig,
@@ -878,6 +880,25 @@ export default {
         });
 
         if (!res.ok) {
+          if (res.error === 'legacy_flow_deprecated') {
+            return new Response(
+              JSON.stringify({
+                error: 'legacy_flow_deprecated',
+                message: 'Eski reklam ödül akışı artık desteklenmiyor',
+              }),
+              { status: 400, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'ssv_pending') {
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                error: 'ssv_pending',
+                retryAfterSeconds: res.retryAfterSeconds ?? 2,
+              }),
+              { status: 409, headers: jsonHeaders }
+            );
+          }
           if (res.error === 'ads_disabled') {
             return new Response(
               JSON.stringify({ error: 'ads_disabled', message: 'Ödüllü reklamlar şu anda aktif değil' }),
@@ -937,6 +958,50 @@ export default {
           headers: jsonHeaders,
         });
       }
+    }
+
+    // AdMob Server-Side Verification (SSV) callback uç noktası: GET /ads/ssv
+    if (request.method === 'GET' && pathname === '/ads/ssv') {
+      if (!isAdSsvEnabled(env)) {
+        console.log('ad_ssv_disabled');
+        return new Response('ok', { status: 200 });
+      }
+
+      const verified = await verifyAdMobSsvRequest(request.url);
+      if (!verified.ok) {
+        return new Response(
+          JSON.stringify({ error: verified.error }),
+          { status: verified.status, headers: jsonHeaders }
+        );
+      }
+
+      if (
+        !verified.userId ||
+        !isValidUid(verified.userId) ||
+        !verified.customData ||
+        !isValidAdToken(verified.customData)
+      ) {
+        console.log('ad_ssv_ignored:missing_or_invalid_user_or_token');
+        return new Response('ok', { status: 200 });
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(
+          env.USER_PROFILE.idFromName(verified.userId)
+        );
+        const markRes = await profileStub.markAdSessionSsvVerified({
+          token: verified.customData,
+          uid: verified.userId,
+          transactionId: verified.transactionId,
+          timestampMs: verified.timestampMs,
+        });
+        console.log(`ad_ssv_${markRes.status}`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('GET /ads/ssv error:', msg);
+      }
+
+      return new Response('ok', { status: 200 });
     }
 
     // Ödüllü reklam talebi: POST /ads/reward (token oturumu veya geriye uyumlu type+claimId)
@@ -1042,6 +1107,25 @@ export default {
         );
 
         if (!res.ok) {
+          if (res.error === 'legacy_flow_deprecated') {
+            return new Response(
+              JSON.stringify({
+                error: 'legacy_flow_deprecated',
+                message: 'Eski reklam ödül akışı artık desteklenmiyor',
+              }),
+              { status: 400, headers: jsonHeaders }
+            );
+          }
+          if (res.error === 'ssv_pending') {
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                error: 'ssv_pending',
+                retryAfterSeconds: res.retryAfterSeconds ?? 2,
+              }),
+              { status: 409, headers: jsonHeaders }
+            );
+          }
           if (res.error === 'ads_disabled') {
             return new Response(
               JSON.stringify({ error: 'ads_disabled', message: 'Ödüllü reklamlar şu anda aktif değil' }),
