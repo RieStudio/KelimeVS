@@ -11,6 +11,8 @@ import '../../../core/strings/app_strings.dart';
 import '../../achievements/domain/user_achievement.dart';
 export '../../achievements/domain/user_achievement.dart';
 import '../../online/data/auth_token_provider.dart';
+import '../domain/daily_calendar.dart';
+export '../domain/daily_calendar.dart';
 import '../domain/economy_config.dart';
 import '../domain/energy_state.dart';
 
@@ -137,6 +139,7 @@ class UserProfileModel {
   final int maxStreak;
   final AdRewardsInfo adRewards;
   final EconomyConfig? economy;
+  final DailyCalendarInfo? dailyCalendar;
 
   const UserProfileModel({
     required this.uid,
@@ -155,6 +158,7 @@ class UserProfileModel {
     this.maxStreak = 0,
     this.adRewards = const AdRewardsInfo.disabled(),
     this.economy,
+    this.dailyCalendar,
   });
 
   int get played => stats.played;
@@ -217,6 +221,9 @@ class UserProfileModel {
         fallbackCoinsAmount: parsedEconomy?.ads.coinsAmount,
       ),
       economy: parsedEconomy,
+      dailyCalendar: DailyCalendarInfo.tryParse(
+        json['dailyCalendar'] ?? json['daily_calendar'],
+      ),
     );
   }
 }
@@ -254,11 +261,54 @@ class ProfileUpdateNetworkError extends ProfileUpdateResult {
   const ProfileUpdateNetworkError(this.error);
 }
 
+sealed class DailyCalendarClaimResult {
+  const DailyCalendarClaimResult();
+}
+
+class DailyCalendarClaimSuccess extends DailyCalendarClaimResult {
+  final int coins;
+  final int energy;
+  final int dayIndexAfter;
+  final int balance;
+  final EnergyState? energyState;
+  final DailyCalendarInfo dailyCalendar;
+
+  const DailyCalendarClaimSuccess({
+    required this.coins,
+    required this.energy,
+    required this.dayIndexAfter,
+    required this.balance,
+    this.energyState,
+    required this.dailyCalendar,
+  });
+}
+
+class DailyCalendarAlreadyClaimed extends DailyCalendarClaimResult {
+  final DailyCalendarInfo? dailyCalendar;
+
+  const DailyCalendarAlreadyClaimed({this.dailyCalendar});
+}
+
+class DailyCalendarDisabled extends DailyCalendarClaimResult {
+  final DailyCalendarInfo? dailyCalendar;
+
+  const DailyCalendarDisabled({this.dailyCalendar});
+}
+
+class DailyCalendarClaimNetworkError extends DailyCalendarClaimResult {
+  final String message;
+
+  const DailyCalendarClaimNetworkError([
+    this.message = 'Bağlantı hatası. Tekrar dene.',
+  ]);
+}
+
 abstract interface class ProfileApiClient {
   Future<UserProfileModel?> getProfile();
   Future<ProfileUpdateResult> updateNickname(String nickname);
   Future<bool> deleteProfile();
   Future<bool> updateAllowMatchRequests(bool allow);
+  Future<DailyCalendarClaimResult> claimDailyCalendar();
 }
 
 class HttpProfileApiClient implements ProfileApiClient {
@@ -477,6 +527,92 @@ class HttpProfileApiClient implements ProfileApiClient {
         debugPrint('[HttpProfileApiClient] updateAllowMatchRequests exception: $e\n$st');
       }
       return false;
+    }
+  }
+
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async {
+    final uri = Uri.parse(ServerConfig.calendarClaimUrl);
+
+    try {
+      final response = await AuthHttpExecutor.execute(
+        authTokenProvider: authTokenProvider,
+        uri: uri,
+        method: 'POST',
+        clientFactory: clientFactory,
+        jsonBody: const <String, dynamic>{},
+      );
+
+      if (response == null) {
+        return const DailyCalendarClaimNetworkError();
+      }
+
+      if (response.statusCode == 200) {
+        try {
+          final decoded = response.decodeJsonMap();
+          final dailyCalendar = DailyCalendarInfo.tryParse(
+            decoded['dailyCalendar'] ?? decoded['daily_calendar'],
+          );
+          final balanceRaw = decoded['balance'];
+          if (dailyCalendar == null || balanceRaw is! num) {
+            return const DailyCalendarClaimNetworkError();
+          }
+          final energyJson = _asMap(
+            decoded['energyState'] ?? decoded['energy_state'],
+          );
+          final energyState =
+              energyJson != null ? EnergyState.fromJson(energyJson) : null;
+          final coins = (decoded['coins'] as num?)?.toInt() ?? 0;
+          final energy = (decoded['energy'] as num?)?.toInt() ?? 0;
+          final dayIndexAfter =
+              (decoded['dayIndexAfter'] as num?)?.toInt() ??
+              dailyCalendar.dayIndex;
+
+          return DailyCalendarClaimSuccess(
+            coins: coins,
+            energy: energy,
+            dayIndexAfter: dayIndexAfter,
+            balance: balanceRaw.toInt(),
+            energyState: energyState,
+            dailyCalendar: dailyCalendar,
+          );
+        } catch (e, st) {
+          if (kDebugMode) {
+            debugPrint(
+              '[HttpProfileApiClient] claimDailyCalendar parse error: $e\n$st',
+            );
+          }
+          return const DailyCalendarClaimNetworkError();
+        }
+      } else if (response.statusCode == 409) {
+        DailyCalendarInfo? dailyCalendar;
+        try {
+          final decoded = response.decodeJsonMap();
+          dailyCalendar = DailyCalendarInfo.tryParse(
+            decoded['dailyCalendar'] ?? decoded['daily_calendar'],
+          );
+        } catch (_) {}
+        return DailyCalendarAlreadyClaimed(dailyCalendar: dailyCalendar);
+      } else if (response.statusCode == 503) {
+        DailyCalendarInfo? dailyCalendar;
+        try {
+          final decoded = response.decodeJsonMap();
+          dailyCalendar = DailyCalendarInfo.tryParse(
+            decoded['dailyCalendar'] ?? decoded['daily_calendar'],
+          );
+        } catch (_) {}
+        return DailyCalendarDisabled(dailyCalendar: dailyCalendar);
+      } else if (response.statusCode == 410) {
+        onAccountDeleted?.call();
+        return const DailyCalendarClaimNetworkError('account_deleted');
+      }
+
+      return const DailyCalendarClaimNetworkError();
+    } catch (e, st) {
+      if (kDebugMode) {
+        debugPrint('[HttpProfileApiClient] claimDailyCalendar exception: $e\n$st');
+      }
+      return const DailyCalendarClaimNetworkError();
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -26,7 +27,7 @@ import '../../match_detail/presentation/match_detail_screen.dart';
 import '../../matchmaking/presentation/matchmaking_screen.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../../profile/application/public_profile_provider.dart';
-import '../../profile/domain/energy_state.dart';
+import '../../profile/presentation/daily_calendar_dialog.dart';
 import '../../store/application/store_notifier.dart';
 import '../../store/domain/models/store_item.dart';
 import '../../store/presentation/widgets/energy_depleted_bottom_sheet.dart';
@@ -37,11 +38,106 @@ import '../../store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 /// Logo ortalı, altında "Hızlı düşün, doğru yaz!" sloganı.
 /// Butonlar: "Hızlı Maç" (ana, alt yazılı) ve "Arkadaşınla Oyna" (ikincil).
 /// Altında "SON MAÇLARIM" etiketi ve son 10 maçın kaydırılabilir listesi.
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
+  Timer? _calendarAutoOpenTimer;
+  bool _calendarDismissedThisSession = false;
+  bool _isCalendarDialogOpen = false;
+  int? _lastSyncedResetAtMs;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduleDailyCalendarIfEligible();
+    });
+  }
+
+  @override
+  void dispose() {
+    _calendarAutoOpenTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final cal = ref.read(profileProvider).dailyCalendar;
+    final resetAtMs = cal?.nextResetAtMs;
+    if (resetAtMs != null &&
+        DateTime.now().millisecondsSinceEpoch >= resetAtMs &&
+        _lastSyncedResetAtMs != resetAtMs) {
+      _lastSyncedResetAtMs = resetAtMs;
+      _calendarDismissedThisSession = false;
+      unawaited(ref.read(profileProvider.notifier).syncWithServer(force: true));
+      return;
+    }
+    _scheduleDailyCalendarIfEligible();
+  }
+
+  bool _canAutoOpenDailyCalendar() {
+    if (!mounted || _calendarDismissedThisSession || _isCalendarDialogOpen) {
+      return false;
+    }
+    final profile = ref.read(profileProvider);
+    if (!profile.isLoaded || !profile.hasNickname) return false;
+    final cal = profile.dailyCalendar;
+    if (cal == null ||
+        !cal.enabled ||
+        !cal.canClaimToday ||
+        cal.claimedToday) {
+      return false;
+    }
+    if (!ref.read(networkStatusProvider).isConnected) return false;
+    if (ref.read(bottomNavIndexProvider) != 0) return false;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return false;
+    return true;
+  }
+
+  void _scheduleDailyCalendarIfEligible() {
+    if (!_canAutoOpenDailyCalendar()) {
+      _calendarAutoOpenTimer?.cancel();
+      _calendarAutoOpenTimer = null;
+      return;
+    }
+    if (_calendarAutoOpenTimer?.isActive == true) return;
+    _calendarAutoOpenTimer = Timer(const Duration(milliseconds: 1500), () async {
+      _calendarAutoOpenTimer = null;
+      if (!_canAutoOpenDailyCalendar()) return;
+      _isCalendarDialogOpen = true;
+      try {
+        await DailyCalendarDialog.show(
+          context,
+          onDisabled: () {
+            _calendarDismissedThisSession = true;
+          },
+        );
+      } finally {
+        _isCalendarDialogOpen = false;
+        if (mounted) {
+          final afterCal = ref.read(profileProvider).dailyCalendar;
+          if (afterCal != null &&
+              afterCal.canClaimToday &&
+              !afterCal.claimedToday) {
+            _calendarDismissedThisSession = true;
+          }
+        }
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.listen<ProfileState>(profileProvider, (previous, next) {
       final notice = next.pendingMigrationNotice;
       if (notice != null && notice.refundedCoins > 0) {
@@ -62,6 +158,26 @@ class HomeScreen extends ConsumerWidget {
           );
           ref.read(profileProvider.notifier).clearMigrationNotice();
         });
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleDailyCalendarIfEligible();
+      });
+    });
+
+    ref.listen<NetworkState>(networkStatusProvider, (previous, next) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleDailyCalendarIfEligible();
+      });
+    });
+
+    ref.listen<int>(bottomNavIndexProvider, (previous, next) {
+      if (next == 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scheduleDailyCalendarIfEligible();
+        });
+      } else {
+        _calendarAutoOpenTimer?.cancel();
+        _calendarAutoOpenTimer = null;
       }
     });
 

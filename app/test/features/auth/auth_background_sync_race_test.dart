@@ -117,6 +117,10 @@ class FakeRaceProfileApiClient implements ProfileApiClient {
 
   @override
   Future<bool> updateAllowMatchRequests(bool allow) async => true;
+
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
+      const DailyCalendarClaimNetworkError();
 }
 
 Future<void> waitForPendingRequests(FakeRaceProfileApiClient client, int targetCount) async {

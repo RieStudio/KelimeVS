@@ -829,4 +829,31 @@ abstract final class AppStrings {
       'İlk açılış: $formattedDate';
   static String achievementRepeatCount(int count) =>
       'x$count kez kazanıldı';
+
+  // Günlük Giriş Takvimi
+  static const String dailyCalendarTitle = 'Günlük Ödül';
+  static String dailyCalendarDayPill(int day) => 'Gün $day / 7';
+  static String dailyCalendarCellDay(int day) => 'Gün $day';
+  static const String dailyCalendarDay7Label = 'Gün 7 · Büyük ödül';
+  static const String dailyCalendarTodayBadge = 'BUGÜN';
+  static const String dailyCalendarNote =
+      'Bir gün kaçırsan da kaldığın yerden devam edersin.';
+  static const String dailyCalendarClaimButton = 'Ödülü Al';
+  static const String dailyCalendarClaimedButton = 'Harika!';
+  static const String dailyCalendarTomorrowPrefix = 'Yarın:';
+  static const String dailyCalendarNetworkError =
+      'Bağlantı hatası. Tekrar dene.';
+  static const String dailyCalendarCloseSemantic = 'Kapat';
+  static const String dailyCalendarStateClaimed = 'alındı';
+  static const String dailyCalendarStateToday = 'bugün';
+  static const String dailyCalendarStateUpcoming = 'gelecek';
+  static String dailyCalendarCellSemantic({
+    required int day,
+    required int coins,
+    required int energy,
+    required String stateLabel,
+  }) {
+    final energyPart = energy > 0 ? ', $energy enerji' : '';
+    return 'Gün $day, $coins jeton$energyPart, $stateLabel';
+  }
 }

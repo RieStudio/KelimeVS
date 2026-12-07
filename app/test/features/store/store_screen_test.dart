@@ -149,6 +149,9 @@ class FakeProfileApiClient implements ProfileApiClient {
   Future<bool> deleteProfile() async => true;
   @override
   Future<bool> updateAllowMatchRequests(bool allow) async => true;
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
+      const DailyCalendarClaimNetworkError();
 }
 
 class FakeProfileRepository implements ProfileRepository {

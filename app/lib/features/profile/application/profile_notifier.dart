@@ -31,6 +31,7 @@ class ProfileState {
   final int maxStreak;
   final AdRewardsInfo adRewards;
   final EconomyConfig economyConfig;
+  final DailyCalendarInfo? dailyCalendar;
 
   const ProfileState({
     this.nickname,
@@ -50,6 +51,7 @@ class ProfileState {
     this.maxStreak = 0,
     this.adRewards = const AdRewardsInfo.disabled(),
     this.economyConfig = const EconomyConfig.fallback(),
+    this.dailyCalendar,
   });
 
   bool get hasNickname => nickname != null && nickname!.trim().isNotEmpty;
@@ -75,6 +77,8 @@ class ProfileState {
     int? maxStreak,
     AdRewardsInfo? adRewards,
     EconomyConfig? economyConfig,
+    DailyCalendarInfo? dailyCalendar,
+    bool clearDailyCalendar = false,
   }) {
     return ProfileState(
       nickname: clearNickname ? null : (nickname ?? this.nickname),
@@ -96,6 +100,9 @@ class ProfileState {
       maxStreak: maxStreak ?? this.maxStreak,
       adRewards: adRewards ?? this.adRewards,
       economyConfig: economyConfig ?? this.economyConfig,
+      dailyCalendar: clearDailyCalendar
+          ? null
+          : (dailyCalendar ?? this.dailyCalendar),
     );
   }
 }
@@ -246,6 +253,8 @@ class ProfileNotifier extends Notifier<ProfileState> {
           maxStreak: remote.maxStreak,
           adRewards: remote.adRewards,
           economyConfig: remote.economy ?? state.economyConfig,
+          dailyCalendar: remote.dailyCalendar,
+          clearDailyCalendar: remote.dailyCalendar == null,
           clearSyncError: true,
           pendingMigrationNotice: remote.frameMigration,
           isLoaded: true,
@@ -548,6 +557,40 @@ class ProfileNotifier extends Notifier<ProfileState> {
   /// Ödüllü reklam kotasını günceller.
   void updateAdRewards(AdRewardsInfo adRewards) {
     state = state.copyWith(adRewards: adRewards);
+  }
+
+  /// Günlük giriş takvimi ödülünü sunucudan talep eder ve profili günceller.
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async {
+    final apiClient = ref.read(profileApiClientProvider);
+    final res = await apiClient.claimDailyCalendar();
+    if (!ref.mounted) return res;
+
+    if (res is DailyCalendarClaimSuccess) {
+      final repo = ref.read(profileRepositoryProvider);
+      await repo.setCoins(res.balance);
+      if (!ref.mounted) return res;
+      state = state.copyWith(
+        coins: res.balance,
+        energy: res.energyState ?? state.energy,
+        dailyCalendar: res.dailyCalendar,
+      );
+    } else if (res is DailyCalendarAlreadyClaimed) {
+      if (res.dailyCalendar != null) {
+        state = state.copyWith(dailyCalendar: res.dailyCalendar);
+      }
+    } else if (res is DailyCalendarDisabled) {
+      if (res.dailyCalendar != null) {
+        state = state.copyWith(dailyCalendar: res.dailyCalendar);
+      } else if (state.dailyCalendar != null) {
+        state = state.copyWith(
+          dailyCalendar: state.dailyCalendar!.copyWith(
+            enabled: false,
+            canClaimToday: false,
+          ),
+        );
+      }
+    }
+    return res;
   }
 
   /// Kuşanılan avatar çerçevesini yerelde ve durumda günceller.

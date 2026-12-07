@@ -59,6 +59,9 @@ abstract final class ServerConfig {
   /// Ödüllü reklam talep yolu.
   static const String adsRewardPath = '/ads/reward';
 
+  /// Günlük giriş takvimi ödül talep yolu.
+  static const String calendarClaimPath = '/calendar/claim';
+
   /// Güçlendirici harcama yolu.
   static const String powerupsSpendPath = '/powerups/spend';
 
@@ -85,6 +88,9 @@ abstract final class ServerConfig {
 
   /// Tam Profil HTTP URL'si.
   static String get meUrl => joinUrl(serverUrl, mePath);
+
+  /// Tam Günlük Takvim Ödül Talep HTTP URL'si.
+  static String get calendarClaimUrl => joinUrl(serverUrl, calendarClaimPath);
 
   /// Tam Takma Ad Güncelleme HTTP URL'si.
   static String get nicknameUrl => joinUrl(serverUrl, nicknamePath);

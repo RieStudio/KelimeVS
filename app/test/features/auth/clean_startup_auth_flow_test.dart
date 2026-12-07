@@ -131,6 +131,10 @@ class _TrackingProfileApiClient implements ProfileApiClient {
 
   @override
   Future<bool> updateAllowMatchRequests(bool allow) async => true;
+
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
+      const DailyCalendarClaimNetworkError();
 }
 
 class _TestNetworkNotifier extends NetworkStatusNotifier {

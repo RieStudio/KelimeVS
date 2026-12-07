@@ -33,6 +33,10 @@ class _FakeProfileApiClient implements ProfileApiClient {
   Future<bool> deleteProfile() async => true;
   @override
   Future<bool> updateAllowMatchRequests(bool allow) async => allow;
+
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
+      const DailyCalendarClaimNetworkError();
 }
 
 void main() {
