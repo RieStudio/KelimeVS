@@ -259,7 +259,7 @@ void main() {
   });
 
   group('DailyCalendarDialog UI & Visual Spec', () {
-    testWidgets('renders without day pill, equal icon sizes, aligned top labels, no + on energy, borderless today, white/green day 7', (tester) async {
+    testWidgets('renders without day pill, equal icon sizes, aligned top labels, unified text style, no + on energy, flat today border, white/green day 7', (tester) async {
       final api = _FakeProfileApiClient();
       final state = ProfileState(
         nickname: 'Deniz',
@@ -286,11 +286,15 @@ void main() {
       final dyDay2 = tester
           .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_2')))
           .dy;
+      final dyDay3 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_3')))
+          .dy;
       final dyDay4 = tester
           .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_4')))
           .dy;
       expect((dyDay4 - dyDay1).abs(), lessThan(0.5));
       expect((dyDay2 - dyDay1).abs(), lessThan(0.5));
+      expect((dyDay3 - dyDay1).abs(), lessThan(0.5));
 
       final dyDay5 = tester
           .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_5')))
@@ -303,6 +307,18 @@ void main() {
       // 3) No '+' on energy in Day 4 & Day 7 cells
       expect(find.text('+1'), findsNothing);
       expect(find.text('1'), findsNWidgets(2));
+
+      // 3b) Unified reward amount TextStyle across all 7 cells (including Day 4 & Day 7)
+      final expectedStyle = DailyCalendarDialog.cellRewardAmountStyle;
+      for (final amountText in ['20', '25', '30', '15', '1', '40', '60']) {
+        final widgets = tester.widgetList<Text>(find.text(amountText));
+        expect(widgets, isNotEmpty);
+        for (final t in widgets) {
+          expect(t.style?.fontFamily, expectedStyle.fontFamily);
+          expect(t.style?.fontWeight, expectedStyle.fontWeight);
+          expect(t.style?.fontSize, expectedStyle.fontSize);
+        }
+      }
 
       // 4) Equal CoinIcon & EnergyIcon sizes inside dialog
       final coinIcons = tester
@@ -326,7 +342,7 @@ void main() {
         expect(e.size, DailyCalendarDialog.rewardIconSize);
       }
 
-      // 5) Today cell (Day 3) has NO separate border
+      // 5) Today cell (Day 3) has NO boxShadow/halo and has flat 2dp coinShadow border
       final todayContainer = tester.widget<Container>(
         find
             .descendant(
@@ -336,7 +352,8 @@ void main() {
             .first,
       );
       final todayDeco = todayContainer.decoration! as BoxDecoration;
-      expect(todayDeco.border, isNull);
+      expect(todayDeco.boxShadow, isNull);
+      expect(todayDeco.border, Border.all(color: AppColors.coinShadow, width: 2.0));
       expect(find.byKey(const Key('daily_calendar_today_badge')), findsOneWidget);
 
       // 6) Day 7 cell has white bg + 3dp ink border
@@ -407,13 +424,20 @@ void main() {
       final closeRect = tester.getRect(closeFinder);
       expect(infoRect.size, const Size(44, 44));
       expect((infoRect.top - closeRect.top).abs(), lessThan(0.5));
+      expect(
+        find.descendant(of: infoFinder, matching: find.byType(Container)),
+        findsNothing,
+      );
       expect(find.byKey(const Key('daily_calendar_info_bubble')), findsNothing);
 
-      // Tap (i) to open bubble
+      // Tap (i) to open bubble ~10 dp below button
       await tester.tap(infoFinder);
       await tester.pump();
-      expect(find.byKey(const Key('daily_calendar_info_bubble')), findsOneWidget);
+      final bubbleFinder = find.byKey(const Key('daily_calendar_info_bubble'));
+      expect(bubbleFinder, findsOneWidget);
       expect(find.text(AppStrings.dailyCalendarNote), findsOneWidget);
+      final bubbleRect = tester.getRect(bubbleFinder);
+      expect((bubbleRect.top - infoRect.bottom - 10.0).abs(), lessThan(1.5));
 
       // Tap elsewhere on card (below info bubble) to dismiss bubble
       await tester.tap(find.byKey(const Key('daily_calendar_cell_5')));

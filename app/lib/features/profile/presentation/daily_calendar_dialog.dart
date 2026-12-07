@@ -27,6 +27,14 @@ class DailyCalendarDialog extends ConsumerStatefulWidget {
 
   static const double rewardIconSize = 24.0;
 
+  static final TextStyle cellRewardAmountStyle =
+      AppTextStyles.screenTitle.copyWith(
+    fontSize: 18,
+    fontWeight: FontWeight.w900,
+    color: AppColors.ink,
+    height: 1.0,
+  );
+
   static Future<void> show(
     BuildContext context, {
     VoidCallback? onDisabled,
@@ -341,8 +349,7 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
                                   button: true,
                                   label: AppStrings.dailyCalendarInfoSemantic,
                                   child: Material(
-                                    color: AppColors.card,
-                                    borderRadius: BorderRadius.circular(14),
+                                    type: MaterialType.transparency,
                                     child: InkWell(
                                       key: const Key(
                                         'daily_calendar_info_button',
@@ -352,19 +359,17 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
                                           _showInfoBubble = !_showInfoBubble;
                                         });
                                       },
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: Container(
+                                      borderRadius: BorderRadius.circular(22),
+                                      splashColor: AppColors.ink.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                      highlightColor: AppColors.ink.withValues(
+                                        alpha: 0.04,
+                                      ),
+                                      child: const SizedBox(
                                         width: 44,
                                         height: 44,
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          border: Border.all(
-                                            color: AppColors.ink,
-                                            width: 3,
-                                          ),
-                                        ),
-                                        child: const Center(
+                                        child: Center(
                                           child: Icon(
                                             Icons.info_outline_rounded,
                                             size: 22,
@@ -416,9 +421,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
                               ),
                               if (_showInfoBubble)
                                 Positioned(
-                                  top: 62,
-                                  left: 12,
-                                  right: 64,
+                                  top: 66,
+                                  left: 18,
+                                  right: 18,
                                   child: GestureDetector(
                                     onTap: () => setState(
                                       () => _showInfoBubble = false,
@@ -541,31 +546,35 @@ class _DailyCalendarGrid extends StatelessWidget {
                   ? AppStrings.dailyCalendarStateToday
                   : AppStrings.dailyCalendarStateUpcoming);
 
-          Widget cell = _DayRewardCell(
-            key: Key('daily_calendar_cell_${index + 1}'),
-            dayNumber: index + 1,
-            reward: reward,
-            width: width,
-            height: cellHeight,
-            isClaimed: isClaimed,
-            isToday: isToday,
-            isDay7: isDay7,
-            stateLabel: stateLabel,
-          );
+          Widget buildDayCellWidget({double? todayPulse}) {
+            return _DayRewardCell(
+              key: Key('daily_calendar_cell_${index + 1}'),
+              dayNumber: index + 1,
+              reward: reward,
+              width: width,
+              height: cellHeight,
+              isClaimed: isClaimed,
+              isToday: isToday,
+              isDay7: isDay7,
+              stateLabel: stateLabel,
+              todayPulse: todayPulse,
+            );
+          }
+
+          Widget cell;
+          if (isToday && !isDay7 && !disableAnimations) {
+            cell = AnimatedBuilder(
+              animation: pulseAnimation,
+              builder: (context, _) {
+                return buildDayCellWidget(todayPulse: pulseAnimation.value);
+              },
+            );
+          } else {
+            cell = buildDayCellWidget();
+          }
 
           if (activeCellKeyIdx == index) {
             cell = KeyedSubtree(key: todayCellKey, child: cell);
-          }
-
-          if (isToday && !disableAnimations) {
-            cell = AnimatedBuilder(
-              animation: pulseAnimation,
-              builder: (context, child) {
-                final scale = 1.0 + (pulseAnimation.value * 0.03);
-                return Transform.scale(scale: scale, child: child);
-              },
-              child: cell,
-            );
           }
 
           if (poppedDayIndex == index && poppedReward != null) {
@@ -632,6 +641,7 @@ class _DayRewardCell extends StatelessWidget {
   final bool isToday;
   final bool isDay7;
   final String stateLabel;
+  final double? todayPulse;
 
   const _DayRewardCell({
     super.key,
@@ -643,6 +653,7 @@ class _DayRewardCell extends StatelessWidget {
     required this.isToday,
     required this.isDay7,
     required this.stateLabel,
+    this.todayPulse,
   });
 
   @override
@@ -650,7 +661,7 @@ class _DayRewardCell extends StatelessWidget {
     final double borderWidth;
     final Decoration decoration;
     if (isClaimed) {
-      borderWidth = 1.5;
+      borderWidth = 2.0;
       decoration = BoxDecoration(
         color: AppColors.mint.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(16),
@@ -671,21 +682,25 @@ class _DayRewardCell extends StatelessWidget {
         ),
       );
     } else if (isToday) {
-      // Bugün: bir ton koyu sarı zemin, ayrı çerçeve rengi yok + sarı hale.
-      borderWidth = 0.0;
+      // Bugün: düz 2 dp koyu amber çerçeve (hale/parlama yok), zemin iki yakın sarı arasında nefes alır.
+      borderWidth = 2.0;
+      final bgColor = todayPulse != null
+          ? Color.lerp(
+              AppColors.coin.withValues(alpha: 0.28),
+              AppColors.coin.withValues(alpha: 0.44),
+              todayPulse!,
+            )!
+          : AppColors.coin.withValues(alpha: 0.36);
       decoration = BoxDecoration(
-        color: AppColors.coin.withValues(alpha: 0.36),
+        color: bgColor,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.coin.withValues(alpha: 0.42),
-            blurRadius: 12,
-            spreadRadius: 1,
-          ),
-        ],
+        border: Border.all(
+          color: AppColors.coinShadow,
+          width: borderWidth,
+        ),
       );
     } else {
-      borderWidth = 1.5;
+      borderWidth = 2.0;
       decoration = BoxDecoration(
         color: AppColors.stageCenter,
         borderRadius: BorderRadius.circular(16),
@@ -701,102 +716,65 @@ class _DayRewardCell extends StatelessWidget {
         : AppStrings.dailyCalendarCellDay(dayNumber);
 
     const iconSize = DailyCalendarDialog.rewardIconSize;
+    final amountStyle = DailyCalendarDialog.cellRewardAmountStyle;
 
-    Widget rewardContent;
+    final Widget rewardInner;
     if (isDay7) {
-      rewardContent = FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '${reward.coins}',
-              style: AppTextStyles.screenTitle.copyWith(
-                fontSize: 18,
-                fontWeight: FontWeight.w900,
-                color: AppColors.ink,
-              ),
-            ),
+      rewardInner = Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text('${reward.coins}', style: amountStyle),
+          const SizedBox(width: 4),
+          const CoinIcon(size: iconSize),
+          if (reward.energy > 0) ...[
+            const SizedBox(width: 10),
+            Text('${reward.energy}', style: amountStyle),
             const SizedBox(width: 4),
-            const CoinIcon(size: iconSize),
-            if (reward.energy > 0) ...[
-              const SizedBox(width: 10),
-              Text(
-                '${reward.energy}',
-                style: AppTextStyles.screenTitle.copyWith(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.ink,
-                ),
-              ),
+            const EnergyIcon(size: iconSize),
+          ],
+        ],
+      );
+    } else if (reward.energy > 0) {
+      rewardInner = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${reward.coins}', style: amountStyle),
+              const SizedBox(width: 4),
+              const CoinIcon(size: iconSize),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${reward.energy}', style: amountStyle),
               const SizedBox(width: 4),
               const EnergyIcon(size: iconSize),
             ],
-          ],
-        ),
-      );
-    } else if (reward.energy > 0) {
-      rewardContent = FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${reward.coins}',
-                  style: AppTextStyles.screenTitle.copyWith(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(width: 3),
-                const CoinIcon(size: iconSize),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '${reward.energy}',
-                  style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(width: 3),
-                const EnergyIcon(size: iconSize),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       );
     } else {
-      rewardContent = FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '${reward.coins}',
-              style: AppTextStyles.screenTitle.copyWith(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(width: 4),
-            const CoinIcon(size: iconSize),
-          ],
-        ),
+      rewardInner = Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text('${reward.coins}', style: amountStyle),
+          const SizedBox(width: 4),
+          const CoinIcon(size: iconSize),
+        ],
       );
     }
+
+    final rewardContent = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: rewardInner,
+    );
 
     Widget body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
