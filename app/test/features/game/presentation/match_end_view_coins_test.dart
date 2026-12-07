@@ -79,7 +79,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.text('+30${AppStrings.coinSuffix}'), findsNothing);
+      expect(find.text('+30'), findsNothing);
     });
 
     testWidgets('2. Online maçta sunucudan coinsAwarded (örn. 30) gelince "+30G" kartı gösterilir', (tester) async {
@@ -132,7 +132,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('+30${AppStrings.coinSuffix}'), findsOneWidget);
+      expect(find.text('+30'), findsOneWidget);
+      expect(find.textContaining(AppStrings.coinSuffix), findsNothing);
     });
 
     testWidgets('3. Online maçta coinsAwarded null ise (ödül alınamadı) kart gizlenir', (tester) async {
@@ -185,7 +186,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.text('+30${AppStrings.coinSuffix}'), findsNothing);
+      expect(find.text('+30'), findsNothing);
     });
 
     testWidgets('4. Online maçta coinsAwarded 0 ise "+0 jeton" yerine "0 jeton" kartı gösterilir', (tester) async {
@@ -231,9 +232,10 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Jeton kartı ve "0 jeton" görünür, "+0 jeton" ASLA görünmez
-      expect(find.text('0${AppStrings.coinSuffix}'), findsOneWidget);
-      expect(find.text('+0${AppStrings.coinSuffix}'), findsNothing);
+      // Jeton hapı ve "0" görünür, "+0" ve "jeton" ASLA görünmez
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('+0'), findsNothing);
+      expect(find.textContaining(AppStrings.coinSuffix), findsNothing);
       expect(
         find.byWidgetPredicate(
           (w) => w is Semantics && w.properties.label == 'Jeton ödülü: 0',

@@ -778,11 +778,6 @@ abstract final class AppStrings {
       'Ödülü ikiye katla +$amount';
   static String adWinDoubleClaimed(int amount) => 'Eklendi · +$amount';
   static const String adStoreCoinsDailyLimitDone = 'Bugünkü ödül doldu';
-  static const String adLossBreathTitle = 'Bir nefes';
-  static String adLossBreathCoinsButton(int amount) =>
-      'Reklamla +$amount jeton';
-  static String adLossBreathEnergyButton(int amount) =>
-      'Reklamla +$amount enerji';
   static const String adRewardCoinsLimitToast =
       'Bugünkü ücretsiz jeton hakkın doldu. Yarın tekrar gel!';
   static const String adRewardEnergyLimitToast =

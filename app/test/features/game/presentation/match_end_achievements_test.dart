@@ -86,8 +86,8 @@ void main() {
       // Eski inline başarım kartı gövdede olmamalıdır
       expect(find.text('BAŞARIM AÇILDI'), findsNothing);
 
-      // Jeton ödülü kartı gövdede görünmeye devam eder
-      expect(find.text('+30${AppStrings.coinSuffix}'), findsOneWidget);
+      // Jeton ödülü hapı gövdede görünmeye devam eder
+      expect(find.text('+30'), findsOneWidget);
     });
 
     testWidgets('2. Açılan başarımlar (600ms gecikmeli olarak) global bildirim servisine iletilir', (tester) async {

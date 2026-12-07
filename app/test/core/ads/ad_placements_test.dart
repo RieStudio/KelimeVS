@@ -912,7 +912,7 @@ void main() {
       expect(find.textContaining('Bekle:'), findsOneWidget);
     });
 
-    testWidgets('loss_breath normal yenilgide görünür, enerji doluyken enerji seçeneği gizlenir; 360dp + 1.4x taşma olmaz',
+    testWidgets('normal yenilgide loss_breath reklam kartı ve "Bir nefes" başlığı gösterilmez; 360dp + 1.4x taşma olmaz',
         (tester) async {
       final uiState = MatchUiState(
         matchState: buildMatchState(isWinner: false),
@@ -929,7 +929,6 @@ void main() {
         lastSavedMatch: historyEntry('match_loss_1', isWin: false),
       );
 
-      // Energy not full -> both options visible + no overflow at 360dp & 1.4x
       await tester.pumpWidget(
         buildMatchEndHarness(
           uiState: uiState,
@@ -943,26 +942,11 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byKey(const Key('match_end_loss_breath_card')), findsOneWidget);
-      expect(find.text('Bir nefes'), findsOneWidget);
-      expect(find.text('Reklamla +10 jeton'), findsOneWidget);
-      expect(find.text('Reklamla +1 enerji'), findsOneWidget);
+      expect(find.byKey(const Key('match_end_loss_breath_card')), findsNothing);
+      expect(find.text('Bir nefes'), findsNothing);
+      expect(find.byKey(const Key('match_end_loss_breath_coins_button')), findsNothing);
+      expect(find.byKey(const Key('match_end_loss_breath_energy_button')), findsNothing);
       expect(tester.takeException(), isNull);
-
-      // Energy full -> energy option hidden
-      await tester.pumpWidget(
-        buildMatchEndHarness(
-          uiState: uiState,
-          profileState: ProfileState(
-            isLoaded: true,
-            energy: const EnergyState(enabled: true, current: 6, max: 6),
-            adRewards: _fullPlacementAdRewards(),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('Reklamla +10 jeton'), findsOneWidget);
-      expect(find.text('Reklamla +1 enerji'), findsNothing);
     });
 
     testWidgets('forfeit, void, friendly ve eski sunucu (placements==null) durumlarında yeni yerler gizlenir',

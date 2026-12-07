@@ -73,7 +73,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   Timer? _countdownTicker;
   final Set<String> _handledAchievementKeys = {};
   int? _winDoubleClaimedAmount;
-  String? _lossBreathClaimedText;
 
   /// Rakip adını sanitize eder (ortak [OpponentNameSanitizer] sınıfını kullanır).
   static String _sanitizeOpponentName(String? raw, {String? opponentUid}) =>
@@ -202,33 +201,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       final added =
           outcome.coinsAdded > 0 ? outcome.coinsAdded : fallbackAmount;
       setState(() => _winDoubleClaimedAmount = added);
-    }
-    _showAdOutcomeSnackBar(outcome.message);
-  }
-
-  Future<void> _handleLossBreathAd(
-    String matchId,
-    AdRewardKind kind,
-  ) async {
-    if (!ensureNetworkConnected(context, ref)) return;
-    final outcome = await ref
-        .read(adRewardControllerProvider.notifier)
-        .watchAndClaimPlacement(
-          AdPlacement.lossBreath,
-          matchId: matchId,
-          rewardKind: kind,
-        );
-    if (!mounted) return;
-    if (outcome.status == RewardedClaimOutcomeStatus.granted) {
-      HapticFeedback.lightImpact();
-      final added = kind == AdRewardKind.energy
-          ? outcome.energyAdded
-          : outcome.coinsAdded;
-      setState(() {
-        _lossBreathClaimedText = added > 0
-            ? AppStrings.adWinDoubleClaimed(added)
-            : outcome.message;
-      });
     }
     _showAdOutcomeSnackBar(outcome.message);
   }
@@ -660,7 +632,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (!isFriendly && coinsAwarded != null) ...[
-                                const SizedBox(height: AppDimens.space20),
+                                const SizedBox(height: AppDimens.space12),
                                 _buildCoinRewardSection(
                                   coinsAwarded: coinsAwarded +
                                       (_winDoubleClaimedAmount ?? 0),
@@ -1102,72 +1074,19 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     }
     if (tempoNote != null) semanticParts.add(tempoNote);
 
+    final String totalCoinsText = coinsAwarded <= 0 ? '0' : '+$coinsAwarded';
+
     return Semantics(
       container: true,
       label: semanticParts.join(', '),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimens.space20,
-              vertical: AppDimens.space8,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: AppDimens.borderRadiusFull,
-              border: Border.all(
-                color: AppColors.mint,
-                width: AppDimens.borderThin,
-              ),
-            ),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const CoinIcon(size: 32),
-                  const SizedBox(width: AppDimens.space10),
-                  Text(
-                    AppStrings.coinReward(coinsAwarded),
-                    style: AppTextStyles.questionText.copyWith(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  if (energyGained > 0) ...[
-                    const SizedBox(width: AppDimens.space12),
-                    Container(
-                      width: 1,
-                      height: 20,
-                      color: AppColors.mint,
-                    ),
-                    const SizedBox(width: AppDimens.space10),
-                    const EnergyIcon(
-                      key: Key('match_end_reward_energy_icon'),
-                      size: 32,
-                    ),
-                    const SizedBox(width: AppDimens.space4),
-                    Text(
-                      '+$energyGained',
-                      key: const Key('match_end_reward_energy_text'),
-                      style: AppTextStyles.questionText.copyWith(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
           if (showBreakdown && breakdownRows.isNotEmpty) ...[
-            const SizedBox(height: AppDimens.space10),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 320),
               child: Container(
+                key: const Key('match_end_breakdown_card'),
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppDimens.space14,
@@ -1230,7 +1149,64 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                 ),
               ),
             ),
+            const SizedBox(height: AppDimens.space10),
           ],
+          Container(
+            key: const Key('match_end_total_reward_pill'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.space20,
+              vertical: AppDimens.space8,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: AppDimens.borderRadiusFull,
+              border: Border.all(
+                color: AppColors.mint,
+                width: AppDimens.borderThin,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CoinIcon(size: 32),
+                  const SizedBox(width: AppDimens.space10),
+                  Text(
+                    totalCoinsText,
+                    style: AppTextStyles.questionText.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  if (energyGained > 0) ...[
+                    const SizedBox(width: AppDimens.space12),
+                    Container(
+                      width: 1,
+                      height: 20,
+                      color: AppColors.mint,
+                    ),
+                    const SizedBox(width: AppDimens.space10),
+                    const EnergyIcon(
+                      key: Key('match_end_reward_energy_icon'),
+                      size: 32,
+                    ),
+                    const SizedBox(width: AppDimens.space4),
+                    Text(
+                      '+$energyGained',
+                      key: const Key('match_end_reward_energy_text'),
+                      style: AppTextStyles.questionText.copyWith(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1265,194 +1241,75 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     final isClaiming = rewardState.isClaiming;
     final cooldownEndLocalMs = rewardState.cooldownEndLocalMs;
 
-    if (isWinner) {
-      final canOfferWinDouble =
-          adRewards.canClaimPlacement(AdPlacement.winDouble) ||
-              _winDoubleClaimedAmount != null;
-      if (!canOfferWinDouble) return const SizedBox.shrink();
-
-      final doubleAmount = math.min(
-        rewardBreakdown.base,
-        adRewards.amounts.winDoubleMaxCoins,
-      );
-      if (doubleAmount <= 0) return const SizedBox.shrink();
-
-      if (_winDoubleClaimedAmount != null) {
-        return Padding(
-          padding: const EdgeInsets.only(top: AppDimens.space12),
-          child: Container(
-            key: const Key('match_end_win_double_claimed'),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimens.space16,
-              vertical: AppDimens.space8,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: AppDimens.borderRadiusFull,
-              border: Border.all(
-                color: AppColors.mint,
-                width: AppDimens.borderThin,
-              ),
-            ),
-            child: Text(
-              AppStrings.adWinDoubleClaimed(_winDoubleClaimedAmount!),
-              style: AppTextStyles.secondaryText.copyWith(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-              ),
-            ),
-          ),
-        );
-      }
-
-      return Padding(
-        padding: const EdgeInsets.only(top: AppDimens.space12),
-        child: ValueListenableBuilder<AdRewardedLoadStatus>(
-          valueListenable: adService.rewardedStatusListenable,
-          builder: (context, loadStatus, _) {
-            return RewardedAdActionButton(
-              buttonKey: const Key('match_end_win_double_button'),
-              label: AppStrings.adWinDoubleButton(doubleAmount),
-              trailingIcon: const CoinIcon(
-                key: Key('match_end_win_double_coin_icon'),
-                size: 18,
-              ),
-              remaining: adRewards.remainingFor(AdPlacement.winDouble),
-              cap: adRewards.capFor(AdPlacement.winDouble),
-              cooldownEndLocalMs: cooldownEndLocalMs,
-              isOnline: isOnline,
-              loadStatus: loadStatus,
-              isClaiming: isClaiming,
-              onPressed: () => _handleWinDoubleAd(matchId, doubleAmount),
-              onOfflineTap: () => ensureNetworkConnected(context, ref),
-              onNotReadyTap: () => _handleAdNotReadyTap(adService),
-              onLimitReachedTap: () =>
-                  _showAdOutcomeSnackBar(AppStrings.adRewardDailyLimitError),
-            );
-          },
-        ),
-      );
+    if (!isWinner) {
+      return const SizedBox.shrink();
     }
 
-    // Normal yenilgi -> "Bir nefes" kartı
-    final canOfferLossBreath =
-        adRewards.canClaimPlacement(AdPlacement.lossBreath) ||
-            _lossBreathClaimedText != null;
-    if (!canOfferLossBreath) return const SizedBox.shrink();
+    final canOfferWinDouble =
+        adRewards.canClaimPlacement(AdPlacement.winDouble) ||
+            _winDoubleClaimedAmount != null;
+    if (!canOfferWinDouble) return const SizedBox.shrink();
 
-    final isEnergyFull = profileState.energy?.isFull ?? false;
+    final doubleAmount = math.min(
+      rewardBreakdown.base,
+      adRewards.amounts.winDoubleMaxCoins,
+    );
+    if (doubleAmount <= 0) return const SizedBox.shrink();
 
-    return Padding(
-      padding: const EdgeInsets.only(top: AppDimens.space12),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
+    if (_winDoubleClaimedAmount != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppDimens.space12),
         child: Container(
-          key: const Key('match_end_loss_breath_card'),
-          width: double.infinity,
+          key: const Key('match_end_win_double_claimed'),
           padding: const EdgeInsets.symmetric(
-            horizontal: AppDimens.space14,
-            vertical: AppDimens.space12,
+            horizontal: AppDimens.space16,
+            vertical: AppDimens.space8,
           ),
           decoration: BoxDecoration(
             color: AppColors.card,
-            borderRadius: AppDimens.borderRadiusListCard,
+            borderRadius: AppDimens.borderRadiusFull,
             border: Border.all(
               color: AppColors.mint,
               width: AppDimens.borderThin,
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                AppStrings.adLossBreathTitle,
-                textAlign: TextAlign.center,
-                style: AppTextStyles.secondaryText.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: AppDimens.space10),
-              if (_lossBreathClaimedText != null)
-                Text(
-                  _lossBreathClaimedText!,
-                  key: const Key('match_end_loss_breath_claimed'),
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.secondaryText.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                )
-              else
-                ValueListenableBuilder<AdRewardedLoadStatus>(
-                  valueListenable: adService.rewardedStatusListenable,
-                  builder: (context, loadStatus, _) {
-                    return Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: AppDimens.space8,
-                      runSpacing: AppDimens.space8,
-                      children: [
-                        RewardedAdActionButton(
-                          buttonKey:
-                              const Key('match_end_loss_breath_coins_button'),
-                          label: AppStrings.adLossBreathCoinsButton(
-                            adRewards.amounts.lossBreathCoins,
-                          ),
-                          remaining:
-                              adRewards.remainingFor(AdPlacement.lossBreath),
-                          cap: adRewards.capFor(AdPlacement.lossBreath),
-                          cooldownEndLocalMs: cooldownEndLocalMs,
-                          isOnline: isOnline,
-                          loadStatus: loadStatus,
-                          isClaiming: isClaiming,
-                          onPressed: () => _handleLossBreathAd(
-                            matchId,
-                            AdRewardKind.coins,
-                          ),
-                          onOfflineTap: () =>
-                              ensureNetworkConnected(context, ref),
-                          onNotReadyTap: () => _handleAdNotReadyTap(adService),
-                          onLimitReachedTap: () => _showAdOutcomeSnackBar(
-                            AppStrings.adRewardDailyLimitError,
-                          ),
-                        ),
-                        if (!isEnergyFull)
-                          RewardedAdActionButton(
-                            buttonKey: const Key(
-                              'match_end_loss_breath_energy_button',
-                            ),
-                            label: AppStrings.adLossBreathEnergyButton(
-                              adRewards.amounts.lossBreathEnergy,
-                            ),
-                            remaining:
-                                adRewards.remainingFor(AdPlacement.lossBreath),
-                            cap: adRewards.capFor(AdPlacement.lossBreath),
-                            cooldownEndLocalMs: cooldownEndLocalMs,
-                            isOnline: isOnline,
-                            loadStatus: loadStatus,
-                            isClaiming: isClaiming,
-                            onPressed: () => _handleLossBreathAd(
-                              matchId,
-                              AdRewardKind.energy,
-                            ),
-                            onOfflineTap: () =>
-                                ensureNetworkConnected(context, ref),
-                            onNotReadyTap: () =>
-                                _handleAdNotReadyTap(adService),
-                            onLimitReachedTap: () => _showAdOutcomeSnackBar(
-                              AppStrings.adRewardDailyLimitError,
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-            ],
+          child: Text(
+            AppStrings.adWinDoubleClaimed(_winDoubleClaimedAmount!),
+            style: AppTextStyles.secondaryText.copyWith(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
           ),
         ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppDimens.space12),
+      child: ValueListenableBuilder<AdRewardedLoadStatus>(
+        valueListenable: adService.rewardedStatusListenable,
+        builder: (context, loadStatus, _) {
+          return RewardedAdActionButton(
+            buttonKey: const Key('match_end_win_double_button'),
+            label: AppStrings.adWinDoubleButton(doubleAmount),
+            trailingIcon: const CoinIcon(
+              key: Key('match_end_win_double_coin_icon'),
+              size: 18,
+            ),
+            remaining: adRewards.remainingFor(AdPlacement.winDouble),
+            cap: adRewards.capFor(AdPlacement.winDouble),
+            cooldownEndLocalMs: cooldownEndLocalMs,
+            isOnline: isOnline,
+            loadStatus: loadStatus,
+            isClaiming: isClaiming,
+            onPressed: () => _handleWinDoubleAd(matchId, doubleAmount),
+            onOfflineTap: () => ensureNetworkConnected(context, ref),
+            onNotReadyTap: () => _handleAdNotReadyTap(adService),
+            onLimitReachedTap: () =>
+                _showAdOutcomeSnackBar(AppStrings.adRewardDailyLimitError),
+          );
+        },
       ),
     );
   }

@@ -135,11 +135,12 @@ void main() {
     expect(find.text('2${AppStrings.scoreDash}1'), findsOneWidget);
     expect(find.text('Ahmet'), findsOneWidget);
 
-    // Jeton ödülü kartı (+30 jeton)
+    // Jeton ödülü hapı (+30, "jeton" kelimesi yok)
     expect(
-      find.text('+${AppConfig.matchWinCoinReward}${AppStrings.coinSuffix}'),
+      find.text('+${AppConfig.matchWinCoinReward}'),
       findsOneWidget,
     );
+    expect(find.textContaining(AppStrings.coinSuffix), findsNothing);
 
     // Terk notu olmamalı
     expect(find.text(AppStrings.opponentLeftMatch), findsNothing);
@@ -174,11 +175,12 @@ void main() {
     // Skor satırı
     expect(find.text('1${AppStrings.scoreDash}2'), findsOneWidget);
 
-    // Jeton ödülü kartı (+5 jeton)
+    // Jeton ödülü hapı (+5, "jeton" kelimesi yok)
     expect(
-      find.text('+${AppConfig.matchLoseCoinReward}${AppStrings.coinSuffix}'),
+      find.text('+${AppConfig.matchLoseCoinReward}'),
       findsOneWidget,
     );
+    expect(find.textContaining(AppStrings.coinSuffix), findsNothing);
   });
 
   testWidgets('3. Rakip terk ettiğinde (forfeit win): "Rakip maçtan ayrıldı" notu görünür', (tester) async {
@@ -200,7 +202,7 @@ void main() {
     expect(find.text(AppStrings.wonExclamation), findsOneWidget);
     expect(find.text(AppStrings.opponentLeftMatch), findsOneWidget);
     expect(
-      find.text('+${AppConfig.matchWinCoinReward}${AppStrings.coinSuffix}'),
+      find.text('+${AppConfig.matchWinCoinReward}'),
       findsOneWidget,
     );
   });
@@ -224,7 +226,7 @@ void main() {
     expect(find.text(AppStrings.lost), findsOneWidget);
     expect(find.text(AppStrings.youLeftMatch), findsOneWidget);
     expect(
-      find.text('+${AppConfig.matchLoseCoinReward}${AppStrings.coinSuffix}'),
+      find.text('+${AppConfig.matchLoseCoinReward}'),
       findsOneWidget,
     );
   });
@@ -737,7 +739,7 @@ void main() {
     expect(find.text(AppStrings.you), findsOneWidget);
     expect(find.text('2${AppStrings.scoreDash}1'), findsOneWidget);
     expect(find.text('CanliRakip'), findsOneWidget); // Sadece skor satırında (kartta değil)
-    expect(find.text('+30${AppStrings.coinSuffix}'), findsOneWidget);
+    expect(find.text('+30'), findsOneWidget);
     expect(find.widgetWithText(PrimaryButton, AppStrings.rematchAction), findsOneWidget);
     expect(find.widgetWithText(SecondaryButton, AppStrings.matchDetail), findsOneWidget);
   });

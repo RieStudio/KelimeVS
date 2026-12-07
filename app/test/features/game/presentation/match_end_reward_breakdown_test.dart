@@ -9,12 +9,15 @@ import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_session.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
 import 'package:app/features/game/domain/energy_breakdown.dart';
+import 'package:app/features/game/domain/history/match_history_entry.dart';
 import 'package:app/features/game/domain/match/match_config.dart';
 import 'package:app/features/game/domain/match/match_state.dart';
 import 'package:app/features/game/domain/models.dart';
 import 'package:app/features/game/domain/reward_breakdown.dart';
 import 'package:app/features/game/presentation/match_end_view.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/domain/energy_state.dart';
+import 'package:app/features/store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 
 class _TestSessionModeNotifier extends ActiveMatchSessionModeNotifier {
   final MatchSessionMode _initial;
@@ -115,7 +118,8 @@ void main() {
       await tester.pumpWidget(buildHarness(uiState: uiState));
       await tester.pumpAndSettle();
 
-      expect(find.text(AppStrings.coinReward(44)), findsOneWidget);
+      expect(find.text('+44'), findsOneWidget);
+      expect(find.textContaining('jeton'), findsNothing);
       expect(find.textContaining('Günlük tam ödül:'), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownWin), findsOneWidget);
       expect(find.text('+24'), findsOneWidget);
@@ -124,11 +128,21 @@ void main() {
       expect(find.text(AppStrings.rewardBreakdownStreak), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownComeback), findsNothing);
       expect(find.textContaining('serisine'), findsNothing);
+
+      // Toplam pill döküm kartının ALTINDA yer alır
+      final cardBottom = tester
+          .getBottomLeft(find.byKey(const Key('match_end_breakdown_card')))
+          .dy;
+      final pillTop = tester
+          .getTopLeft(find.byKey(const Key('match_end_total_reward_pill')))
+          .dy;
+      expect(pillTop, greaterThan(cardBottom));
+
       final coinIcons = tester.widgetList<CoinIcon>(find.byType(CoinIcon)).toList();
       expect(coinIcons.length, 3);
-      expect(coinIcons[0].size, 32);
+      expect(coinIcons[0].size, 20);
       expect(coinIcons[1].size, 20);
-      expect(coinIcons[2].size, 20);
+      expect(coinIcons[2].size, 32);
       expect(
         find.bySemanticsLabel(RegExp('Jeton ödülü: 44.*Galibiyet: \\+24.*Günün ilk galibiyeti: \\+20')),
         findsOneWidget,
@@ -161,7 +175,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(AppStrings.coinReward(34)), findsOneWidget);
+      expect(find.text('+34'), findsOneWidget);
+      expect(find.textContaining('jeton'), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownStreak), findsOneWidget);
       expect(find.text('+10'), findsOneWidget);
       expect(find.textContaining('serisine'), findsNothing);
@@ -193,7 +208,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(AppStrings.coinReward(32)), findsOneWidget);
+      expect(find.text('+32'), findsOneWidget);
+      expect(find.textContaining('jeton'), findsNothing);
       expect(find.textContaining('Günlük tam ödül:'), findsNothing);
       expect(find.text(AppStrings.rewardBreakdownComeback), findsOneWidget);
       expect(find.text('+8'), findsOneWidget);
@@ -219,12 +235,32 @@ void main() {
       await tester.pumpWidget(buildHarness(uiState: uiState));
       await tester.pumpAndSettle();
 
-      expect(find.text(AppStrings.coinReward(8)), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('match_end_total_reward_pill')),
+          matching: find.text('+8'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('match_end_breakdown_card')),
+          matching: find.text('+8'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text(AppStrings.rewardBreakdownLoss), findsOneWidget);
-      expect(find.text('+8'), findsOneWidget);
       expect(find.text(AppStrings.rewardTempoReducedNote(70)), findsOneWidget);
       expect(find.textContaining('Günlük tam ödül:'), findsNothing);
       expect(find.textContaining('geri dönüş bonusu'), findsNothing);
+      // Mağlubiyette pill döküm kartının altında
+      final cardBottom = tester
+          .getBottomLeft(find.byKey(const Key('match_end_breakdown_card')))
+          .dy;
+      final pillTop = tester
+          .getTopLeft(find.byKey(const Key('match_end_total_reward_pill')))
+          .dy;
+      expect(pillTop, greaterThan(cardBottom));
     });
 
     testWidgets('5. rewardBreakdown null ise (eski sunucu) mevcut görünüm korunur', (tester) async {
@@ -239,7 +275,7 @@ void main() {
       await tester.pumpWidget(buildHarness(uiState: uiState));
       await tester.pumpAndSettle();
 
-      expect(find.text(AppStrings.coinReward(30)), findsOneWidget);
+      expect(find.text('+30'), findsOneWidget);
       expect(find.text(AppStrings.rewardBreakdownWin), findsNothing);
       expect(find.textContaining('Günlük tam ödül'), findsNothing);
     });
@@ -353,7 +389,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text(AppStrings.coinReward(62)), findsOneWidget);
+      expect(find.text('+62'), findsOneWidget);
       expect(find.text(AppStrings.rewardTempoReducedNote(70)), findsOneWidget);
     });
 
@@ -486,7 +522,12 @@ void main() {
       final pillEnergyIcon = tester.widget<EnergyIcon>(
         find.byKey(const Key('match_end_reward_energy_icon')),
       );
-      final pillCoinIcon = tester.widget<CoinIcon>(find.byType(CoinIcon).first);
+      final pillCoinIcon = tester.widget<CoinIcon>(
+        find.descendant(
+          of: find.byKey(const Key('match_end_total_reward_pill')),
+          matching: find.byType(CoinIcon),
+        ),
+      );
       expect(pillEnergyIcon.size, pillCoinIcon.size);
       expect(find.byKey(const Key('match_end_reward_energy_text')), findsOneWidget);
       expect(find.text('+1'), findsOneWidget);
@@ -571,6 +612,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('match_end_reward_energy_icon')), findsOneWidget);
       expect(find.text('+2'), findsOneWidget);
+    });
+
+    testWidgets('12. Enerji 0 iken Rövanş butonuna basınca Mola paneli (EnergyDepletedBottomSheet) açılır', (tester) async {
+      final uiState = MatchUiState(
+        matchState: buildMatchState(isWinner: false),
+        myPlayerId: 'me',
+        opponentName: 'Rakip',
+        coinsAwarded: 12,
+        rematchAvailable: true,
+        lastSavedMatch: const MatchHistoryEntry(
+          id: 'm_rematch_0',
+          matchId: 'm_rematch_0',
+          opponentName: 'Rakip',
+          opponentUid: 'opp_uid_1',
+          finishedAtMs: 1700000000000,
+          myScore: 1,
+          opponentScore: 2,
+          result: MatchResult.lose,
+          endType: MatchEndType.normal,
+          roundRecords: [],
+        ),
+      );
+
+      await tester.pumpWidget(
+        buildHarness(
+          uiState: uiState,
+          mode: MatchSessionMode.online,
+          profileState: const ProfileState(
+            isLoaded: true,
+            coins: 100,
+            energy: EnergyState(enabled: true, current: 0, max: 6),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text(AppStrings.rematchAction));
+      await tester.tap(find.text(AppStrings.rematchAction));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(EnergyDepletedBottomSheet), findsOneWidget);
     });
   });
 }
