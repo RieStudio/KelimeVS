@@ -1044,6 +1044,18 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
           giveAnswerCost: 60,
           giveAnswerMaxUses: 1,
         },
+        dailyCalendar: {
+          enabled: true,
+          rewards: [
+            { coins: 20, energy: 0 },
+            { coins: 25, energy: 0 },
+            { coins: 30, energy: 0 },
+            { coins: 15, energy: 1 },
+            { coins: 40, energy: 0 },
+            { coins: 20, energy: 0 },
+            { coins: 60, energy: 1 },
+          ],
+        },
       });
       expect(body.economy.solo).toBeUndefined();
       expect(body.economy.leaderboard).toBeUndefined();

@@ -27,6 +27,31 @@ export function getIstanbulDayKey(nowMs: number = Date.now()): string {
   return `${map.year}-${map.month}-${map.day}`;
 }
 
+const istanbulTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Istanbul',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * Verilen timestamp (ms) için bir sonraki Europe/Istanbul 00:00:00 (ms) zamanını döndürür.
+ */
+export function getNextIstanbulMidnightMs(nowMs: number = Date.now()): number {
+  const date = new Date(nowMs);
+  const map: Record<string, string> = {};
+  for (const p of istanbulTimeFormatter.formatToParts(date)) {
+    map[p.type] = p.value;
+  }
+  const hour = parseInt(map.hour, 10);
+  const min = parseInt(map.minute, 10);
+  const sec = parseInt(map.second, 10);
+  const ms = date.getUTCMilliseconds();
+  const elapsedTodayMs = (hour * 3600 + min * 60 + sec) * 1000 + ms;
+  return nowMs - elapsedTodayMs + 86400 * 1000;
+}
+
 export interface IstanbulWeekInfo {
   readonly weekKey: string;
   readonly startOfWeekMs: number;

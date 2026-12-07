@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
-import { getEconomyConfig } from './economyConfig';
+import { getEconomyConfig, type DailyCalendarReward } from './economyConfig';
 import { computeMatchReward, type MatchCoinOutcome, type RewardBreakdown } from './matchReward';
-import { getIstanbulDayKey } from './weekInfo';
+import { getIstanbulDayKey, getNextIstanbulMidnightMs } from './weekInfo';
 import { validateNickname, isGuestPatternNickname } from './engine/nicknameValidator';
 import { generateGuestNickname, resolveDisplayName } from './displayName';
 export { generateGuestNickname, resolveDisplayName };
@@ -207,7 +207,34 @@ export interface UserProfileData {
   readonly maxStreak?: number;
   readonly achievements?: readonly UserAchievementItem[];
   readonly adRewards?: AdRewardsStatus;
+  readonly dailyCalendar?: DailyCalendarStatus;
 }
+
+export interface DailyCalendarStatus {
+  readonly enabled: boolean;
+  readonly dayIndex: number;
+  readonly canClaimToday: boolean;
+  readonly claimedToday: boolean;
+  readonly todayReward: DailyCalendarReward;
+  readonly rewards: readonly DailyCalendarReward[];
+  readonly nextResetAtMs: number;
+}
+
+export type ClaimDailyCalendarResult =
+  | {
+      readonly ok: true;
+      readonly coins: number;
+      readonly energy: number;
+      readonly dayIndexAfter: number;
+      readonly balance: number;
+      readonly energyState: EnergyState;
+      readonly dailyCalendar: DailyCalendarStatus;
+    }
+  | {
+      readonly ok: false;
+      readonly error: 'already_claimed' | 'calendar_disabled';
+      readonly dailyCalendar: DailyCalendarStatus;
+    };
 
 export type StartAdSessionResult =
   | {
@@ -400,6 +427,8 @@ export const LEDGER_REASONS = [
   'ad_loss_breath_energy',
   'ad_wall_energy',
   'ad_store_coins',
+  'calendar_coins',
+  'calendar_energy',
   'admin_grant',
   'retired_frame_refund',
 ] as const;
@@ -657,6 +686,22 @@ export class UserProfile extends DurableObject<Env> {
     if (!hasNicknameUpdatedAt) {
       this.ctx.storage.sql.exec(
         'ALTER TABLE profiles ADD COLUMN nickname_updated_at INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+
+    const hasCalendarDayIndex = profileCols.some((c) => c.name === 'calendar_day_index');
+    if (!hasCalendarDayIndex) {
+      this.ctx.storage.sql.exec(
+        'ALTER TABLE profiles ADD COLUMN calendar_day_index INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+
+    const hasLastCalendarClaimDayKey = profileCols.some(
+      (c) => c.name === 'last_calendar_claim_day_key'
+    );
+    if (!hasLastCalendarClaimDayKey) {
+      this.ctx.storage.sql.exec(
+        'ALTER TABLE profiles ADD COLUMN last_calendar_claim_day_key TEXT'
       );
     }
 
@@ -1419,6 +1464,7 @@ export class UserProfile extends DurableObject<Env> {
         maxStreak: (row.max_streak as number | undefined) ?? 0,
         achievements,
         adRewards: this.getAdRewardsStatusInternal(nowMs),
+        dailyCalendar: this.getDailyCalendarStatusInternal(nowMs),
         ...(frameMigration ? { frameMigration } : {}),
       };
     }
@@ -1467,6 +1513,7 @@ export class UserProfile extends DurableObject<Env> {
       maxStreak: 0,
       achievements: [],
       adRewards: this.getAdRewardsStatusInternal(nowMs),
+      dailyCalendar: this.getDailyCalendarStatusInternal(nowMs),
     };
   }
 
@@ -6622,6 +6669,132 @@ export class UserProfile extends DurableObject<Env> {
           coins: updatedStatus.coins.remaining,
         },
         nextClaimAtMs: updatedStatus.nextClaimAtMs,
+      };
+    });
+  }
+
+  private getDailyCalendarStatusInternal(nowMs: number): DailyCalendarStatus {
+    const calCfg = getEconomyConfig(this.env).dailyCalendar;
+    const rows = this.ctx.storage.sql
+      .exec<{ calendar_day_index: number | null; last_calendar_claim_day_key: string | null }>(
+        'SELECT calendar_day_index, last_calendar_claim_day_key FROM profiles LIMIT 1'
+      )
+      .toArray();
+    const rawIndex = rows.length > 0 ? Number(rows[0].calendar_day_index ?? 0) : 0;
+    const dayIndex = ((rawIndex % 7) + 7) % 7;
+    const lastClaimDayKey = rows.length > 0 ? rows[0].last_calendar_claim_day_key : null;
+    const todayKey = getIstanbulDayKey(nowMs);
+    const claimedToday = lastClaimDayKey === todayKey;
+    const canClaimToday = calCfg.enabled && !claimedToday;
+    const todayReward = calCfg.rewards[dayIndex] ?? calCfg.rewards[0];
+
+    return {
+      enabled: calCfg.enabled,
+      dayIndex,
+      canClaimToday,
+      claimedToday,
+      todayReward,
+      rewards: calCfg.rewards,
+      nextResetAtMs: getNextIstanbulMidnightMs(nowMs),
+    };
+  }
+
+  async claimDailyCalendar(params: {
+    uid?: string;
+    nowMs?: number;
+  } = {}): Promise<ClaimDailyCalendarResult> {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+    const effectiveUid =
+      params.uid && params.uid.trim().length > 0 ? params.uid.trim() : 'unknown';
+
+    const existing = this.ctx.storage.sql
+      .exec<{ uid: string }>('SELECT uid FROM profiles LIMIT 1')
+      .toArray();
+    if (existing.length === 0) {
+      await this.getProfile(effectiveUid, 0, false, nowMs);
+    }
+
+    return this.runInTransaction(() => {
+      const calCfg = getEconomyConfig(this.env).dailyCalendar;
+      if (!calCfg.enabled) {
+        return {
+          ok: false,
+          error: 'calendar_disabled',
+          dailyCalendar: this.getDailyCalendarStatusInternal(nowMs),
+        };
+      }
+
+      const statusBefore = this.getDailyCalendarStatusInternal(nowMs);
+      if (statusBefore.claimedToday) {
+        return {
+          ok: false,
+          error: 'already_claimed',
+          dailyCalendar: statusBefore,
+        };
+      }
+
+      const todayKey = getIstanbulDayKey(nowMs);
+      const reward = statusBefore.todayReward;
+      let grantedCoins = 0;
+      let grantedEnergy = 0;
+
+      if (reward.coins > 0) {
+        this.ctx.storage.sql.exec(
+          'UPDATE profiles SET coins = coins + ?',
+          reward.coins
+        );
+        const coinRows = this.ctx.storage.sql
+          .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+          .toArray();
+        const newCoins = coinRows.length > 0 ? Number(coinRows[0].coins) : 0;
+        grantedCoins = reward.coins;
+        this.recordLedgerEntry(
+          'coins',
+          grantedCoins,
+          newCoins,
+          'calendar_coins',
+          todayKey,
+          nowMs
+        );
+      }
+
+      if (reward.energy > 0) {
+        const granted = this.grantEnergyInTransaction({
+          uid: effectiveUid,
+          amount: reward.energy,
+          reason: 'calendar_energy',
+          refId: todayKey,
+          nowMs,
+        });
+        grantedEnergy = granted.gained;
+      }
+
+      const dayIndexAfter = (statusBefore.dayIndex + 1) % 7;
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET calendar_day_index = ?, last_calendar_claim_day_key = ?',
+        dayIndexAfter,
+        todayKey
+      );
+
+      const finalCoinRows = this.ctx.storage.sql
+        .exec<{ coins: number }>('SELECT coins FROM profiles LIMIT 1')
+        .toArray();
+      const balance = finalCoinRows.length > 0 ? Number(finalCoinRows[0].coins) : 0;
+      const energyState = this.buildEnergyStateInTransaction(effectiveUid, nowMs);
+      const dailyCalendar = this.getDailyCalendarStatusInternal(nowMs);
+
+      return {
+        ok: true,
+        coins: grantedCoins,
+        energy: grantedEnergy,
+        dayIndexAfter,
+        balance,
+        energyState,
+        dailyCalendar,
       };
     });
   }

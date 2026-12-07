@@ -746,6 +746,66 @@ export default {
       }
     }
 
+    // Günlük giriş takvimi ödülü talep etme: POST /calendar/claim
+    if (request.method === 'POST' && pathname === '/calendar/claim') {
+      const uid = await authenticateRequest(request, env);
+      if (!uid) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.claimDailyCalendar({ uid });
+        if (!res.ok) {
+          if (res.error === 'calendar_disabled') {
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                error: 'calendar_disabled',
+                dailyCalendar: res.dailyCalendar,
+              }),
+              { status: 503, headers: jsonHeaders }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              ok: false,
+              error: 'already_claimed',
+              dailyCalendar: res.dailyCalendar,
+            }),
+            { status: 409, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(JSON.stringify(res), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
     // Ödüllü reklam oturumu başlatma: POST /ads/start
     if (request.method === 'POST' && pathname === '/ads/start') {
       const uid = await authenticateRequest(request, env);

@@ -91,6 +91,18 @@ describe('economyConfig', () => {
       leaderboard: {
         pairWinCap: 60,
       },
+      dailyCalendar: {
+        enabled: true,
+        rewards: [
+          { coins: 20, energy: 0 },
+          { coins: 25, energy: 0 },
+          { coins: 30, energy: 0 },
+          { coins: 15, energy: 1 },
+          { coins: 40, energy: 0 },
+          { coins: 20, energy: 0 },
+          { coins: 60, energy: 1 },
+        ],
+      },
     });
     expect(cfg).toEqual(ECONOMY_CONFIG_DEFAULTS);
   });
@@ -170,6 +182,7 @@ describe('economyConfig', () => {
       giveAnswerMaxUses: 1,
     });
     expect(cfg.leaderboard.pairWinCap).toBe(60);
+    expect(cfg.dailyCalendar).toEqual(ECONOMY_CONFIG_DEFAULTS.dailyCalendar);
   });
 
   it("dailyMatchCap 'unlimited', boş, <=0 ve geçersiz değerlerde null; pozitif tam sayıda sayı döner", () => {
@@ -281,6 +294,7 @@ describe('economyConfig', () => {
         giveAnswerCost: 60,
         giveAnswerMaxUses: 1,
       },
+      dailyCalendar: ECONOMY_CONFIG_DEFAULTS.dailyCalendar,
     });
     expect((pub as unknown as Record<string, unknown>).solo).toBeUndefined();
     expect((pub as unknown as Record<string, unknown>).leaderboard).toBeUndefined();

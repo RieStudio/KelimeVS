@@ -52,7 +52,14 @@ export interface EconomyEnv {
   readonly AD_MIN_VIEW_SECONDS?: string;
   readonly AD_TOKEN_TTL_SECONDS?: string;
   readonly AD_MATCH_WINDOW_SECONDS?: string;
+  readonly DAILY_CALENDAR_ENABLED?: string;
+  readonly DAILY_CALENDAR_REWARDS_JSON?: string;
   readonly LEADERBOARD_PAIR_WIN_CAP?: string;
+}
+
+export interface DailyCalendarReward {
+  readonly coins: number;
+  readonly energy: number;
 }
 
 export interface EconomyConfig {
@@ -137,6 +144,10 @@ export interface EconomyConfig {
   readonly leaderboard: {
     readonly pairWinCap: number;
   };
+  readonly dailyCalendar: {
+    readonly enabled: boolean;
+    readonly rewards: readonly DailyCalendarReward[];
+  };
 }
 
 export interface PublicEconomyConfig {
@@ -206,6 +217,10 @@ export interface PublicEconomyConfig {
     readonly extraTimeMaxUses: number;
     readonly giveAnswerCost: number;
     readonly giveAnswerMaxUses: number;
+  };
+  readonly dailyCalendar: {
+    readonly enabled: boolean;
+    readonly rewards: readonly DailyCalendarReward[];
   };
 }
 
@@ -291,6 +306,18 @@ export const ECONOMY_CONFIG_DEFAULTS: EconomyConfig = {
   leaderboard: {
     pairWinCap: 60,
   },
+  dailyCalendar: {
+    enabled: true,
+    rewards: [
+      { coins: 20, energy: 0 },
+      { coins: 25, energy: 0 },
+      { coins: 30, energy: 0 },
+      { coins: 15, energy: 1 },
+      { coins: 40, energy: 0 },
+      { coins: 20, energy: 0 },
+      { coins: 60, energy: 1 },
+    ],
+  },
 };
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -325,6 +352,35 @@ function parseLeaderboardPairWinCap(raw: string | undefined): number {
   }
   const parsed = parseInt(raw, 10);
   return Number.isFinite(parsed) ? parsed : ECONOMY_CONFIG_DEFAULTS.leaderboard.pairWinCap;
+}
+
+function parseDailyCalendarRewards(
+  raw: string | undefined,
+  fallback: readonly DailyCalendarReward[]
+): readonly DailyCalendarReward[] {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length !== 7) return fallback;
+    const out: DailyCalendarReward[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') return fallback;
+      const coins = Number((item as Record<string, unknown>).coins);
+      const energy = Number((item as Record<string, unknown>).energy);
+      if (
+        !Number.isInteger(coins) ||
+        coins < 0 ||
+        !Number.isInteger(energy) ||
+        energy < 0
+      ) {
+        return fallback;
+      }
+      out.push({ coins, energy });
+    }
+    return out;
+  } catch {
+    return fallback;
+  }
 }
 
 export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
@@ -537,6 +593,13 @@ export function getEconomyConfig(env: EconomyEnv = {}): EconomyConfig {
     leaderboard: {
       pairWinCap: parseLeaderboardPairWinCap(env.LEADERBOARD_PAIR_WIN_CAP),
     },
+    dailyCalendar: {
+      enabled: parseAdsEnabled(env.DAILY_CALENDAR_ENABLED),
+      rewards: parseDailyCalendarRewards(
+        env.DAILY_CALENDAR_REWARDS_JSON,
+        ECONOMY_CONFIG_DEFAULTS.dailyCalendar.rewards
+      ),
+    },
   };
 }
 
@@ -591,5 +654,6 @@ export function toPublicEconomyConfig(config: EconomyConfig): PublicEconomyConfi
       giveAnswerCost: config.powerups.giveAnswerCost,
       giveAnswerMaxUses: config.powerups.giveAnswerMaxUses,
     },
+    dailyCalendar: config.dailyCalendar,
   };
 }
