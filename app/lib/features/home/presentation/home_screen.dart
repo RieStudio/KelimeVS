@@ -47,6 +47,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
+  final GlobalKey _coinTargetKey = GlobalKey();
+  final GlobalKey _energyTargetKey = GlobalKey();
   Timer? _calendarAutoOpenTimer;
   bool _calendarDismissedThisSession = false;
   bool _isCalendarDialogOpen = false;
@@ -70,7 +72,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !mounted) return;
+    if (state != AppLifecycleState.resumed) {
+      if (mounted) {
+        ref.read(pendingVisualRewardProvider.notifier).clearAll();
+      }
+      return;
+    }
+    if (!mounted) return;
     final cal = ref.read(profileProvider).dailyCalendar;
     final resetAtMs = cal?.nextResetAtMs;
     if (resetAtMs != null &&
@@ -118,6 +126,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       try {
         await DailyCalendarDialog.show(
           context,
+          coinTargetKey: _coinTargetKey,
+          energyTargetKey: _energyTargetKey,
           onDisabled: () {
             _calendarDismissedThisSession = true;
           },
@@ -178,12 +188,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       } else {
         _calendarAutoOpenTimer?.cancel();
         _calendarAutoOpenTimer = null;
+        ref.read(pendingVisualRewardProvider.notifier).clearAll();
       }
     });
 
     ref.watch(networkStatusProvider);
     final historyAsync = ref.watch(matchHistoryProvider);
     final profile = ref.watch(profileProvider);
+    final pendingReward = ref.watch(pendingVisualRewardProvider);
+    final displayedCoins = math.max(0, profile.coins - pendingReward.coins);
+    final displayedEnergyCurrent =
+        (profile.energy != null && profile.energy!.enabled)
+            ? math.max(0, profile.energy!.current - pendingReward.energy)
+            : null;
     final currentUid = ref.watch(currentUserIdProvider);
     final nickname = DisplayNameResolver.resolve(
       nickname: profile.nickname,
@@ -252,13 +269,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       CoinPill(
-                        amount: profile.coins,
-                        energyCurrent: (profile.energy != null &&
-                                profile.energy!.enabled)
-                            ? profile.energy!.current
-                            : null,
+                        amount: displayedCoins,
+                        energyCurrent: displayedEnergyCurrent,
                         energyMax: profile.energy?.max ??
                             ref.watch(economyConfigProvider).energy.max,
+                        coinTargetKey: _coinTargetKey,
+                        energyTargetKey: _energyTargetKey,
+                        coinPulseSeq: pendingReward.coinPulseSeq,
+                        energyPulseSeq: pendingReward.energyPulseSeq,
                         onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
                         onEnergyTap: () => _openStoreTab(ref, StoreTab.energy),
                       ),

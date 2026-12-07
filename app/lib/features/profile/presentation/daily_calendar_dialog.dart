@@ -11,24 +11,37 @@ import '../../../core/widgets/coin_icon.dart';
 import '../../../core/widgets/energy_icon.dart';
 import '../application/profile_notifier.dart';
 import '../data/profile_api_client.dart';
+import 'daily_reward_flight_overlay.dart';
 
 class DailyCalendarDialog extends ConsumerStatefulWidget {
   final VoidCallback? onDisabled;
+  final GlobalKey? coinTargetKey;
+  final GlobalKey? energyTargetKey;
 
   const DailyCalendarDialog({
     super.key,
     this.onDisabled,
+    this.coinTargetKey,
+    this.energyTargetKey,
   });
+
+  static const double rewardIconSize = 24.0;
 
   static Future<void> show(
     BuildContext context, {
     VoidCallback? onDisabled,
+    GlobalKey? coinTargetKey,
+    GlobalKey? energyTargetKey,
   }) {
     return showDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierColor: AppColors.ink.withValues(alpha: 0.62),
-      builder: (_) => DailyCalendarDialog(onDisabled: onDisabled),
+      builder: (_) => DailyCalendarDialog(
+        onDisabled: onDisabled,
+        coinTargetKey: coinTargetKey,
+        energyTargetKey: energyTargetKey,
+      ),
     );
   }
 
@@ -41,10 +54,15 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
     with TickerProviderStateMixin {
   late final AnimationController _pulseController;
   late final AnimationController _popController;
+  final GlobalKey _todayCellKey = GlobalKey();
+  late final PendingVisualRewardNotifier _pendingNotifier;
   Timer? _autoCloseTimer;
 
   bool _isClaiming = false;
   bool _justClaimed = false;
+  bool _showInfoBubble = false;
+  bool _flightLaunched = false;
+  Offset? _lastKnownCellCenter;
   DailyCalendarReward? _claimedReward;
   int? _claimedDayIndex;
   String? _errorMessage;
@@ -52,6 +70,7 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
   @override
   void initState() {
     super.initState();
+    _pendingNotifier = ref.read(pendingVisualRewardProvider.notifier);
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
@@ -68,7 +87,33 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
     _autoCloseTimer?.cancel();
     _pulseController.dispose();
     _popController.dispose();
+    if (_justClaimed && !_flightLaunched) {
+      Future.microtask(_pendingNotifier.clearAll);
+    }
     super.dispose();
+  }
+
+  void _captureTodayCellCenter() {
+    final ctx = _todayCellKey.currentContext;
+    if (ctx == null || !ctx.mounted) return;
+    final ro = ctx.findRenderObject();
+    if (ro is RenderBox && ro.attached && ro.hasSize) {
+      _lastKnownCellCenter = ro.localToGlobal(ro.size.center(Offset.zero));
+    }
+  }
+
+  void _launchFlightIfClaimed() {
+    if (!_justClaimed || _flightLaunched) return;
+    _flightLaunched = true;
+    _captureTodayCellCenter();
+    DailyRewardFlightOverlay.launch(
+      context: context,
+      pendingNotifier: _pendingNotifier,
+      pendingState: ref.read(pendingVisualRewardProvider),
+      startOffset: _lastKnownCellCenter,
+      coinTargetKey: widget.coinTargetKey,
+      energyTargetKey: widget.energyTargetKey,
+    );
   }
 
   Future<void> _handleClaim(DailyCalendarInfo calendar) async {
@@ -79,10 +124,13 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
 
     setState(() {
       _isClaiming = true;
+      _showInfoBubble = false;
       _errorMessage = null;
     });
 
-    final result = await ref.read(profileProvider.notifier).claimDailyCalendar();
+    final result = await ref
+        .read(profileProvider.notifier)
+        .claimDailyCalendar(deferVisualReward: true);
     if (!mounted) return;
 
     switch (result) {
@@ -97,6 +145,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
             energy: energy > 0 ? energy : expectedReward.energy,
           );
         });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _captureTodayCellCenter();
+        });
         if (!MediaQuery.disableAnimationsOf(context)) {
           _popController.forward(from: 0);
         } else {
@@ -104,9 +155,7 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
         }
         _autoCloseTimer?.cancel();
         _autoCloseTimer = Timer(const Duration(milliseconds: 1500), () {
-          if (mounted) {
-            Navigator.of(context).pop();
-          }
+          _closeNow();
         });
       case DailyCalendarAlreadyClaimed():
         setState(() => _isClaiming = false);
@@ -127,9 +176,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
 
   void _closeNow() {
     _autoCloseTimer?.cancel();
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
+    if (!mounted) return;
+    _captureTodayCellCenter();
+    Navigator.of(context).pop();
   }
 
   @override
@@ -144,207 +193,300 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
     final cardWidth = math.min(342.0, math.max(260.0, screenWidth - 48.0));
 
     final todayIdx = calendar.todayZeroBasedIndex;
-    final shownDay = calendar.shownDayNumber;
     final todayReward = calendar.rewards[todayIdx];
     final tomorrowReward = calendar.tomorrowReward;
     final isClaimedState = _justClaimed || calendar.claimedToday;
+    final activeHighlightIdx = _justClaimed ? _claimedDayIndex : todayIdx;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Center(
-        child: SingleChildScrollView(
-          child: SizedBox(
-            width: cardWidth,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.topCenter,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 36),
-                  child: Container(
-                    key: const Key('daily_calendar_card'),
-                    width: cardWidth,
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(
-                        color: AppColors.ink,
-                        width: 3,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: AppColors.ink,
-                          offset: Offset(0, 6),
-                          blurRadius: 0,
-                        ),
-                      ],
-                    ),
-                    child: Stack(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 50, 18, 22),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Semantics(
-                                header: true,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    AppStrings.dailyCalendarTitle,
-                                    style: AppTextStyles.screenTitle.copyWith(
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppColors.ink,
-                                      height: 1.1,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Container(
-                                key: const Key('daily_calendar_day_pill'),
-                                height: 28,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surface,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: AppColors.primary.withValues(
-                                      alpha: 0.30,
-                                    ),
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: Center(
-                                  widthFactor: 1,
-                                  child: Text(
-                                    AppStrings.dailyCalendarDayPill(shownDay),
-                                    style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.ink,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              _DailyCalendarGrid(
-                                calendar: calendar,
-                                todayIdx: todayIdx,
-                                disableAnimations: disableAnimations,
-                                pulseAnimation: _pulseController,
-                                popAnimation: _popController,
-                                poppedDayIndex: _justClaimed
-                                    ? _claimedDayIndex
-                                    : null,
-                                poppedReward: _claimedReward,
-                              ),
-                              const SizedBox(height: 16),
-                              if (isClaimedState && tomorrowReward != null)
-                                _TomorrowRewardRow(reward: tomorrowReward)
-                              else
-                                Text(
-                                  AppStrings.dailyCalendarNote,
-                                  style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.muted,
-                                    height: 1.3,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              if (_errorMessage != null && !isClaimedState) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  _errorMessage!,
-                                  key: const Key('daily_calendar_error_text'),
-                                  style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.dangerText,
-                                  ),
-                                  textAlign: TextAlign.center,
-                                ),
-                              ],
-                              const SizedBox(height: 14),
-                              _DailyCalendarCtaButton(
-                                isClaimed: isClaimedState,
-                                isClaiming: _isClaiming,
-                                todayReward: todayReward,
-                                onTap: isClaimedState
-                                    ? _closeNow
-                                    : () => _handleClaim(calendar),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _autoCloseTimer?.cancel();
+          _launchFlightIfClaimed();
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _showInfoBubble
+            ? () => setState(() => _showInfoBubble = false)
+            : null,
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          child: Center(
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: cardWidth,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 36),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (_showInfoBubble) {
+                            setState(() => _showInfoBubble = false);
+                          }
+                        },
+                        child: Container(
+                          key: const Key('daily_calendar_card'),
+                          width: cardWidth,
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                              color: AppColors.ink,
+                              width: 3,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: AppColors.ink,
+                                offset: Offset(0, 6),
+                                blurRadius: 0,
                               ),
                             ],
                           ),
-                        ),
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          child: Semantics(
-                            button: true,
-                            label: AppStrings.dailyCalendarCloseSemantic,
-                            child: Material(
-                              color: AppColors.card,
-                              borderRadius: BorderRadius.circular(14),
-                              child: InkWell(
-                                key: const Key('daily_calendar_close_button'),
-                                onTap: _closeNow,
-                                borderRadius: BorderRadius.circular(14),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: AppColors.ink,
-                                      width: 3,
-                                    ),
+                          child: Stack(
+                            children: [
+                              (() {
+                                final cardContent = Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(18, 50, 18, 22),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Semantics(
+                                        header: true,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            AppStrings.dailyCalendarTitle,
+                                            style:
+                                                AppTextStyles.screenTitle.copyWith(
+                                              fontSize: 30,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppColors.ink,
+                                              height: 1.1,
+                                            ),
+                                            textAlign: TextAlign.center,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      _DailyCalendarGrid(
+                                        calendar: calendar,
+                                        todayIdx: todayIdx,
+                                        activeCellKeyIdx: activeHighlightIdx,
+                                        todayCellKey: _todayCellKey,
+                                        disableAnimations: disableAnimations,
+                                        pulseAnimation: _pulseController,
+                                        popAnimation: _popController,
+                                        poppedDayIndex: _justClaimed
+                                            ? _claimedDayIndex
+                                            : null,
+                                        poppedReward: _claimedReward,
+                                      ),
+                                      if (isClaimedState &&
+                                          tomorrowReward != null) ...[
+                                        const SizedBox(height: 14),
+                                        _TomorrowRewardRow(
+                                          reward: tomorrowReward,
+                                        ),
+                                      ],
+                                      if (_errorMessage != null &&
+                                          !isClaimedState) ...[
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          _errorMessage!,
+                                          key: const Key(
+                                            'daily_calendar_error_text',
+                                          ),
+                                          style: AppTextStyles
+                                              .primaryButtonSubtitle
+                                              .copyWith(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.dangerText,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                      const SizedBox(height: 16),
+                                      _DailyCalendarCtaButton(
+                                        isClaimed: isClaimedState,
+                                        isClaiming: _isClaiming,
+                                        todayReward: todayReward,
+                                        onTap: isClaimedState
+                                            ? _closeNow
+                                            : () => _handleClaim(calendar),
+                                      ),
+                                    ],
                                   ),
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 22,
-                                      color: AppColors.ink,
+                                );
+                                if (disableAnimations) return cardContent;
+                                return AnimatedSize(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOut,
+                                  child: cardContent,
+                                );
+                              })(),
+                              Positioned(
+                                top: 12,
+                                left: 12,
+                                child: Semantics(
+                                  button: true,
+                                  label: AppStrings.dailyCalendarInfoSemantic,
+                                  child: Material(
+                                    color: AppColors.card,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: InkWell(
+                                      key: const Key(
+                                        'daily_calendar_info_button',
+                                      ),
+                                      onTap: () {
+                                        setState(() {
+                                          _showInfoBubble = !_showInfoBubble;
+                                        });
+                                      },
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.ink,
+                                            width: 3,
+                                          ),
+                                        ),
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.info_outline_rounded,
+                                            size: 22,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
+                              Positioned(
+                                top: 12,
+                                right: 12,
+                                child: Semantics(
+                                  button: true,
+                                  label: AppStrings.dailyCalendarCloseSemantic,
+                                  child: Material(
+                                    color: AppColors.card,
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: InkWell(
+                                      key: const Key(
+                                        'daily_calendar_close_button',
+                                      ),
+                                      onTap: _closeNow,
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: AppColors.ink,
+                                            width: 3,
+                                          ),
+                                        ),
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 22,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_showInfoBubble)
+                                Positioned(
+                                  top: 62,
+                                  left: 12,
+                                  right: 64,
+                                  child: GestureDetector(
+                                    onTap: () => setState(
+                                      () => _showInfoBubble = false,
+                                    ),
+                                    child: Container(
+                                      key: const Key(
+                                        'daily_calendar_info_bubble',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surface,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: AppColors.ink,
+                                          width: 2,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: AppColors.ink,
+                                            offset: Offset(0, 3),
+                                            blurRadius: 0,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Text(
+                                        AppStrings.dailyCalendarNote,
+                                        style: AppTextStyles
+                                            .primaryButtonSubtitle
+                                            .copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                          height: 1.3,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  child: Container(
-                    key: const Key('daily_calendar_gift_badge'),
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      color: AppColors.coin,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.ink,
-                        width: 4,
                       ),
                     ),
-                    child: const Center(
-                      child: _GiftBoxVectorIcon(size: 36),
+                    Positioned(
+                      top: 0,
+                      child: Container(
+                        key: const Key('daily_calendar_gift_badge'),
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: AppColors.coin,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.ink,
+                            width: 4,
+                          ),
+                        ),
+                        child: const Center(
+                          child: _GiftBoxVectorIcon(size: 36),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -356,6 +498,8 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
 class _DailyCalendarGrid extends StatelessWidget {
   final DailyCalendarInfo calendar;
   final int todayIdx;
+  final int? activeCellKeyIdx;
+  final GlobalKey todayCellKey;
   final bool disableAnimations;
   final Animation<double> pulseAnimation;
   final Animation<double> popAnimation;
@@ -365,6 +509,8 @@ class _DailyCalendarGrid extends StatelessWidget {
   const _DailyCalendarGrid({
     required this.calendar,
     required this.todayIdx,
+    required this.activeCellKeyIdx,
+    required this.todayCellKey,
     required this.disableAnimations,
     required this.pulseAnimation,
     required this.popAnimation,
@@ -406,6 +552,10 @@ class _DailyCalendarGrid extends StatelessWidget {
             isDay7: isDay7,
             stateLabel: stateLabel,
           );
+
+          if (activeCellKeyIdx == index) {
+            cell = KeyedSubtree(key: todayCellKey, child: cell);
+          }
 
           if (isToday && !disableAnimations) {
             cell = AnimatedBuilder(
@@ -497,69 +647,60 @@ class _DayRewardCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = isToday
-        ? AppColors.coinShadow
-        : (isClaimed
-            ? AppColors.primary.withValues(alpha: 0.35)
-            : (isDay7
-                ? AppColors.coinShadow.withValues(alpha: 0.70)
-                : AppColors.ink.withValues(alpha: 0.16)));
-
-    final borderWidth = isToday ? 3.0 : 1.5;
-
+    final double borderWidth;
     final Decoration decoration;
     if (isClaimed) {
+      borderWidth = 1.5;
       decoration = BoxDecoration(
         color: AppColors.mint.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: borderWidth),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.35),
+          width: borderWidth,
+        ),
       );
     } else if (isDay7) {
+      // Gün 7: beyaz zemin + 3 dp koyu yeşil çerçeve (Bugün olsa da sarı olmaz).
+      borderWidth = 3.0;
       decoration = BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.coin.withValues(alpha: isToday ? 0.42 : 0.28),
-            AppColors.coin.withValues(alpha: isToday ? 0.72 : 0.56),
-          ],
-        ),
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: isToday
-            ? [
-                BoxShadow(
-                  color: AppColors.coin.withValues(alpha: 0.42),
-                  blurRadius: 12,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
+        border: Border.all(
+          color: AppColors.ink,
+          width: borderWidth,
+        ),
       );
     } else if (isToday) {
+      // Bugün: bir ton koyu sarı zemin, ayrı çerçeve rengi yok + sarı hale.
+      borderWidth = 0.0;
       decoration = BoxDecoration(
-        color: AppColors.coin.withValues(alpha: 0.22),
+        color: AppColors.coin.withValues(alpha: 0.36),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: borderWidth),
         boxShadow: [
           BoxShadow(
-            color: AppColors.coin.withValues(alpha: 0.38),
+            color: AppColors.coin.withValues(alpha: 0.42),
             blurRadius: 12,
             spreadRadius: 1,
           ),
         ],
       );
     } else {
+      borderWidth = 1.5;
       decoration = BoxDecoration(
         color: AppColors.stageCenter,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: borderWidth),
+        border: Border.all(
+          color: AppColors.ink.withValues(alpha: 0.16),
+          width: borderWidth,
+        ),
       );
     }
 
     final topLabel = isDay7
         ? AppStrings.dailyCalendarDay7Label
         : AppStrings.dailyCalendarCellDay(dayNumber);
+
+    const iconSize = DailyCalendarDialog.rewardIconSize;
 
     Widget rewardContent;
     if (isDay7) {
@@ -578,19 +719,19 @@ class _DayRewardCell extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const CoinIcon(size: 22),
+            const CoinIcon(size: iconSize),
             if (reward.energy > 0) ...[
               const SizedBox(width: 10),
               Text(
-                '+${reward.energy}',
+                '${reward.energy}',
                 style: AppTextStyles.screenTitle.copyWith(
-                  fontSize: 16,
+                  fontSize: 18,
                   fontWeight: FontWeight.w900,
                   color: AppColors.ink,
                 ),
               ),
               const SizedBox(width: 4),
-              const EnergyIcon(size: 20),
+              const EnergyIcon(size: iconSize),
             ],
           ],
         ),
@@ -613,7 +754,7 @@ class _DayRewardCell extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 3),
-                const CoinIcon(size: 18),
+                const CoinIcon(size: iconSize),
               ],
             ),
             const SizedBox(height: 2),
@@ -621,15 +762,15 @@ class _DayRewardCell extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '+${reward.energy}',
+                  '${reward.energy}',
                   style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w900,
                     color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(width: 3),
-                const EnergyIcon(size: 17),
+                const EnergyIcon(size: iconSize),
               ],
             ),
           ],
@@ -651,29 +792,37 @@ class _DayRewardCell extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const CoinIcon(size: 21),
+            const CoinIcon(size: iconSize),
           ],
         ),
       );
     }
 
     Widget body = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            topLabel,
-            style: AppTextStyles.primaryButtonSubtitle.copyWith(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: AppColors.muted,
+        Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              topLabel,
+              key: Key('daily_calendar_cell_label_$dayNumber'),
+              style: AppTextStyles.primaryButtonSubtitle.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppColors.muted,
+                height: 1.15,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
             ),
-            maxLines: 1,
           ),
         ),
-        const SizedBox(height: 4),
-        rewardContent,
+        Expanded(
+          child: Center(
+            child: rewardContent,
+          ),
+        ),
       ],
     );
 
@@ -695,7 +844,7 @@ class _DayRewardCell extends StatelessWidget {
           Container(
             width: width,
             height: height,
-            padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
+            padding: EdgeInsets.fromLTRB(6, 12.0 - borderWidth, 6, 6),
             decoration: decoration,
             child: body,
           ),
@@ -761,6 +910,7 @@ class _ClaimPopBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const iconSize = DailyCalendarDialog.rewardIconSize;
     return Container(
       key: const Key('daily_calendar_pop_bubble'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -775,25 +925,25 @@ class _ClaimPopBubble extends StatelessWidget {
           Text(
             '+${reward.coins}',
             style: AppTextStyles.primaryButtonSubtitle.copyWith(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w900,
               color: AppColors.ink,
             ),
           ),
-          const SizedBox(width: 3),
-          const CoinIcon(size: 15),
+          const SizedBox(width: 4),
+          const CoinIcon(size: iconSize),
           if (reward.energy > 0) ...[
-            const SizedBox(width: 5),
+            const SizedBox(width: 6),
             Text(
-              '+${reward.energy}',
+              '${reward.energy}',
               style: AppTextStyles.primaryButtonSubtitle.copyWith(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w900,
                 color: AppColors.ink,
               ),
             ),
-            const SizedBox(width: 2),
-            const EnergyIcon(size: 14),
+            const SizedBox(width: 3),
+            const EnergyIcon(size: iconSize),
           ],
         ],
       ),
@@ -808,6 +958,7 @@ class _TomorrowRewardRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const iconSize = DailyCalendarDialog.rewardIconSize;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Row(
@@ -833,11 +984,11 @@ class _TomorrowRewardRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          const CoinIcon(size: 18),
+          const CoinIcon(size: iconSize),
           if (reward.energy > 0) ...[
             const SizedBox(width: 8),
             Text(
-              '+${reward.energy}',
+              '${reward.energy}',
               style: AppTextStyles.primaryButtonSubtitle.copyWith(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
@@ -845,7 +996,7 @@ class _TomorrowRewardRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 3),
-            const EnergyIcon(size: 17),
+            const EnergyIcon(size: iconSize),
           ],
         ],
       ),
@@ -868,6 +1019,7 @@ class _DailyCalendarCtaButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const iconSize = DailyCalendarDialog.rewardIconSize;
     final bgColor = isClaimed ? AppColors.primary : AppColors.coin;
     final fgColor = isClaimed ? AppColors.card : AppColors.ink;
 
@@ -934,11 +1086,11 @@ class _DailyCalendarCtaButton extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 5),
-                                  const CoinIcon(size: 20),
+                                  const CoinIcon(size: iconSize),
                                   if (todayReward.energy > 0) ...[
                                     const SizedBox(width: 8),
                                     Text(
-                                      '+${todayReward.energy}',
+                                      '${todayReward.energy}',
                                       style: AppTextStyles.screenTitle.copyWith(
                                         fontSize: 18,
                                         fontWeight: FontWeight.w900,
@@ -946,7 +1098,7 @@ class _DailyCalendarCtaButton extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(width: 3),
-                                    const EnergyIcon(size: 18),
+                                    const EnergyIcon(size: iconSize),
                                   ],
                                 ],
                               ),
@@ -959,7 +1111,6 @@ class _DailyCalendarCtaButton extends StatelessWidget {
     );
   }
 }
-
 
 class _GiftBoxVectorIcon extends StatelessWidget {
   final double size;
@@ -994,14 +1145,12 @@ class _GiftBoxPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
 
-    // Box body
     final bodyRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(w * 0.16, h * 0.44, w * 0.68, h * 0.44),
       Radius.circular(w * 0.08),
     );
     canvas.drawRRect(bodyRect, fillPaint);
 
-    // Vertical ribbon on body
     final ribbonRect = Rect.fromLTWH(w * 0.43, h * 0.44, w * 0.14, h * 0.44);
     canvas.drawRect(ribbonRect, ribbonPaint);
     canvas.drawRRect(bodyRect, strokePaint);
@@ -1016,7 +1165,6 @@ class _GiftBoxPainter extends CustomPainter {
       strokePaint,
     );
 
-    // Lid
     final lidRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(w * 0.11, h * 0.28, w * 0.78, h * 0.18),
       Radius.circular(w * 0.06),
@@ -1026,7 +1174,6 @@ class _GiftBoxPainter extends CustomPainter {
     canvas.drawRect(lidRibbon, ribbonPaint);
     canvas.drawRRect(lidRect, strokePaint);
 
-    // Bow loops
     final leftLoop = Path()
       ..moveTo(w * 0.50, h * 0.28)
       ..cubicTo(w * 0.28, h * 0.28, w * 0.22, h * 0.10, w * 0.36, h * 0.12)

@@ -111,6 +111,99 @@ final economyConfigProvider = Provider<EconomyConfig>((ref) {
   return ref.watch(profileProvider.select((s) => s.economyConfig));
 });
 
+@immutable
+class PendingVisualRewardState {
+  final int coins;
+  final int energy;
+  final int coinPulseSeq;
+  final int energyPulseSeq;
+
+  const PendingVisualRewardState({
+    this.coins = 0,
+    this.energy = 0,
+    this.coinPulseSeq = 0,
+    this.energyPulseSeq = 0,
+  });
+
+  bool get hasPending => coins > 0 || energy > 0;
+
+  PendingVisualRewardState copyWith({
+    int? coins,
+    int? energy,
+    int? coinPulseSeq,
+    int? energyPulseSeq,
+  }) {
+    return PendingVisualRewardState(
+      coins: coins ?? this.coins,
+      energy: energy ?? this.energy,
+      coinPulseSeq: coinPulseSeq ?? this.coinPulseSeq,
+      energyPulseSeq: energyPulseSeq ?? this.energyPulseSeq,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PendingVisualRewardState &&
+          runtimeType == other.runtimeType &&
+          coins == other.coins &&
+          energy == other.energy &&
+          coinPulseSeq == other.coinPulseSeq &&
+          energyPulseSeq == other.energyPulseSeq;
+
+  @override
+  int get hashCode => Object.hash(coins, energy, coinPulseSeq, energyPulseSeq);
+}
+
+class PendingVisualRewardNotifier extends Notifier<PendingVisualRewardState> {
+  @override
+  PendingVisualRewardState build() => const PendingVisualRewardState();
+
+  /// Ödül uçuş animasyonu bitene kadar üst bar göstergelerinden düşülecek
+  /// görsel farkı tutar (gerçek bakiye/enerji state'i etkilenmez).
+  void hold({required int coins, required int energy}) {
+    if (!ref.mounted) return;
+    final safeCoins = coins > 0 ? coins : 0;
+    final safeEnergy = energy > 0 ? energy : 0;
+    if (safeCoins == 0 && safeEnergy == 0) return;
+    state = state.copyWith(
+      coins: state.coins + safeCoins,
+      energy: state.energy + safeEnergy,
+    );
+  }
+
+  /// Hedefe ulaşan jeton parçası kadar bekleyen farkı düşer ve nabız tetikler.
+  void stepCoins(int amount) {
+    if (!ref.mounted) return;
+    final nextCoins = (state.coins - amount).clamp(0, state.coins);
+    state = state.copyWith(
+      coins: nextCoins,
+      coinPulseSeq: state.coinPulseSeq + 1,
+    );
+  }
+
+  /// Hedefe ulaşan enerji kadar bekleyen farkı düşer ve nabız tetikler.
+  void stepEnergy(int amount) {
+    if (!ref.mounted) return;
+    final nextEnergy = (state.energy - amount).clamp(0, state.energy);
+    state = state.copyWith(
+      energy: nextEnergy,
+      energyPulseSeq: state.energyPulseSeq + 1,
+    );
+  }
+
+  /// Güvenlik temizliği: iptal, hata veya hedef görünmezse bekleyen farkı sıfırlar.
+  void clearAll() {
+    if (!ref.mounted || !state.hasPending) return;
+    state = state.copyWith(coins: 0, energy: 0);
+  }
+}
+
+final pendingVisualRewardProvider =
+    NotifierProvider<PendingVisualRewardNotifier, PendingVisualRewardState>(
+  PendingVisualRewardNotifier.new,
+);
+
 final profileRepositoryProvider = Provider<ProfileRepository>((ref) {
   return const LocalProfileRepository();
 });
@@ -560,7 +653,9 @@ class ProfileNotifier extends Notifier<ProfileState> {
   }
 
   /// Günlük giriş takvimi ödülünü sunucudan talep eder ve profili günceller.
-  Future<DailyCalendarClaimResult> claimDailyCalendar() async {
+  Future<DailyCalendarClaimResult> claimDailyCalendar({
+    bool deferVisualReward = false,
+  }) async {
     final apiClient = ref.read(profileApiClientProvider);
     final res = await apiClient.claimDailyCalendar();
     if (!ref.mounted) return res;
@@ -569,6 +664,19 @@ class ProfileNotifier extends Notifier<ProfileState> {
       final repo = ref.read(profileRepositoryProvider);
       await repo.setCoins(res.balance);
       if (!ref.mounted) return res;
+      if (deferVisualReward) {
+        final rawCoinDelta = res.balance - state.coins;
+        final coinDelta = rawCoinDelta > 0 ? rawCoinDelta : res.coins;
+        final rawEnergyDelta =
+            (res.energyState != null && state.energy != null)
+                ? res.energyState!.current - state.energy!.current
+                : res.energy;
+        final energyDelta = rawEnergyDelta > 0 ? rawEnergyDelta : 0;
+        ref.read(pendingVisualRewardProvider.notifier).hold(
+              coins: coinDelta,
+              energy: energyDelta,
+            );
+      }
       state = state.copyWith(
         coins: res.balance,
         energy: res.energyState ?? state.energy,

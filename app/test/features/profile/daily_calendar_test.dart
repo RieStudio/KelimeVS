@@ -1,5 +1,8 @@
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/theme/app_colors.dart';
+import 'package:app/core/widgets/coin_icon.dart';
+import 'package:app/core/widgets/energy_icon.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/game/application/match_history_provider.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
@@ -120,6 +123,7 @@ Widget _wrapWithDialog({
   required _FakeProfileApiClient apiClient,
   Size size = const Size(400, 800),
   TextScaler textScaler = TextScaler.noScaling,
+  bool disableAnimations = false,
 }) {
   return ProviderScope(
     overrides: [
@@ -131,9 +135,15 @@ Widget _wrapWithDialog({
       ),
     ],
     child: MaterialApp(
-      home: MediaQuery(
-        data: MediaQueryData(size: size, textScaler: textScaler),
-        child: Scaffold(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          size: size,
+          textScaler: textScaler,
+          disableAnimations: disableAnimations,
+        ),
+        child: child!,
+      ),
+      home: Scaffold(
           body: Builder(
             builder: (context) => Center(
               child: ElevatedButton(
@@ -143,7 +153,6 @@ Widget _wrapWithDialog({
             ),
           ),
         ),
-      ),
     ),
   );
 }
@@ -152,7 +161,7 @@ Widget _wrapHome({
   required ProfileState profileState,
   required _FakeProfileApiClient apiClient,
   NetworkStatus networkStatus = NetworkStatus.online,
-  NavigatorObserver? navigatorObserver,
+  bool disableAnimations = false,
 }) {
   return ProviderScope(
     overrides: [
@@ -168,7 +177,13 @@ Widget _wrapHome({
       ),
     ],
     child: MaterialApp(
-      navigatorObservers: navigatorObserver != null ? [navigatorObserver] : const [],
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          size: const Size(400, 800),
+          disableAnimations: disableAnimations,
+        ),
+        child: child!,
+      ),
       home: const HomeScreen(),
     ),
   );
@@ -243,8 +258,133 @@ void main() {
     });
   });
 
-  group('DailyCalendarDialog UI & Claim Flows', () {
-    testWidgets('renders Day 1 unclaimed state with title, pill, BUGÜN badge, and CTA', (tester) async {
+  group('DailyCalendarDialog UI & Visual Spec', () {
+    testWidgets('renders without day pill, equal icon sizes, aligned top labels, no + on energy, borderless today, white/green day 7', (tester) async {
+      final api = _FakeProfileApiClient();
+      final state = ProfileState(
+        nickname: 'Deniz',
+        coins: 100,
+        isLoaded: true,
+        dailyCalendar: _sampleCalendar(dayIndex: 2, canClaimToday: true),
+      );
+
+      await tester.pumpWidget(_wrapWithDialog(profileState: state, apiClient: api));
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // 1) No "Gün N / 7" pill and no static note at bottom
+      expect(find.byKey(const Key('daily_calendar_day_pill')), findsNothing);
+      expect(find.text('Gün 3 / 7'), findsNothing);
+      expect(find.text(AppStrings.dailyCalendarNote), findsNothing);
+      expect(find.text(AppStrings.dailyCalendarTitle), findsOneWidget);
+
+      // 2) Top label dy alignment across Row 1 (Day 1..4 including Day 4 with energy)
+      final dyDay1 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_1')))
+          .dy;
+      final dyDay2 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_2')))
+          .dy;
+      final dyDay4 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_4')))
+          .dy;
+      expect((dyDay4 - dyDay1).abs(), lessThan(0.5));
+      expect((dyDay2 - dyDay1).abs(), lessThan(0.5));
+
+      final dyDay5 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_5')))
+          .dy;
+      final dyDay7 = tester
+          .getTopLeft(find.byKey(const Key('daily_calendar_cell_label_7')))
+          .dy;
+      expect((dyDay7 - dyDay5).abs(), lessThan(0.5));
+
+      // 3) No '+' on energy in Day 4 & Day 7 cells
+      expect(find.text('+1'), findsNothing);
+      expect(find.text('1'), findsNWidgets(2));
+
+      // 4) Equal CoinIcon & EnergyIcon sizes inside dialog
+      final coinIcons = tester
+          .widgetList<CoinIcon>(find.descendant(
+            of: find.byKey(const Key('daily_calendar_card')),
+            matching: find.byType(CoinIcon),
+          ))
+          .toList();
+      final energyIcons = tester
+          .widgetList<EnergyIcon>(find.descendant(
+            of: find.byKey(const Key('daily_calendar_card')),
+            matching: find.byType(EnergyIcon),
+          ))
+          .toList();
+      expect(coinIcons, isNotEmpty);
+      expect(energyIcons, isNotEmpty);
+      for (final c in coinIcons) {
+        expect(c.size, DailyCalendarDialog.rewardIconSize);
+      }
+      for (final e in energyIcons) {
+        expect(e.size, DailyCalendarDialog.rewardIconSize);
+      }
+
+      // 5) Today cell (Day 3) has NO separate border
+      final todayContainer = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const Key('daily_calendar_cell_3')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final todayDeco = todayContainer.decoration! as BoxDecoration;
+      expect(todayDeco.border, isNull);
+      expect(find.byKey(const Key('daily_calendar_today_badge')), findsOneWidget);
+
+      // 6) Day 7 cell has white bg + 3dp ink border
+      final day7Container = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const Key('daily_calendar_cell_7')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final day7Deco = day7Container.decoration! as BoxDecoration;
+      expect(day7Deco.color, AppColors.card);
+      expect(day7Deco.border, Border.all(color: AppColors.ink, width: 3.0));
+    });
+
+    testWidgets('Day 7 keeps white/green border even when Day 7 is Today', (tester) async {
+      final api = _FakeProfileApiClient();
+      final state = ProfileState(
+        nickname: 'Deniz',
+        coins: 100,
+        isLoaded: true,
+        dailyCalendar: _sampleCalendar(dayIndex: 6, canClaimToday: true),
+      );
+
+      await tester.pumpWidget(_wrapWithDialog(profileState: state, apiClient: api));
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final day7Container = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const Key('daily_calendar_cell_7')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final day7Deco = day7Container.decoration! as BoxDecoration;
+      expect(day7Deco.color, AppColors.card);
+      expect(day7Deco.border, Border.all(color: AppColors.ink, width: 3.0));
+      expect(find.byKey(const Key('daily_calendar_today_badge')), findsOneWidget);
+      // CTA on Day 7: "+60" coins and "1" energy (no +1)
+      expect(find.text('${AppStrings.dailyCalendarClaimButton} +60'), findsOneWidget);
+      expect(find.text('+1'), findsNothing);
+    });
+
+    testWidgets('info (i) button aligns with close button and toggles info bubble', (tester) async {
       final api = _FakeProfileApiClient();
       final state = ProfileState(
         nickname: 'Deniz',
@@ -258,15 +398,30 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text(AppStrings.dailyCalendarTitle), findsOneWidget);
-      expect(find.text(AppStrings.dailyCalendarDayPill(1)), findsOneWidget);
-      expect(find.text(AppStrings.dailyCalendarTodayBadge), findsOneWidget);
+      final infoFinder = find.byKey(const Key('daily_calendar_info_button'));
+      final closeFinder = find.byKey(const Key('daily_calendar_close_button'));
+      expect(infoFinder, findsOneWidget);
+      expect(closeFinder, findsOneWidget);
+
+      final infoRect = tester.getRect(infoFinder);
+      final closeRect = tester.getRect(closeFinder);
+      expect(infoRect.size, const Size(44, 44));
+      expect((infoRect.top - closeRect.top).abs(), lessThan(0.5));
+      expect(find.byKey(const Key('daily_calendar_info_bubble')), findsNothing);
+
+      // Tap (i) to open bubble
+      await tester.tap(infoFinder);
+      await tester.pump();
+      expect(find.byKey(const Key('daily_calendar_info_bubble')), findsOneWidget);
       expect(find.text(AppStrings.dailyCalendarNote), findsOneWidget);
-      expect(find.text('${AppStrings.dailyCalendarClaimButton} +20'), findsOneWidget);
-      expect(find.text(AppStrings.dailyCalendarDay7Label), findsOneWidget);
+
+      // Tap elsewhere on card (below info bubble) to dismiss bubble
+      await tester.tap(find.byKey(const Key('daily_calendar_cell_5')));
+      await tester.pump();
+      expect(find.byKey(const Key('daily_calendar_info_bubble')), findsNothing);
     });
 
-    testWidgets('claims Day 4 (coins + energy), updates ProfileState, shows Harika! & Yarın, then auto-closes', (tester) async {
+    testWidgets('claims Day 4, updates ProfileState, shows Harika! & Yarın, then auto-closes', (tester) async {
       final api = _FakeProfileApiClient();
       final afterClaimCalendar = _sampleCalendar(
         dayIndex: 4,
@@ -338,8 +493,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(find.text(AppStrings.dailyCalendarDayPill(4)), findsOneWidget);
-
       await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -355,6 +508,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.byKey(const Key('daily_calendar_card')), findsNothing);
+      // No target key in standalone dialog test -> pending clears immediately
+      expect(container.read(pendingVisualRewardProvider).hasPending, isFalse);
     });
 
     testWidgets('handles 409 already_claimed and 503 calendar_disabled by closing dialog', (tester) async {
@@ -452,8 +607,126 @@ void main() {
     });
   });
 
-  group('HomeScreen auto-trigger & guards', () {
-    testWidgets('auto-opens after 1.5s when eligible and suppresses for session after X close', (tester) async {
+  group('HomeScreen auto-trigger, deferred pill & flight animation', () {
+    testWidgets('defers pill update until flight animation finishes after claim', (tester) async {
+      final api = _FakeProfileApiClient()
+        ..claimResult = DailyCalendarClaimSuccess(
+          coins: 15,
+          energy: 1,
+          dayIndexAfter: 4,
+          balance: 115,
+          energyState: const EnergyState(
+            enabled: true,
+            current: 6,
+            max: 6,
+            regenSeconds: 300,
+          ),
+          dailyCalendar: _sampleCalendar(
+            dayIndex: 4,
+            canClaimToday: false,
+            claimedToday: true,
+          ),
+        );
+
+      await tester.pumpWidget(
+        _wrapHome(
+          profileState: ProfileState(
+            nickname: 'Deniz',
+            coins: 100,
+            isLoaded: true,
+            energy: const EnergyState(
+              enabled: true,
+              current: 5,
+              max: 6,
+              regenSeconds: 300,
+            ),
+            dailyCalendar: _sampleCalendar(dayIndex: 3, canClaimToday: true),
+          ),
+          apiClient: api,
+        ),
+      );
+
+      // Initial pill shows 100 and 5
+      expect(find.text('100'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pump();
+      expect(find.byKey(const Key('daily_calendar_card')), findsOneWidget);
+
+      // Tap claim -> real state updates, but pill STILL shows 100 & 5
+      await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text(AppStrings.dailyCalendarClaimedButton), findsOneWidget);
+      expect(find.text('100'), findsOneWidget);
+      expect(find.text('5'), findsOneWidget);
+
+      // Tap "Harika!" to close and launch flight
+      await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(const Key('daily_calendar_card')), findsNothing);
+
+      // Let flight complete (~720ms)
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.text('115'), findsOneWidget);
+      expect(find.text('6'), findsOneWidget);
+    });
+
+    testWidgets('updates pill immediately when disableAnimations is true', (tester) async {
+      final api = _FakeProfileApiClient()
+        ..claimResult = DailyCalendarClaimSuccess(
+          coins: 15,
+          energy: 1,
+          dayIndexAfter: 4,
+          balance: 115,
+          energyState: const EnergyState(
+            enabled: true,
+            current: 6,
+            max: 6,
+            regenSeconds: 300,
+          ),
+          dailyCalendar: _sampleCalendar(
+            dayIndex: 4,
+            canClaimToday: false,
+            claimedToday: true,
+          ),
+        );
+
+      await tester.pumpWidget(
+        _wrapHome(
+          profileState: ProfileState(
+            nickname: 'Deniz',
+            coins: 100,
+            isLoaded: true,
+            energy: const EnergyState(
+              enabled: true,
+              current: 5,
+              max: 6,
+              regenSeconds: 300,
+            ),
+            dailyCalendar: _sampleCalendar(dayIndex: 3, canClaimToday: true),
+          ),
+          apiClient: api,
+          disableAnimations: true,
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('115'), findsOneWidget);
+      expect(find.text('6'), findsOneWidget);
+    });
+
+    testWidgets('auto-opens after 1.5s when eligible and suppresses for session after X close without animation', (tester) async {
       final api = _FakeProfileApiClient();
       await tester.pumpWidget(
         _wrapHome(
@@ -478,6 +751,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const Key('daily_calendar_card')), findsNothing);
+      expect(find.text('100'), findsOneWidget);
 
       // Does not re-open during same session
       await tester.pump(const Duration(seconds: 2));

@@ -19,6 +19,10 @@ class CoinPill extends StatelessWidget {
   final int? energyMax;
   final VoidCallback? onEnergyTap;
   final VoidCallback? onCoinTap;
+  final Key? coinTargetKey;
+  final Key? energyTargetKey;
+  final int coinPulseSeq;
+  final int energyPulseSeq;
 
   const CoinPill({
     super.key,
@@ -27,6 +31,10 @@ class CoinPill extends StatelessWidget {
     this.energyMax = EnergyState.defaultMax,
     this.onEnergyTap,
     this.onCoinTap,
+    this.coinTargetKey,
+    this.energyTargetKey,
+    this.coinPulseSeq = 0,
+    this.energyPulseSeq = 0,
   });
 
   bool get _isCombined => energyCurrent != null;
@@ -87,15 +95,23 @@ class CoinPill extends StatelessWidget {
         ),
       );
 
+      final wrappedSingle = KeyedSubtree(
+        key: coinTargetKey,
+        child: _PillPulseBox(
+          pulseSeq: coinPulseSeq,
+          child: singleContent,
+        ),
+      );
+
       if (onCoinTap != null) {
         return GestureDetector(
           key: const Key('coin_pill_button'),
           behavior: HitTestBehavior.opaque,
           onTap: onCoinTap,
-          child: singleContent,
+          child: wrappedSingle,
         );
       }
-      return singleContent;
+      return wrappedSingle;
     }
 
     // 2. Birleşik rozet (Jeton | İnce Dikey Ayırıcı | Enerji)
@@ -126,16 +142,22 @@ class CoinPill extends StatelessWidget {
       ],
     );
 
-    final coinWidget = Semantics(
-      label: '$amount${AppStrings.coinSuffix}',
-      child: onCoinTap != null
-          ? GestureDetector(
-              key: const Key('coin_pill_button'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onCoinTap,
-              child: coinContent,
-            )
-          : coinContent,
+    final coinWidget = KeyedSubtree(
+      key: coinTargetKey,
+      child: _PillPulseBox(
+        pulseSeq: coinPulseSeq,
+        child: Semantics(
+          label: '$amount${AppStrings.coinSuffix}',
+          child: onCoinTap != null
+              ? GestureDetector(
+                  key: const Key('coin_pill_button'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onCoinTap,
+                  child: coinContent,
+                )
+              : coinContent,
+        ),
+      ),
     );
 
     final resolvedEnergyMax = energyMax ?? EnergyState.defaultMax;
@@ -171,17 +193,23 @@ class CoinPill extends StatelessWidget {
       ],
     );
 
-    final energyWidget = Semantics(
-      label: AppStrings.energyPillSemantics(energyCurrent!, resolvedEnergyMax),
-      button: onEnergyTap != null,
-      child: onEnergyTap != null
-          ? GestureDetector(
-              key: const Key('energy_pill_button'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onEnergyTap,
-              child: energyContent,
-            )
-          : energyContent,
+    final energyWidget = KeyedSubtree(
+      key: energyTargetKey,
+      child: _PillPulseBox(
+        pulseSeq: energyPulseSeq,
+        child: Semantics(
+          label: AppStrings.energyPillSemantics(energyCurrent!, resolvedEnergyMax),
+          button: onEnergyTap != null,
+          child: onEnergyTap != null
+              ? GestureDetector(
+                  key: const Key('energy_pill_button'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onEnergyTap,
+                  child: energyContent,
+                )
+              : energyContent,
+        ),
+      ),
     );
 
     return Container(
@@ -217,6 +245,69 @@ class CoinPill extends StatelessWidget {
           energyWidget,
         ],
       ),
+    );
+  }
+}
+
+class _PillPulseBox extends StatefulWidget {
+  final int pulseSeq;
+  final Widget child;
+
+  const _PillPulseBox({
+    required this.pulseSeq,
+    required this.child,
+  });
+
+  @override
+  State<_PillPulseBox> createState() => _PillPulseBoxState();
+}
+
+class _PillPulseBoxState extends State<_PillPulseBox>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _PillPulseBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pulseSeq != oldWidget.pulseSeq &&
+        widget.pulseSeq > 0 &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = _controller.value;
+        // 0 -> 0.5 -> 1: scale 1.0 -> 1.18 -> 1.0
+        final bump = t <= 0.5 ? (t * 2.0) : ((1.0 - t) * 2.0);
+        return Transform.scale(
+          scale: 1.0 + (0.18 * bump),
+          child: child,
+        );
+      },
+      child: widget.child,
     );
   }
 }
