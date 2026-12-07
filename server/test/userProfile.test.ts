@@ -694,14 +694,14 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         uid,
       });
 
-      // 6) store_purchase ('gear' = -100 -> 95)
+      // 6) store_purchase ('gear' = -150 -> 54)
       await profileDO.purchaseItem('gear', uid, 12);
 
-      // 7) energy_purchase ('one': -30 coins -> 74, +1 energy -> 6)
+      // 7) energy_purchase ('one': -30 coins -> 24, +1 energy -> 6)
       await profileDO.spendEnergy({ matchId: 'm_energy_2', uid, nowMs: t0 + 31_000 }); // 8 -> 7
       await profileDO.spendEnergy({ matchId: 'm_energy_3', uid, nowMs: t0 + 31_100 }); // 7 -> 6
       await profileDO.spendEnergy({ matchId: 'm_energy_4', uid, nowMs: t0 + 31_200 }); // 6 -> 5
-      await profileDO.purchaseEnergy({ pack: 'one', uid, nowMs: t0 + 32_000 }); // coins: 104 -> 74, energy: 5 -> 6
+      await profileDO.purchaseEnergy({ pack: 'one', uid, nowMs: t0 + 32_000 }); // coins: 54 -> 24, energy: 5 -> 6
 
       // 8) ad_reward_coins (+15 -> 90) & ad_reward_energy (+1 -> 5)
       await profileDO.claimAdReward({
@@ -745,14 +745,14 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         ['energy', 1, 8, 'energy_win_refund'],
         ['coins', -30, 174, 'powerup_spend'],
         ['coins', 30, 204, 'powerup_refund'],
-        ['coins', -100, 104, 'store_purchase'],
+        ['coins', -150, 54, 'store_purchase'],
         ['energy', -1, 7, 'energy_spend'],
         ['energy', -1, 6, 'energy_spend'],
         ['energy', -1, 5, 'energy_spend'],
-        ['coins', -30, 74, 'energy_purchase'],
+        ['coins', -30, 24, 'energy_purchase'],
         ['energy', 1, 6, 'energy_purchase'],
-        ['coins', 20, 94, 'ad_store_coins'],
-        ['coins', 50, 144, 'admin_grant'],
+        ['coins', 20, 44, 'ad_store_coins'],
+        ['coins', 50, 94, 'admin_grant'],
         ['energy', -3, 3, 'admin_grant'],
       ]);
     });

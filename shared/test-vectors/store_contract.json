@@ -21,11 +21,22 @@
             "kind": "procedural"
           },
           {
+            "id": "gear",
+            "name": "Dişli",
+            "cost": 150,
+            "description": "Mekanik hassasiyetli dişli çerçeve",
+            "order": 9,
+            "isOwned": false,
+            "isEquipped": false,
+            "kind": "visual",
+            "tier": "basic"
+          },
+          {
             "id": "bronze_engraved",
             "name": "Bronz Oyma",
-            "cost": 250,
+            "cost": 300,
             "description": "Özel oyma bronz sanatsal çerçeve",
-            "order": 9,
+            "order": 10,
             "isOwned": false,
             "isEquipped": false,
             "kind": "visual",
@@ -34,64 +45,9 @@
           {
             "id": "silver_engraved",
             "name": "Gümüş Oyma",
-            "cost": 400,
+            "cost": 500,
             "description": "Zarif gümüş oyma görsel çerçeve",
-            "order": 10,
-            "isOwned": false,
-            "isEquipped": false,
-            "kind": "visual",
-            "tier": "basic"
-          },
-          {
-            "id": "gold_leaf",
-            "name": "Altın Yaprak",
-            "cost": 600,
-            "description": "Görkemli altın yaprak süslemeli çerçeve",
             "order": 11,
-            "isOwned": false,
-            "isEquipped": false,
-            "kind": "visual",
-            "tier": "medium"
-          },
-          {
-            "id": "vine",
-            "name": "Sarmaşık",
-            "cost": 900,
-            "description": "Doğal sarmaşık işlemeli prestijli çerçeve",
-            "order": 12,
-            "isOwned": false,
-            "isEquipped": false,
-            "kind": "visual",
-            "tier": "premium"
-          },
-          {
-            "id": "emerald",
-            "name": "Zümrüt",
-            "cost": 150,
-            "description": "Zarif zümrüt ışıltılı görsel çerçeve",
-            "order": 13,
-            "isOwned": false,
-            "isEquipped": false,
-            "kind": "visual",
-            "tier": "medium"
-          },
-          {
-            "id": "sakura",
-            "name": "Kiraz Çiçeği",
-            "cost": 700,
-            "description": "Bahar esintili zarif sakura çerçevesi",
-            "order": 14,
-            "isOwned": false,
-            "isEquipped": false,
-            "kind": "visual",
-            "tier": "premium"
-          },
-          {
-            "id": "gear",
-            "name": "Dişli",
-            "cost": 100,
-            "description": "Mekanik hassasiyetli dişli çerçeve",
-            "order": 15,
             "isOwned": false,
             "isEquipped": false,
             "kind": "visual",
@@ -100,9 +56,20 @@
           {
             "id": "ice",
             "name": "Buz",
-            "cost": 250,
+            "cost": 750,
             "description": "Soğuk ve keskin kristal buz çerçevesi",
-            "order": 16,
+            "order": 12,
+            "isOwned": false,
+            "isEquipped": false,
+            "kind": "visual",
+            "tier": "medium"
+          },
+          {
+            "id": "emerald",
+            "name": "Zümrüt",
+            "cost": 1100,
+            "description": "Zarif zümrüt ışıltılı görsel çerçeve",
+            "order": 13,
             "isOwned": false,
             "isEquipped": false,
             "kind": "visual",
@@ -111,13 +78,46 @@
           {
             "id": "nazar",
             "name": "Nazar Boncuğu",
-            "cost": 300,
+            "cost": 1600,
             "description": "Geleneksel koruyucu nazar boncuğu çerçevesi",
-            "order": 17,
+            "order": 14,
             "isOwned": false,
             "isEquipped": false,
             "kind": "visual",
             "tier": "medium"
+          },
+          {
+            "id": "gold_leaf",
+            "name": "Altın Yaprak",
+            "cost": 2200,
+            "description": "Görkemli altın yaprak süslemeli çerçeve",
+            "order": 15,
+            "isOwned": false,
+            "isEquipped": false,
+            "kind": "visual",
+            "tier": "medium"
+          },
+          {
+            "id": "sakura",
+            "name": "Kiraz Çiçeği",
+            "cost": 3000,
+            "description": "Bahar esintili zarif sakura çerçevesi",
+            "order": 16,
+            "isOwned": false,
+            "isEquipped": false,
+            "kind": "visual",
+            "tier": "premium"
+          },
+          {
+            "id": "vine",
+            "name": "Sarmaşık",
+            "cost": 4000,
+            "description": "Doğal sarmaşık işlemeli prestijli çerçeve",
+            "order": 17,
+            "isOwned": false,
+            "isEquipped": false,
+            "kind": "visual",
+            "tier": "premium"
           }
         ]
       }
