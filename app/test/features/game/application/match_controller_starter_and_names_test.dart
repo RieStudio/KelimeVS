@@ -232,10 +232,10 @@ void main() {
       container.dispose();
     });
 
-    test('5. BotOpponentNames: Misafir formatında (M-####, 1000-9999) ad üretilir, oyuncu adını ve son 3 rakibi dışlar', () {
-      final guestRegex = RegExp(r'^M-([1-9]\d{3})$');
-      final recent = ['M-1001', 'M-1002', 'M-1003'];
-      const myNickname = 'M-4821';
+    test('5. BotOpponentNames: Misafir formatında (M-######, 100000-999999) ad üretilir, oyuncu adını ve son 3 rakibi dışlar', () {
+      final guestRegex = RegExp(r'^M-([1-9]\d{5})$');
+      final recent = ['M-100001', 'M-100002', 'M-100003'];
+      const myNickname = 'M-482193';
 
       for (int i = 0; i < 100; i++) {
         final rng = math.Random(100 + i);
@@ -245,11 +245,11 @@ void main() {
           excludeName: myNickname,
         );
 
-        // Format kontrolü: M-#### ve 1000..9999
+        // Format kontrolü: M-###### ve 100000..999999
         final match = guestRegex.firstMatch(chosen);
-        expect(match, isNotNull, reason: '$chosen misafir formatına (M-####) uymalı');
+        expect(match, isNotNull, reason: '$chosen misafir formatına (M-######) uymalı');
         final num = int.parse(match!.group(1)!);
-        expect(num, inInclusiveRange(1000, 9999));
+        expect(num, inInclusiveRange(100000, 999999));
 
         // Misafir kalıbı kontrolü
         expect(NicknameValidator.isGuestPattern(chosen), isTrue);
@@ -288,7 +288,7 @@ void main() {
       final state = container.read(matchControllerProvider);
       final oppName = state.opponentName;
       expect(oppName, isNotEmpty);
-      expect(RegExp(r'^M-[1-9]\d{3}$').hasMatch(oppName), isTrue);
+      expect(RegExp(r'^M-[1-9]\d{5}$').hasMatch(oppName), isTrue);
       expect(oppName, isNot(equals('M-5555')), reason: 'Oyuncunun kendi adı bot adı olarak seçilemez');
 
       // prefs'e kaydedildiğini doğrula

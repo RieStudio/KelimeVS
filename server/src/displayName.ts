@@ -1,15 +1,15 @@
 import { isGuestPatternNickname } from './engine/nicknameValidator';
 
 /**
- * Misafir kullanıcılar için deterministik "M-####" formatında takma ad üretir.
- * 1000 ile 9999 arasında 4 haneli bir sayı üretir; "M-0000" gibi uç durumlar oluşmaz.
+ * Misafir kullanıcılar için deterministik "M-######" formatında takma ad üretir.
+ * 100000 ile 999999 arasında 6 haneli bir sayı üretir; "M-000000" gibi uç durumlar oluşmaz.
  */
 export function generateGuestNickname(uid: string): string {
   let hash = 0;
   for (let i = 0; i < uid.length; i++) {
     hash = (hash * 31 + uid.charCodeAt(i)) >>> 0;
   }
-  const num = 1000 + (hash % 9000);
+  const num = 100000 + (hash % 900000);
   return `M-${num}`;
 }
 

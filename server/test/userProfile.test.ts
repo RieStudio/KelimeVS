@@ -314,7 +314,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       const profile = await profileDO.getProfile('guest_user_1', 0, true);
       expect(profile.isGuest).toBe(true);
       expect(profile.isSystemNickname).toBe(true);
-      expect(profile.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(profile.nickname).toMatch(/^M-[1-9]\d{5}$/);
     });
 
     it('8. Mevcut misafir kullanıcı özel ad seçmiş olsa bile getProfile ile M-#### adına tembel dönüştürülür ve idempotenttir', async () => {
@@ -333,7 +333,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
       const migrated = await profileDO.getProfile('guest_legacy', 0, true);
       expect(migrated.isGuest).toBe(true);
       expect(migrated.isSystemNickname).toBe(true);
-      expect(migrated.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(migrated.nickname).toMatch(/^M-[1-9]\d{5}$/);
       expect(migrated.nickname).not.toBe('EskiOzelAd');
 
       // 3. İdempotentlik: ikinci getProfile çağrısı aynı adı korur
@@ -533,7 +533,7 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
 
       // Beklenenler:
       // a) Takma ad M-#### kalıbına dönüşmeli
-      expect(profile.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(profile.nickname).toMatch(/^M-[1-9]\d{5}$/);
       expect(profile.nickname).not.toBe('EskiAnonim');
       // b) isGuest = true ve isSystemNickname = true olmalı
       expect(profile.isGuest).toBe(true);

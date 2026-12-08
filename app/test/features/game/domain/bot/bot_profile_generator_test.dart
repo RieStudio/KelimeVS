@@ -128,15 +128,17 @@ void main() {
     });
 
     test('BotOpponentNames engellenen adları dışlar', () {
-      final rng = math.Random(42);
+      final probeRng = math.Random(42);
       final blocked = <String>[
-        for (int n = 1000; n <= 9998; n++) 'M-$n',
+        for (int i = 0; i < 100; i++) 'M-${100000 + probeRng.nextInt(900000)}',
+        'M-100000',
+        'M-100001',
       ];
       final picked = BotOpponentNames.pickOpponentName(
-        random: rng,
+        random: math.Random(42),
         blockedNames: blocked,
       );
-      expect(picked, 'M-9999');
+      expect(picked, 'M-100002');
     });
   });
 }

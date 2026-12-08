@@ -34,7 +34,7 @@ abstract final class BotOpponentNames {
     await prefs.setStringList(storageKey, current);
   }
 
-  /// Misafir formatında ("M-" + 1000-9999 arası 4 basamaklı sayı, örn. M-4821)
+  /// Misafir formatında ("M-" + 100000-999999 arası 6 basamaklı sayı, örn. M-482193)
   /// son rakipleri, engellenmiş adları ve oyuncunun kendi adını (özellikle oyuncu da misafirse)
   /// dışlayarak rastgele bir bot adı üretir.
   static String pickOpponentName({
@@ -50,9 +50,9 @@ abstract final class BotOpponentNames {
         excludeName.trim().toUpperCase(),
     };
 
-    // 1000..9999 aralığında rastgele sayı üret (9000 olasılık)
+    // 100000..999999 aralığında rastgele sayı üret (900.000 olasılık)
     for (int i = 0; i < 100; i++) {
-      final num = 1000 + random.nextInt(9000);
+      final num = 100000 + random.nextInt(900000);
       final candidate = 'M-$num';
       if (!excluded.contains(candidate.toUpperCase())) {
         return candidate;
@@ -60,13 +60,13 @@ abstract final class BotOpponentNames {
     }
 
     // Olası yoğun çakışma durumunda deterministik fallback
-    for (int n = 1000; n <= 9999; n++) {
+    for (int n = 100000; n <= 999999; n++) {
       final candidate = 'M-$n';
       if (!excluded.contains(candidate.toUpperCase())) {
         return candidate;
       }
     }
 
-    return 'M-1000';
+    return 'M-100000';
   }
 }

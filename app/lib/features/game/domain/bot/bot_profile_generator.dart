@@ -72,7 +72,7 @@ abstract final class BotProfileGenerator {
     String botName, {
     bool isBlocked = false,
   }) {
-    final cleanName = botName.trim().isEmpty ? 'M-1000' : botName.trim();
+    final cleanName = botName.trim().isEmpty ? 'M-100000' : botName.trim();
     final seed = hashBotName(cleanName);
     final rng = _DeterministicRng(seed ^ 0x9E3779B9);
 

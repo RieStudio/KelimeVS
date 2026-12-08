@@ -7,15 +7,15 @@ void main() {
   group('DisplayNameResolver Tests', () {
     group('1. Sunucu ile Birebir Parite (Test Vektörleri)', () {
       test('Sunucu generateGuestNickname ile bit-for-bit aynı sonucu üretir', () {
-        expect(DisplayNameResolver.generateGuestNickname('guest_12345'), 'M-8716');
-        expect(DisplayNameResolver.generateGuestNickname('user_xyz_999'), 'M-2239');
-        expect(DisplayNameResolver.generateGuestNickname('firebase_anon_abc'), 'M-6223');
-        expect(DisplayNameResolver.generateGuestNickname('guest_user_abc_123'), 'M-1360');
-        expect(DisplayNameResolver.generateGuestNickname('guest_opponent_789'), 'M-3669');
+        expect(DisplayNameResolver.generateGuestNickname('guest_12345'), 'M-152716');
+        expect(DisplayNameResolver.generateGuestNickname('user_xyz_999'), 'M-794239');
+        expect(DisplayNameResolver.generateGuestNickname('firebase_anon_abc'), 'M-285223');
+        expect(DisplayNameResolver.generateGuestNickname('guest_user_abc_123'), 'M-748360');
+        expect(DisplayNameResolver.generateGuestNickname('guest_opponent_789'), 'M-840669');
       });
 
-      test('Format daima M-[1000-9999] aralığındadır', () {
-        final regex = RegExp(r'^M-[1-9]\d{3}$');
+      test('Format daima M-[100000-999999] aralığındadır', () {
+        final regex = RegExp(r'^M-[1-9]\d{5}$');
         for (final uid in [
           'u1',
           'a_very_long_firebase_uid_string_1234567890',
@@ -29,21 +29,21 @@ void main() {
     });
 
     group('2. Misafir Kullanıcı Çözümleme (isGuest: true)', () {
-      const uid = 'guest_12345'; // M-8716
+      const uid = 'guest_12345'; // M-152716
 
-      test('Takma ad null, boş veya sadece boşluksa M-XXXX döner', () {
-        expect(DisplayNameResolver.resolve(uid: uid, isGuest: true), 'M-8716');
-        expect(DisplayNameResolver.resolve(nickname: null, uid: uid, isGuest: true), 'M-8716');
-        expect(DisplayNameResolver.resolve(nickname: '', uid: uid, isGuest: true), 'M-8716');
-        expect(DisplayNameResolver.resolve(nickname: '   ', uid: uid, isGuest: true), 'M-8716');
+      test('Takma ad null, boş veya sadece boşluksa M-XXXXXX döner', () {
+        expect(DisplayNameResolver.resolve(uid: uid, isGuest: true), 'M-152716');
+        expect(DisplayNameResolver.resolve(nickname: null, uid: uid, isGuest: true), 'M-152716');
+        expect(DisplayNameResolver.resolve(nickname: '', uid: uid, isGuest: true), 'M-152716');
+        expect(DisplayNameResolver.resolve(nickname: '   ', uid: uid, isGuest: true), 'M-152716');
       });
 
-      test('Takma ad hatalı olarak "Oyuncu" gelmişse M-XXXX olarak düzeltilir', () {
-        expect(DisplayNameResolver.resolve(nickname: 'Oyuncu', uid: uid, isGuest: true), 'M-8716');
+      test('Takma ad hatalı olarak "Oyuncu" gelmişse M-XXXXXX olarak düzeltilir', () {
+        expect(DisplayNameResolver.resolve(nickname: 'Oyuncu', uid: uid, isGuest: true), 'M-152716');
       });
 
-      test('Takma ad zaten geçerli M-XXXX ise korunur', () {
-        expect(DisplayNameResolver.resolve(nickname: 'M-5432', uid: uid, isGuest: true), 'M-5432');
+      test('Takma ad zaten geçerli M-XXXXXX ise korunur', () {
+        expect(DisplayNameResolver.resolve(nickname: 'M-543210', uid: uid, isGuest: true), 'M-543210');
       });
     });
 
@@ -62,12 +62,12 @@ void main() {
     });
 
     group('4. isGuest Belirsiz Olduğunda Akıllı Fallback', () {
-      const uid = 'guest_opponent_789'; // M-3669
+      const uid = 'guest_opponent_789'; // M-840669
 
-      test('UID varsa ve nickname null/boş/"Oyuncu" ise deterministik M-XXXX üretilir', () {
-        expect(DisplayNameResolver.resolve(nickname: null, uid: uid), 'M-3669');
-        expect(DisplayNameResolver.resolve(nickname: '', uid: uid), 'M-3669');
-        expect(DisplayNameResolver.resolve(nickname: 'Oyuncu', uid: uid), 'M-3669');
+      test('UID varsa ve nickname null/boş/"Oyuncu" ise deterministik M-XXXXXX üretilir', () {
+        expect(DisplayNameResolver.resolve(nickname: null, uid: uid), 'M-840669');
+        expect(DisplayNameResolver.resolve(nickname: '', uid: uid), 'M-840669');
+        expect(DisplayNameResolver.resolve(nickname: 'Oyuncu', uid: uid), 'M-840669');
       });
 
       test('UID yoksa ve nickname yoksa "Oyuncu" döner', () {
@@ -83,14 +83,14 @@ void main() {
     });
 
     group('5. OpponentNameSanitizer Entegrasyonu', () {
-      const oppUid = 'firebase_anon_abc'; // M-6223
+      const oppUid = 'firebase_anon_abc'; // M-285223
 
-      test('raw null ve opponentUid varsa M-XXXX döner', () {
-        expect(OpponentNameSanitizer.sanitize(null, opponentUid: oppUid), 'M-6223');
+      test('raw null ve opponentUid varsa M-XXXXXX döner', () {
+        expect(OpponentNameSanitizer.sanitize(null, opponentUid: oppUid), 'M-285223');
       });
 
-      test('raw "Oyuncu" ve opponentUid varsa M-XXXX döner', () {
-        expect(OpponentNameSanitizer.sanitize('Oyuncu', opponentUid: oppUid), 'M-6223');
+      test('raw "Oyuncu" ve opponentUid varsa M-XXXXXX döner', () {
+        expect(OpponentNameSanitizer.sanitize('Oyuncu', opponentUid: oppUid), 'M-285223');
       });
 
       test('opponentUid yoksa ve raw null ise AppStrings.opponent ("Rakip") döner', () {
@@ -98,7 +98,7 @@ void main() {
       });
 
       test('Geçerli ad verilmişse aynen korunur', () {
-        expect(OpponentNameSanitizer.sanitize('M-6223', opponentUid: oppUid), 'M-6223');
+        expect(OpponentNameSanitizer.sanitize('M-285223', opponentUid: oppUid), 'M-285223');
         expect(OpponentNameSanitizer.sanitize('Selim', opponentUid: oppUid), 'Selim');
       });
     });

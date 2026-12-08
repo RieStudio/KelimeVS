@@ -45,7 +45,7 @@ abstract final class NicknameValidator {
     'resmi',
   ];
 
-  static final RegExp _guestPatternRegex = RegExp(r'^m\d{4}$');
+  static final RegExp _guestPatternRegex = RegExp(r'^m(\d{4}|\d{6})$');
 
   static bool isGuestPattern(String raw) {
     final stripped = raw.replaceAll(RegExp(r'[\s\-_]'), '').toLowerCase();

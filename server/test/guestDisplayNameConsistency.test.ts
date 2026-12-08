@@ -97,10 +97,10 @@ function createEnv(overrides?: Partial<Env>): Env {
 
 describe('Guest Display Name Consistency (Tek Kaynak Doğrulaması)', () => {
   describe('1. resolveDisplayName Unit Tests', () => {
-    it('Misafir kullanıcı (isGuest: true) için deterministik M-#### üretilir', () => {
+    it('Misafir kullanıcı (isGuest: true) için deterministik M-###### üretilir', () => {
       const uid = 'guest_user_abc_123';
       const expected = generateGuestNickname(uid);
-      expect(expected).toMatch(/^M-[1-9]\d{3}$/);
+      expect(expected).toMatch(/^M-[1-9]\d{5}$/);
 
       // Takma ad yokken
       expect(resolveDisplayName({ uid, isGuest: true })).toBe(expected);

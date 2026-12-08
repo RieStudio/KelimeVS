@@ -365,7 +365,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
     const body = (await res.json()) as any;
     expect(body.uid).toBe('misafir_user');
     expect(body.isGuest).toBe(true);
-    expect(body.nickname).toMatch(/^M-[1-9]\d{3}$/);
+    expect(body.nickname).toMatch(/^M-[1-9]\d{5}$/);
   });
 
   describe('8. Misafir takma ad kilidi ve eski istemci (X-App-Build < 13) uyumluluk katmanı', () => {
@@ -385,7 +385,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
 
       const body = (await res.json()) as any;
       expect(body.ok).toBe(true);
-      expect(body.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(body.nickname).toMatch(/^M-[1-9]\d{5}$/);
       expect(body.nickname).not.toBe('OzelTakmaAd');
 
       // GET /me ile DB'deki takma adın değişmediğini doğrula
@@ -415,7 +415,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
 
       const body = (await res.json()) as any;
       expect(body.ok).toBe(true);
-      expect(body.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(body.nickname).toMatch(/^M-[1-9]\d{5}$/);
       expect(body.nickname).not.toBe('HackerAd');
 
       // GET /me doğrulaması
@@ -468,7 +468,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
       expect(res14.status).toBe(200);
       const body14 = (await res14.json()) as any;
       expect(body14.ok).toBe(true);
-      expect(body14.nickname).toMatch(/^M-[1-9]\d{3}$/);
+      expect(body14.nickname).toMatch(/^M-[1-9]\d{5}$/);
 
       // Build 15 (>= 15) -> 403 dönmeli
       const req15 = new Request('http://127.0.0.1/me/nickname', {
@@ -645,7 +645,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
     expect(anonRes.status).toBe(200);
     const anonBody = (await anonRes.json()) as any;
     expect(anonBody.uid).toBe('legacy_anon_user');
-    expect(anonBody.nickname).toMatch(/^M-[1-9]\d{3}$/);
+    expect(anonBody.nickname).toMatch(/^M-[1-9]\d{5}$/);
     expect(anonBody.nickname).not.toBe('EskiAnonimAd');
     expect(anonBody.isGuest).toBe(true);
   });
@@ -707,7 +707,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
 
         const body = (await res.json()) as any;
         expect(body.uid).toBe('fresh_anon_firebase_uid_1001');
-        expect(body.nickname).toMatch(/^M-[1-9]\d{3}$/);
+        expect(body.nickname).toMatch(/^M-[1-9]\d{5}$/);
         expect(body.isGuest).toBe(true);
         expect(body.isSystemNickname).toBe(true);
         expect(body.coins).toBe(100);
@@ -818,7 +818,7 @@ describe('API Routes: /me & /me/nickname (auth & validation)', () => {
         const body = (await res.json()) as any;
         expect(body.uid).toBe(targetUid);
         // Boşluk kapatıldı: Takma ad NULL kalmaz, otomatik M-#### atanır!
-        expect(body.nickname).toMatch(/^M-[1-9]\d{3}$/);
+        expect(body.nickname).toMatch(/^M-[1-9]\d{5}$/);
         expect(body.isGuest).toBe(true);
 
         // Veritabanında is_guest ve is_system_nickname 1'e çekilmiştir

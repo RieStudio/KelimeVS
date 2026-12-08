@@ -155,7 +155,7 @@ describe('UserProfile.getPublicProfile & Block Info Methods', () => {
     if (res.kind !== 'ok') return;
 
     expect(res.profile.isGuest).toBe(true);
-    expect(res.profile.nickname).toMatch(/^M-\d{4}$/);
+    expect(res.profile.nickname).toMatch(/^M-\d{6}$/);
     expect(res.profile.stats.played).toBe(0);
     expect(res.profile.stats.winRate).toBe(0);
   });

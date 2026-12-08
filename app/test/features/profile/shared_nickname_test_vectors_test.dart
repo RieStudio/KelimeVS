@@ -114,7 +114,15 @@ void main() {
         equals(AppStrings.nicknameGuestPatternError),
       );
       expect(
+        NicknameValidator.validate('M-482193').errorMessage,
+        equals(AppStrings.nicknameGuestPatternError),
+      );
+      expect(
         NicknameValidator.validate('m_1234').errorMessage,
+        equals(AppStrings.nicknameGuestPatternError),
+      );
+      expect(
+        NicknameValidator.validate('m_123456').errorMessage,
         equals(AppStrings.nicknameGuestPatternError),
       );
       expect(

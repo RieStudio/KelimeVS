@@ -200,6 +200,36 @@
     "normalized": null
   },
   {
+    "input": "M-482193",
+    "valid": false,
+    "normalized": null
+  },
+  {
+    "input": "m-482193",
+    "valid": false,
+    "normalized": null
+  },
+  {
+    "input": "M 482193",
+    "valid": false,
+    "normalized": null
+  },
+  {
+    "input": "m_482193",
+    "valid": false,
+    "normalized": null
+  },
+  {
+    "input": "M482193",
+    "valid": false,
+    "normalized": null
+  },
+  {
+    "input": "M-000000",
+    "valid": false,
+    "normalized": null
+  },
+  {
     "input": "Master1234",
     "valid": true,
     "normalized": "Master1234"

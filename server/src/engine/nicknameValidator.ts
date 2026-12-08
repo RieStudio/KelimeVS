@@ -29,12 +29,12 @@ export const RESERVED_NICKNAMES: readonly string[] = [
 ];
 
 /**
- * M-#### misafir takma ad kalıbını (büyük/küçük harf, boşluk/tire/alt çizgi varyasyonları) kontrol eder.
- * Örn: M-4821, m-4821, M 4821, M_4821, m4821, M - 4821
+ * M-#### ve M-###### misafir takma ad kalıbını (büyük/küçük harf, boşluk/tire/alt çizgi varyasyonları) kontrol eder.
+ * Örn: M-4821, M-482193, m-4821, M 482193, M_4821, m482193
  */
 export function isGuestPatternNickname(raw: string): boolean {
   const stripped = raw.replace(/[\s\-_]/g, '').toLowerCase();
-  return /^m\d{4}$/.test(stripped);
+  return /^m(\d{4}|\d{6})$/.test(stripped);
 }
 
 export function isReservedNickname(raw: string): boolean {
