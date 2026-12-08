@@ -333,6 +333,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     AdPlacement placement, {
     String? matchId,
     AdRewardKind? rewardKind,
+    bool deferVisualReward = false,
   }) async {
     if (state.isClaiming) {
       adsLog('rewarded show skipped reason=claiming');
@@ -460,6 +461,7 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
                 placement == AdPlacement.wallEnergy ? 'energy' : 'coins',
             fallbackPlacement: placement,
             fallbackRewardKind: rewardKind,
+            deferVisualReward: deferVisualReward,
           );
 
         case AdStartSessionTooSoon(
@@ -658,13 +660,54 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     required String fallbackType,
     AdPlacement? fallbackPlacement,
     AdRewardKind? fallbackRewardKind,
+    bool deferVisualReward = false,
   }) async {
     switch (result) {
       case AdRewardClaimSuccess():
         await pendingStore.clear();
+        final currentProfile = ref.read(profileProvider);
+        final currentInfo = currentProfile.adRewards;
+        final effectivePlacement = result.placement ?? fallbackPlacement;
+        final int coinsAdded = result.coinsAdded > 0
+            ? result.coinsAdded
+            : (result.energyAdded == 0 &&
+                    (fallbackType == 'coins' ||
+                        effectivePlacement == AdPlacement.storeCoins)
+                ? currentInfo.coinsAmount
+                : 0);
+        final int energyAdded = result.energyAdded > 0
+            ? result.energyAdded
+            : (result.coinsAdded == 0 &&
+                    (fallbackType == 'energy' ||
+                        effectivePlacement == AdPlacement.wallEnergy)
+                ? currentInfo.energyAmount
+                : 0);
+        if (deferVisualReward) {
+          final rawCoinDelta = result.coins - currentProfile.coins;
+          final holdCoins = coinsAdded > 0
+              ? coinsAdded
+              : (rawCoinDelta > 0 ? rawCoinDelta : 0);
+          final rawEnergyDelta = currentProfile.energy != null
+              ? result.energy.current - currentProfile.energy!.current
+              : energyAdded;
+          final holdEnergy = energyAdded > 0
+              ? energyAdded
+              : (rawEnergyDelta > 0 ? rawEnergyDelta : 0);
+          final currentPending = ref.read(pendingVisualRewardProvider);
+          ref.read(pendingVisualRewardProvider.notifier).hold(
+                coins: holdCoins,
+                energy: holdEnergy,
+                coinBaseline: holdCoins > 0
+                    ? currentPending.displayedCoins(currentProfile.coins)
+                    : null,
+                energyBaseline: holdEnergy > 0 && currentProfile.energy != null
+                    ? currentPending
+                        .displayedEnergy(currentProfile.energy!.current)
+                    : null,
+              );
+        }
         await ref.read(profileProvider.notifier).updateCoins(result.coins);
         ref.read(profileProvider.notifier).updateEnergy(result.energy);
-        final currentInfo = ref.read(profileProvider).adRewards;
         final endLocalMs = _computeCooldownEndFromServer(
           nextClaimAtMs: result.nextClaimAtMs,
           serverNowMs: null,
@@ -689,22 +732,6 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
             );
         ref.read(profileProvider.notifier).updateAdRewards(nextAdRewards);
         unawaited(ref.read(storeNotifierProvider.notifier).refresh());
-
-        final effectivePlacement = result.placement ?? fallbackPlacement;
-        final int coinsAdded = result.coinsAdded > 0
-            ? result.coinsAdded
-            : (result.energyAdded == 0 &&
-                    (fallbackType == 'coins' ||
-                        effectivePlacement == AdPlacement.storeCoins)
-                ? currentInfo.coinsAmount
-                : 0);
-        final int energyAdded = result.energyAdded > 0
-            ? result.energyAdded
-            : (result.coinsAdded == 0 &&
-                    (fallbackType == 'energy' ||
-                        effectivePlacement == AdPlacement.wallEnergy)
-                ? currentInfo.energyAmount
-                : 0);
 
         final message = energyAdded > 0
             ? AppStrings.adRewardEnergyGranted(energyAdded)

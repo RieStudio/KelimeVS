@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
+import '../../../core/rewards/reward_target_registry.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
@@ -49,6 +50,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
   final GlobalKey _coinTargetKey = GlobalKey();
   final GlobalKey _energyTargetKey = GlobalKey();
+  final Object _rewardTargetToken = Object();
+  RewardTargetRegistry? _targetRegistry;
   Timer? _calendarAutoOpenTimer;
   bool _calendarDismissedThisSession = false;
   bool _isCalendarDialogOpen = false;
@@ -58,6 +61,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _targetRegistry = ref.read(rewardTargetRegistryProvider);
+    _targetRegistry!.register(
+      token: _rewardTargetToken,
+      coinKey: _coinTargetKey,
+      energyKey: _energyTargetKey,
+      isActive: () {
+        if (!mounted) return false;
+        if (ref.read(bottomNavIndexProvider) != 0) return false;
+        final route = ModalRoute.of(context);
+        return route == null || route.isCurrent;
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduleDailyCalendarIfEligible();
     });
@@ -65,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void dispose() {
+    _targetRegistry?.unregister(_rewardTargetToken);
     _calendarAutoOpenTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -188,7 +204,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       } else {
         _calendarAutoOpenTimer?.cancel();
         _calendarAutoOpenTimer = null;
-        ref.read(pendingVisualRewardProvider.notifier).clearAll();
       }
     });
 
@@ -196,10 +211,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final historyAsync = ref.watch(matchHistoryProvider);
     final profile = ref.watch(profileProvider);
     final pendingReward = ref.watch(pendingVisualRewardProvider);
-    final displayedCoins = math.max(0, profile.coins - pendingReward.coins);
+    final displayedCoins = pendingReward.displayedCoins(profile.coins);
     final displayedEnergyCurrent =
         (profile.energy != null && profile.energy!.enabled)
-            ? math.max(0, profile.energy!.current - pendingReward.energy)
+            ? pendingReward.displayedEnergy(profile.energy!.current)
             : null;
     final currentUid = ref.watch(currentUserIdProvider);
     final nickname = DisplayNameResolver.resolve(

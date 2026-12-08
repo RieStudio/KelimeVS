@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/rewards/reward_target_registry.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -70,6 +71,8 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
   bool _justClaimed = false;
   bool _showInfoBubble = false;
   bool _flightLaunched = false;
+  int _heldCoins = 0;
+  int _heldEnergy = 0;
   Offset? _lastKnownCellCenter;
   DailyCalendarReward? _claimedReward;
   int? _claimedDayIndex;
@@ -96,7 +99,11 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
     _pulseController.dispose();
     _popController.dispose();
     if (_justClaimed && !_flightLaunched) {
-      Future.microtask(_pendingNotifier.clearAll);
+      final coins = _heldCoins;
+      final energy = _heldEnergy;
+      Future.microtask(
+        () => _pendingNotifier.release(coins: coins, energy: energy),
+      );
     }
     super.dispose();
   }
@@ -117,7 +124,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
     DailyRewardFlightOverlay.launch(
       context: context,
       pendingNotifier: _pendingNotifier,
-      pendingState: ref.read(pendingVisualRewardProvider),
+      targetRegistry: ref.read(rewardTargetRegistryProvider),
+      coins: _heldCoins,
+      energy: _heldEnergy,
       startOffset: _lastKnownCellCenter,
       coinTargetKey: widget.coinTargetKey,
       energyTargetKey: widget.energyTargetKey,
@@ -136,6 +145,7 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
       _errorMessage = null;
     });
 
+    final beforePending = ref.read(pendingVisualRewardProvider);
     final result = await ref
         .read(profileProvider.notifier)
         .claimDailyCalendar(deferVisualReward: true);
@@ -143,6 +153,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
 
     switch (result) {
       case DailyCalendarClaimSuccess(:final coins, :final energy):
+        final afterPending = ref.read(pendingVisualRewardProvider);
+        _heldCoins = math.max(0, afterPending.coins - beforePending.coins);
+        _heldEnergy = math.max(0, afterPending.energy - beforePending.energy);
         _pulseController.stop();
         setState(() {
           _isClaiming = false;

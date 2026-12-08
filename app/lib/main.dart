@@ -175,6 +175,12 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      if (mounted) {
+        ref.read(pendingVisualRewardProvider.notifier).clearAll();
+      }
+      return;
+    }
     if (state == AppLifecycleState.resumed) {
       ref.read(networkStatusProvider.notifier).onAppResumed();
       _reconcilePendingMatches();

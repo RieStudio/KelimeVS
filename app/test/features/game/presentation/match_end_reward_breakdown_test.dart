@@ -138,11 +138,27 @@ void main() {
           .dy;
       expect(pillTop, greaterThan(cardBottom));
 
-      final coinIcons = tester.widgetList<CoinIcon>(find.byType(CoinIcon)).toList();
-      expect(coinIcons.length, 3);
-      expect(coinIcons[0].size, 20);
-      expect(coinIcons[1].size, 20);
-      expect(coinIcons[2].size, 32);
+      final breakdownCoinIcons = tester
+          .widgetList<CoinIcon>(
+            find.descendant(
+              of: find.byKey(const Key('match_end_breakdown_card')),
+              matching: find.byType(CoinIcon),
+            ),
+          )
+          .toList();
+      final totalPillCoinIcons = tester
+          .widgetList<CoinIcon>(
+            find.descendant(
+              of: find.byKey(const Key('match_end_total_reward_pill')),
+              matching: find.byType(CoinIcon),
+            ),
+          )
+          .toList();
+      expect(breakdownCoinIcons.length, 2);
+      expect(breakdownCoinIcons[0].size, 20);
+      expect(breakdownCoinIcons[1].size, 20);
+      expect(totalPillCoinIcons.length, 1);
+      expect(totalPillCoinIcons[0].size, 32);
       expect(
         find.bySemanticsLabel(RegExp('Jeton ödülü: 44.*Galibiyet: \\+24.*Günün ilk galibiyeti: \\+20')),
         findsOneWidget,

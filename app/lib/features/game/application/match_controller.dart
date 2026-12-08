@@ -1579,10 +1579,19 @@ class MatchController extends Notifier<MatchUiState>
             } catch (_) {}
           }
         } else if (res.counted) {
+          final preProfile = ref.read(profileProvider);
+          final prePending = ref.read(pendingVisualRewardProvider);
+          final int preRewardCoins =
+              prePending.displayedCoins(preProfile.coins);
+          final int? preRewardEnergy = preProfile.energy != null
+              ? prePending.displayedEnergy(preProfile.energy!.current)
+              : null;
           state = state.copyWith(
             coinsAwarded: res.coinsAwarded,
             rewardBreakdown: res.rewardBreakdown,
             energyBreakdown: res.energyBreakdown,
+            preRewardCoins: preRewardCoins,
+            preRewardEnergy: preRewardEnergy,
             unlockedAchievements: res.unlockedAchievements,
           );
           _updateCoins(res.coins);

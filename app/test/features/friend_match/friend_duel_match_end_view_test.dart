@@ -122,10 +122,19 @@ void main() {
       expect(find.textContaining('Dostluk Düellosu'), findsNothing);
       expect(find.textContaining('Jeton verilmez'), findsNothing);
 
-      // Jeton ödülü kartı görünmemeli
+      // Jeton ödülü kartı görünmemeli (üst bar CoinPill dışında CoinIcon yok)
       expect(find.text('+0 Jeton'), findsNothing);
       expect(find.text('+30 Jeton'), findsNothing);
-      expect(find.byType(CoinIcon), findsNothing);
+      expect(find.byKey(const Key('match_end_total_reward_pill')), findsNothing);
+      expect(find.byKey(const Key('match_end_breakdown_card')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('match_end_coin_pill')),
+          matching: find.byType(CoinIcon),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CoinIcon), findsOneWidget);
 
       // Skor görünmeli ("Sen", "2 – 1", "Mehmet")
       expect(find.text(AppStrings.you), findsOneWidget);

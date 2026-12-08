@@ -13,6 +13,8 @@ import '../../../core/ads/widgets/rewarded_ad_button.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
+import '../../../core/rewards/reward_flight_overlay.dart';
+import '../../../core/rewards/reward_target_registry.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
@@ -20,6 +22,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/opponent_name_sanitizer.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/coin_icon.dart';
+import '../../../core/widgets/coin_pill.dart';
 import '../../../core/widgets/energy_icon.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/match_result_icon.dart';
@@ -74,6 +77,21 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   final Set<String> _handledAchievementKeys = {};
   int? _winDoubleClaimedAmount;
 
+  // Jeton/enerji hedef kaydı ve uçuş animasyonu durumu
+  final GlobalKey _coinTargetKey = GlobalKey();
+  final GlobalKey _energyTargetKey = GlobalKey();
+  final GlobalKey _rewardCoinSourceKey = GlobalKey();
+  final GlobalKey _rewardEnergySourceKey = GlobalKey();
+  final GlobalKey _winDoubleSourceKey = GlobalKey();
+  final Object _rewardTargetToken = Object();
+  late final RewardTargetRegistry _targetRegistry;
+  late final PendingVisualRewardNotifier _pendingNotifier;
+  bool _matchRewardFlightScheduled = false;
+  bool _matchRewardHeld = false;
+  Offset? _lastKnownRewardCoinSource;
+  Offset? _lastKnownRewardEnergySource;
+  Offset? _lastKnownWinDoubleSource;
+
   /// Rakip adını sanitize eder (ortak [OpponentNameSanitizer] sınıfını kullanır).
   static String _sanitizeOpponentName(String? raw, {String? opponentUid}) =>
       OpponentNameSanitizer.sanitize(raw, opponentUid: opponentUid);
@@ -99,6 +117,18 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   @override
   void initState() {
     super.initState();
+    _targetRegistry = ref.read(rewardTargetRegistryProvider);
+    _pendingNotifier = ref.read(pendingVisualRewardProvider.notifier);
+    _targetRegistry.register(
+      token: _rewardTargetToken,
+      coinKey: _coinTargetKey,
+      energyKey: _energyTargetKey,
+      isActive: () {
+        if (!mounted) return false;
+        final route = ModalRoute.of(context);
+        return route == null || route.isCurrent;
+      },
+    );
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 350),
@@ -145,6 +175,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
   @override
   void dispose() {
+    _targetRegistry.unregister(_rewardTargetToken);
     _animController.dispose();
     _countdownTicker?.cancel();
     _countdownTicker = null;
@@ -192,16 +223,47 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
   Future<void> _handleWinDoubleAd(String matchId, int fallbackAmount) async {
     if (!ensureNetworkConnected(context, ref)) return;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    final pendingNotifier = _pendingNotifier;
+    final targetRegistry = _targetRegistry;
+    final capturedSource =
+        RewardFlightOverlay.centerOfKey(_winDoubleSourceKey) ??
+            _lastKnownWinDoubleSource ??
+            _lastKnownRewardCoinSource;
+    if (capturedSource != null) {
+      _lastKnownWinDoubleSource = capturedSource;
+    }
+
     final outcome = await ref
         .read(adRewardControllerProvider.notifier)
-        .watchAndClaimPlacement(AdPlacement.winDouble, matchId: matchId);
-    if (!mounted) return;
+        .watchAndClaimPlacement(
+          AdPlacement.winDouble,
+          matchId: matchId,
+          deferVisualReward: !disableAnimations,
+        );
     if (outcome.status == RewardedClaimOutcomeStatus.granted) {
-      HapticFeedback.lightImpact();
       final added =
           outcome.coinsAdded > 0 ? outcome.coinsAdded : fallbackAmount;
+      if (!disableAnimations && added > 0) {
+        RewardFlightOverlay.launch(
+          overlay: overlay,
+          pendingNotifier: pendingNotifier,
+          targetRegistry: targetRegistry,
+          coins: added,
+          energy: 0,
+          coinSourceResolver: () =>
+              RewardFlightOverlay.centerOfKey(_winDoubleSourceKey),
+          fallbackSourceOffset: capturedSource,
+          duration: const Duration(milliseconds: 760),
+          disableAnimations: disableAnimations,
+        );
+      }
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
       setState(() => _winDoubleClaimedAmount = added);
     }
+    if (!mounted) return;
     _showAdOutcomeSnackBar(outcome.message);
   }
 
@@ -405,12 +467,117 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     final RewardBreakdown? rewardBreakdown = uiState.rewardBreakdown;
     final EnergyBreakdown? energyBreakdown = uiState.energyBreakdown;
     final profileState = ref.watch(profileProvider);
+    final pendingReward = ref.watch(pendingVisualRewardProvider);
     final List<String> unlockedAchievements = uiState.unlockedAchievements;
     if (unlockedAchievements.isNotEmpty) {
       _triggerAchievementsIfNeeded(unlockedAchievements);
     }
     final bool isFriendly = uiState.isFriendly ||
         (uiState.lastSavedMatch?.isFriendly ?? false);
+
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final bool energyEnabled =
+        profileState.energy != null && profileState.energy!.enabled;
+    final int rawEnergyGained = (!isFriendly &&
+            !uiState.isVoided &&
+            !isForfeit &&
+            energyBreakdown != null)
+        ? (energyBreakdown.winRefund == 1 ? 1 : 0) +
+            (energyBreakdown.breath == 1 ? 1 : 0)
+        : 0;
+    final int matchCoinsToFly = (!isFriendly &&
+            !uiState.isVoided &&
+            coinsAwarded != null &&
+            coinsAwarded > 0)
+        ? coinsAwarded
+        : 0;
+    final int matchEnergyToFly = energyEnabled ? rawEnergyGained : 0;
+    final bool hasMatchRewardToFly =
+        matchCoinsToFly > 0 || matchEnergyToFly > 0;
+    final int resolvedCoinBaseline = uiState.preRewardCoins ??
+        math.max(0, profileState.coins - matchCoinsToFly);
+    final int? resolvedEnergyBaseline = energyEnabled
+        ? (uiState.preRewardEnergy ??
+            math.max(0, profileState.energy!.current - matchEnergyToFly))
+        : null;
+
+    if (hasMatchRewardToFly && !_matchRewardFlightScheduled) {
+      _matchRewardFlightScheduled = true;
+      if (disableAnimations) {
+        _matchRewardHeld = true;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final animsDisabled = MediaQuery.disableAnimationsOf(context);
+          if (animsDisabled) {
+            _matchRewardHeld = true;
+            return;
+          }
+          _lastKnownRewardCoinSource =
+              RewardFlightOverlay.centerOfKey(_rewardCoinSourceKey);
+          _lastKnownRewardEnergySource =
+              RewardFlightOverlay.centerOfKey(_rewardEnergySourceKey) ??
+                  _lastKnownRewardCoinSource;
+          final pendingNotifier = _pendingNotifier;
+          final targetRegistry = _targetRegistry;
+          pendingNotifier.hold(
+            coins: matchCoinsToFly,
+            energy: matchEnergyToFly,
+            coinBaseline: matchCoinsToFly > 0 ? resolvedCoinBaseline : null,
+            energyBaseline:
+                matchEnergyToFly > 0 ? resolvedEnergyBaseline : null,
+          );
+          _matchRewardHeld = true;
+          RewardFlightOverlay.launch(
+            context: context,
+            pendingNotifier: pendingNotifier,
+            targetRegistry: targetRegistry,
+            coins: matchCoinsToFly,
+            energy: matchEnergyToFly,
+            coinSourceResolver: () =>
+                RewardFlightOverlay.centerOfKey(_rewardCoinSourceKey),
+            energySourceResolver: () =>
+                RewardFlightOverlay.centerOfKey(_rewardEnergySourceKey),
+            fallbackSourceOffset: _lastKnownRewardCoinSource,
+            fallbackEnergySourceOffset: _lastKnownRewardEnergySource,
+            initialDelay: const Duration(milliseconds: 480),
+            duration: const Duration(milliseconds: 780),
+            disableAnimations: animsDisabled,
+          );
+        });
+      }
+    }
+
+    final int localPreHoldCoins =
+        (!_matchRewardHeld && hasMatchRewardToFly && !disableAnimations)
+            ? matchCoinsToFly
+            : 0;
+    final int localPreHoldEnergy =
+        (!_matchRewardHeld && hasMatchRewardToFly && !disableAnimations)
+            ? matchEnergyToFly
+            : 0;
+    final int displayedCoins = localPreHoldCoins > 0
+        ? math.max(
+            math.max(
+              0,
+              profileState.coins - pendingReward.coins - localPreHoldCoins,
+            ),
+            pendingReward.coinBaseline ?? resolvedCoinBaseline,
+          )
+        : pendingReward.displayedCoins(profileState.coins);
+    final int? displayedEnergyCurrent = energyEnabled
+        ? (localPreHoldEnergy > 0
+            ? math.max(
+                math.max(
+                  0,
+                  profileState.energy!.current -
+                      pendingReward.energy -
+                      localPreHoldEnergy,
+                ),
+                pendingReward.energyBaseline ?? resolvedEnergyBaseline ?? 0,
+              )
+            : pendingReward.displayedEnergy(profileState.energy!.current))
+        : null;
 
     // Çevrim içi maç istekleri durum dinleyicisi
     final requestsState = ref.watch(matchRequestsProvider);
@@ -513,7 +680,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // 1. Üst Çubuk (Sol üstte Kapat ikonu)
+                      // 1. Üst Çubuk (Sol üstte Kapat ikonu, sağ üstte CoinPill)
                       Row(
                         children: [
                           AppIconButton(
@@ -525,6 +692,25 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                             },
                           ),
                           const Spacer(),
+                          Flexible(
+                            flex: 0,
+                            child: CoinPill(
+                              key: const Key('match_end_coin_pill'),
+                              amount: displayedCoins,
+                              energyCurrent: displayedEnergyCurrent,
+                              energyMax: profileState.energy?.max ??
+                                  ref.watch(economyConfigProvider).energy.max,
+                              coinTargetKey: _coinTargetKey,
+                              energyTargetKey: _energyTargetKey,
+                              coinPulseSeq: pendingReward.coinPulseSeq,
+                              energyPulseSeq: pendingReward.energyPulseSeq,
+                            ),
+                          ),
+                          // Ana ekrandaki Ayarlar butonu + boşluk genişliği ile
+                          // CoinPill'in ekran koordinatlarını birebir eşler.
+                          const SizedBox(
+                            width: AppDimens.space8 + AppDimens.minTouchTarget,
+                          ),
                         ],
                       ),
 
@@ -789,7 +975,6 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       ),
     );
 
-    final disableAnimations = MediaQuery.of(context).disableAnimations;
     final body = disableAnimations
         ? content
         : FadeTransition(
@@ -1170,7 +1355,10 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const CoinIcon(size: 32),
+                  KeyedSubtree(
+                    key: _rewardCoinSourceKey,
+                    child: const CoinIcon(size: 32),
+                  ),
                   const SizedBox(width: AppDimens.space10),
                   Text(
                     totalCoinsText,
@@ -1188,9 +1376,12 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                       color: AppColors.mint,
                     ),
                     const SizedBox(width: AppDimens.space10),
-                    const EnergyIcon(
-                      key: Key('match_end_reward_energy_icon'),
-                      size: 32,
+                    KeyedSubtree(
+                      key: _rewardEnergySourceKey,
+                      child: const EnergyIcon(
+                        key: Key('match_end_reward_energy_icon'),
+                        size: 32,
+                      ),
                     ),
                     const SizedBox(width: AppDimens.space4),
                     Text(
@@ -1290,24 +1481,27 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       child: ValueListenableBuilder<AdRewardedLoadStatus>(
         valueListenable: adService.rewardedStatusListenable,
         builder: (context, loadStatus, _) {
-          return RewardedAdActionButton(
-            buttonKey: const Key('match_end_win_double_button'),
-            label: AppStrings.adWinDoubleButton(doubleAmount),
-            trailingIcon: const CoinIcon(
-              key: Key('match_end_win_double_coin_icon'),
-              size: 18,
+          return KeyedSubtree(
+            key: _winDoubleSourceKey,
+            child: RewardedAdActionButton(
+              buttonKey: const Key('match_end_win_double_button'),
+              label: AppStrings.adWinDoubleButton(doubleAmount),
+              trailingIcon: const CoinIcon(
+                key: Key('match_end_win_double_coin_icon'),
+                size: 18,
+              ),
+              remaining: adRewards.remainingFor(AdPlacement.winDouble),
+              cap: adRewards.capFor(AdPlacement.winDouble),
+              cooldownEndLocalMs: cooldownEndLocalMs,
+              isOnline: isOnline,
+              loadStatus: loadStatus,
+              isClaiming: isClaiming,
+              onPressed: () => _handleWinDoubleAd(matchId, doubleAmount),
+              onOfflineTap: () => ensureNetworkConnected(context, ref),
+              onNotReadyTap: () => _handleAdNotReadyTap(adService),
+              onLimitReachedTap: () =>
+                  _showAdOutcomeSnackBar(AppStrings.adRewardDailyLimitError),
             ),
-            remaining: adRewards.remainingFor(AdPlacement.winDouble),
-            cap: adRewards.capFor(AdPlacement.winDouble),
-            cooldownEndLocalMs: cooldownEndLocalMs,
-            isOnline: isOnline,
-            loadStatus: loadStatus,
-            isClaiming: isClaiming,
-            onPressed: () => _handleWinDoubleAd(matchId, doubleAmount),
-            onOfflineTap: () => ensureNetworkConnected(context, ref),
-            onNotReadyTap: () => _handleAdNotReadyTap(adService),
-            onLimitReachedTap: () =>
-                _showAdOutcomeSnackBar(AppStrings.adRewardDailyLimitError),
           );
         },
       ),

@@ -706,6 +706,13 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     final bool canRematch =
         finalMsg.rematchAvailable && !isForfeit && !state.isVoided;
 
+    final preProfile = ref.read(profileProvider);
+    final prePending = ref.read(pendingVisualRewardProvider);
+    final int preRewardCoins = prePending.displayedCoins(preProfile.coins);
+    final int? preRewardEnergy = preProfile.energy != null
+        ? prePending.displayedEnergy(preProfile.energy!.current)
+        : null;
+
     state = state.copyWith(
       matchState: finishedMatchState,
       boardScores: scores,
@@ -722,6 +729,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       coinsAwarded: finalMsg.coinsAwarded,
       rewardBreakdown: finalMsg.rewardBreakdown,
       energyBreakdown: finalMsg.energyBreakdown,
+      preRewardCoins: preRewardCoins,
+      preRewardEnergy: preRewardEnergy,
       unlockedAchievements: finalMsg.unlockedAchievements ?? const [],
       opponentFrame: resolvedOpponentFrame,
       rematchAvailable: canRematch,

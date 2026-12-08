@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,27 +116,57 @@ final economyConfigProvider = Provider<EconomyConfig>((ref) {
 class PendingVisualRewardState {
   final int coins;
   final int energy;
+  final int? coinBaseline;
+  final int? energyBaseline;
   final int coinPulseSeq;
   final int energyPulseSeq;
 
   const PendingVisualRewardState({
     this.coins = 0,
     this.energy = 0,
+    this.coinBaseline,
+    this.energyBaseline,
     this.coinPulseSeq = 0,
     this.energyPulseSeq = 0,
   });
 
   bool get hasPending => coins > 0 || energy > 0;
 
+  /// Göstergeye yazılacak jeton değeri:
+  /// bekleyen fark yokken gerçek değer, varken `max(gerçek - bekleyen, taban)`.
+  int displayedCoins(int actualCoins) {
+    if (coins <= 0) return actualCoins;
+    final subtracted = math.max(0, actualCoins - coins);
+    if (coinBaseline == null) return subtracted;
+    return math.max(subtracted, coinBaseline!);
+  }
+
+  /// Göstergeye yazılacak enerji değeri:
+  /// bekleyen fark yokken gerçek değer, varken `max(gerçek - bekleyen, taban)`.
+  int displayedEnergy(int actualEnergy) {
+    if (energy <= 0) return actualEnergy;
+    final subtracted = math.max(0, actualEnergy - energy);
+    if (energyBaseline == null) return subtracted;
+    return math.max(subtracted, energyBaseline!);
+  }
+
   PendingVisualRewardState copyWith({
     int? coins,
     int? energy,
+    int? coinBaseline,
+    bool clearCoinBaseline = false,
+    int? energyBaseline,
+    bool clearEnergyBaseline = false,
     int? coinPulseSeq,
     int? energyPulseSeq,
   }) {
     return PendingVisualRewardState(
       coins: coins ?? this.coins,
       energy: energy ?? this.energy,
+      coinBaseline:
+          clearCoinBaseline ? null : (coinBaseline ?? this.coinBaseline),
+      energyBaseline:
+          clearEnergyBaseline ? null : (energyBaseline ?? this.energyBaseline),
       coinPulseSeq: coinPulseSeq ?? this.coinPulseSeq,
       energyPulseSeq: energyPulseSeq ?? this.energyPulseSeq,
     );
@@ -148,11 +179,20 @@ class PendingVisualRewardState {
           runtimeType == other.runtimeType &&
           coins == other.coins &&
           energy == other.energy &&
+          coinBaseline == other.coinBaseline &&
+          energyBaseline == other.energyBaseline &&
           coinPulseSeq == other.coinPulseSeq &&
           energyPulseSeq == other.energyPulseSeq;
 
   @override
-  int get hashCode => Object.hash(coins, energy, coinPulseSeq, energyPulseSeq);
+  int get hashCode => Object.hash(
+        coins,
+        energy,
+        coinBaseline,
+        energyBaseline,
+        coinPulseSeq,
+        energyPulseSeq,
+      );
 }
 
 class PendingVisualRewardNotifier extends Notifier<PendingVisualRewardState> {
@@ -161,14 +201,36 @@ class PendingVisualRewardNotifier extends Notifier<PendingVisualRewardState> {
 
   /// Ödül uçuş animasyonu bitene kadar üst bar göstergelerinden düşülecek
   /// görsel farkı tutar (gerçek bakiye/enerji state'i etkilenmez).
-  void hold({required int coins, required int energy}) {
+  ///
+  /// [coinBaseline] / [energyBaseline], ilgili para birimi için bekleyen fark
+  /// ilk kez eklendiğinde (`state.coins == 0` / `state.energy == 0`) ekranda
+  /// görünen taban değer olarak saklanır; eşzamanlı sonraki `hold` çağrıları
+  /// mevcut tabanı değiştirmez.
+  void hold({
+    required int coins,
+    required int energy,
+    int? coinBaseline,
+    int? energyBaseline,
+  }) {
     if (!ref.mounted) return;
     final safeCoins = coins > 0 ? coins : 0;
     final safeEnergy = energy > 0 ? energy : 0;
     if (safeCoins == 0 && safeEnergy == 0) return;
+
+    final int? nextCoinBaseline = (safeCoins > 0 && state.coins == 0)
+        ? (coinBaseline != null ? math.max(0, coinBaseline) : null)
+        : state.coinBaseline;
+    final int? nextEnergyBaseline = (safeEnergy > 0 && state.energy == 0)
+        ? (energyBaseline != null ? math.max(0, energyBaseline) : null)
+        : state.energyBaseline;
+
     state = state.copyWith(
       coins: state.coins + safeCoins,
       energy: state.energy + safeEnergy,
+      coinBaseline: nextCoinBaseline,
+      clearCoinBaseline: nextCoinBaseline == null,
+      energyBaseline: nextEnergyBaseline,
+      clearEnergyBaseline: nextEnergyBaseline == null,
     );
   }
 
@@ -178,6 +240,7 @@ class PendingVisualRewardNotifier extends Notifier<PendingVisualRewardState> {
     final nextCoins = (state.coins - amount).clamp(0, state.coins);
     state = state.copyWith(
       coins: nextCoins,
+      clearCoinBaseline: nextCoins == 0,
       coinPulseSeq: state.coinPulseSeq + 1,
     );
   }
@@ -188,14 +251,43 @@ class PendingVisualRewardNotifier extends Notifier<PendingVisualRewardState> {
     final nextEnergy = (state.energy - amount).clamp(0, state.energy);
     state = state.copyWith(
       energy: nextEnergy,
+      clearEnergyBaseline: nextEnergy == 0,
       energyPulseSeq: state.energyPulseSeq + 1,
     );
   }
 
-  /// Güvenlik temizliği: iptal, hata veya hedef görünmezse bekleyen farkı sıfırlar.
-  void clearAll() {
+  /// Tek bir uçuşun teslim edilmeyen kendi payını nabız tetiklemeden serbest
+  /// bırakır (eşzamanlı diğer uçuşların bekleyen farkına dokunmaz).
+  void release({int coins = 0, int energy = 0}) {
     if (!ref.mounted || !state.hasPending) return;
-    state = state.copyWith(coins: 0, energy: 0);
+    final safeCoins = coins > 0 ? coins : 0;
+    final safeEnergy = energy > 0 ? energy : 0;
+    if (safeCoins == 0 && safeEnergy == 0) return;
+    final nextCoins = (state.coins - safeCoins).clamp(0, state.coins);
+    final nextEnergy = (state.energy - safeEnergy).clamp(0, state.energy);
+    if (nextCoins == state.coins && nextEnergy == state.energy) return;
+    state = state.copyWith(
+      coins: nextCoins,
+      energy: nextEnergy,
+      clearCoinBaseline: nextCoins == 0,
+      clearEnergyBaseline: nextEnergy == 0,
+    );
+  }
+
+  /// Güvenlik temizliği: uygulama arka plana gittiğinde tüm bekleyen farkı sıfırlar.
+  void clearAll() {
+    if (!ref.mounted ||
+        (!state.hasPending &&
+            state.coinBaseline == null &&
+            state.energyBaseline == null)) {
+      return;
+    }
+    state = state.copyWith(
+      coins: 0,
+      energy: 0,
+      clearCoinBaseline: true,
+      clearEnergyBaseline: true,
+    );
   }
 }
 
@@ -634,9 +726,10 @@ class ProfileNotifier extends Notifier<ProfileState> {
 
   /// Kural 5: Mutlak bakiye ile üzerine yazma (toplamayıp mutlak değeri atar).
   Future<void> updateCoins(int newTotal) async {
+    if (!ref.mounted) return;
+    state = state.copyWith(coins: newTotal);
     final repo = ref.read(profileRepositoryProvider);
     await repo.setCoins(newTotal);
-    state = state.copyWith(coins: newTotal);
   }
 
   /// Enerji durumunu günceller.
@@ -672,9 +765,14 @@ class ProfileNotifier extends Notifier<ProfileState> {
                 ? res.energyState!.current - state.energy!.current
                 : res.energy;
         final energyDelta = rawEnergyDelta > 0 ? rawEnergyDelta : 0;
+        final currentPending = ref.read(pendingVisualRewardProvider);
         ref.read(pendingVisualRewardProvider.notifier).hold(
               coins: coinDelta,
               energy: energyDelta,
+              coinBaseline: currentPending.displayedCoins(state.coins),
+              energyBaseline: state.energy != null
+                  ? currentPending.displayedEnergy(state.energy!.current)
+                  : null,
             );
       }
       state = state.copyWith(
