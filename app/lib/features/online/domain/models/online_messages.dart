@@ -221,11 +221,17 @@ class StateServerMessage extends ServerMessage {
 class FeedbackServerMessage extends ServerMessage {
   final String kind; // 'wrong', 'nearMiss', 'alreadySaid', 'ignored'
   final String? reason; // 'cooldown', 'not_your_turn', 'empty', 'limit_exceeded', 'round_not_active'
+  final String? answerDisplay;
 
-  const FeedbackServerMessage({required this.kind, this.reason});
+  const FeedbackServerMessage({
+    required this.kind,
+    this.reason,
+    this.answerDisplay,
+  });
 
   @override
-  String toString() => 'FeedbackServerMessage(kind: $kind, reason: $reason)';
+  String toString() =>
+      'FeedbackServerMessage(kind: $kind, reason: $reason, answerDisplay: $answerDisplay)';
 }
 
 /// Maç sonucu ve özet bildirimi (`final`).
@@ -416,6 +422,7 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         return FeedbackServerMessage(
           kind: kind,
           reason: json['reason'] as String?,
+          answerDisplay: json['answerDisplay'] as String?,
         );
       case 'final':
         final roundsList =

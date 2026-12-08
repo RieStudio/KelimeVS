@@ -41,6 +41,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
   late final AdService _adService;
   bool? _showInMatchBanner;
   int _scrollGeneration = 0;
+  final Map<int, GlobalKey> _attemptKeys = {};
+  int? _activeHighlightIndex;
+  Timer? _highlightTimer;
   double _lastBottomInset = 0.0;
   bool _isPowerupPanelOpen = false;
   late final AnimationController _radialAnimController;
@@ -113,12 +116,45 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     _radialAnimController.dispose();
     _suppressionNotifier.unsuppress();
     unawaited(_adService.disposeInMatchBanner());
     _scrollController.dispose();
     _inputController.dispose();
     super.dispose();
+  }
+
+  void _triggerAttemptHighlight(int index) {
+    _highlightTimer?.cancel();
+    setState(() {
+      _activeHighlightIndex = index;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final itemCtx = _attemptKeys[index]?.currentContext;
+      if (itemCtx != null && itemCtx.mounted) {
+        final disableAnimations =
+            MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+        Scrollable.ensureVisible(
+          itemCtx,
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          alignment: 0.4,
+        );
+      }
+    });
+
+    _highlightTimer = Timer(const Duration(milliseconds: 1350), () {
+      if (mounted) {
+        setState(() {
+          _activeHighlightIndex = null;
+        });
+      }
+    });
   }
 
   bool _resolveInMatchBannerDecision(BuildContext context) {
@@ -306,6 +342,20 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       },
     );
 
+    // Zaten bulunmuş bir cevaba eşleşen balonu vurgula ve gerekiyorsa kaydır
+    ref.listen<int>(
+      activeMatchUiStateProvider.select((s) => s.highlightCounter),
+      (prev, next) {
+        if (next > (prev ?? 0)) {
+          final targetIdx =
+              ref.read(activeMatchUiStateProvider).highlightedAttemptIndex;
+          if (targetIdx != null) {
+            _triggerAttemptHighlight(targetIdx);
+          }
+        }
+      },
+    );
+
     // Tur değiştiğinde veya maç bittiğinde joker menüsünü otomatik kapat
     ref.listen<String>(
       activeMatchUiStateProvider.select(
@@ -487,13 +537,21 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                         final bool showTail = index == 0 ||
                             uiState.displayAttempts[index - 1].playerId !=
                                 item.playerId;
-                        return _AnimatedBubble(
-                          key: ValueKey('${item.playerId}_${item.text}_$index'),
-                          text: item.text,
-                          isMe: item.playerId == uiState.myPlayerId,
-                          isRejected: !item.isCorrect,
-                          showTail: showTail,
-                          viaPowerup: item.viaPowerup,
+                        final itemKey = _attemptKeys.putIfAbsent(
+                          index,
+                          () => GlobalKey(),
+                        );
+                        return KeyedSubtree(
+                          key: itemKey,
+                          child: _AnimatedBubble(
+                            key: ValueKey('${item.playerId}_${item.text}_$index'),
+                            text: item.text,
+                            isMe: item.playerId == uiState.myPlayerId,
+                            isRejected: !item.isCorrect,
+                            showTail: showTail,
+                            viaPowerup: item.viaPowerup,
+                            isHighlighted: _activeHighlightIndex == index,
+                          ),
                         );
                       },
                     ),
@@ -504,6 +562,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                   AnswerInputBar(
                     isMyTurn: isMyTurn,
                     feedback: uiState.lastFeedback,
+                    feedbackDetail: uiState.feedbackDetail,
                     feedbackCounter: uiState.feedbackCounter,
                     controller: _inputController,
                     topBanner: (_resolveInMatchBannerDecision(context) &&
@@ -880,6 +939,7 @@ class _AnimatedBubble extends StatefulWidget {
   final bool isRejected;
   final bool showTail;
   final bool viaPowerup;
+  final bool isHighlighted;
 
   const _AnimatedBubble({
     super.key,
@@ -888,6 +948,7 @@ class _AnimatedBubble extends StatefulWidget {
     this.isRejected = false,
     this.showTail = true,
     this.viaPowerup = false,
+    this.isHighlighted = false,
   });
 
   @override
@@ -932,6 +993,7 @@ class _AnimatedBubbleState extends State<_AnimatedBubble>
         isRejected: widget.isRejected,
         showTail: widget.showTail,
         viaPowerup: widget.viaPowerup,
+        isHighlighted: widget.isHighlighted,
       ),
     );
   }

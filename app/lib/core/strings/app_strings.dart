@@ -302,7 +302,9 @@ abstract final class AppStrings {
   static const String exit = 'Çık';
   static const String turnOpponentHint = 'Sıra rakipte';
   static const String wrongAnswer = 'Yanlış cevap';
-  static const String alreadySaid = 'Bu cevap söylendi';
+  static const String alreadySaid = 'Bu cevap zaten bulundu';
+  static String alreadySaidWithAnswer(String answer) =>
+      'Zaten bulundu: $answer';
   static const String nearMiss = 'Çok yakın!';
   static const String timeLeftLabel = 'Kalan süre';
   static const String roundEndedTitle = 'Tur bitti';

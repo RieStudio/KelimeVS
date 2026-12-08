@@ -578,8 +578,33 @@ class OnlineMatchSession extends Notifier<MatchUiState>
         return;
     }
 
+    if (feedbackType == MatchFeedbackType.alreadySaid) {
+      final matchedIndex = MatchUiState.findMatchingCorrectAttemptIndex(
+        state.displayAttempts,
+        feedback.answerDisplay,
+      );
+      if (matchedIndex != null) {
+        state = state.copyWith(
+          lastFeedback: feedbackType,
+          feedbackDetail: state.displayAttempts[matchedIndex].text,
+          feedbackCounter: state.feedbackCounter + 1,
+          highlightedAttemptIndex: matchedIndex,
+          highlightCounter: state.highlightCounter + 1,
+        );
+      } else {
+        state = state.copyWith(
+          lastFeedback: feedbackType,
+          clearFeedbackDetail: true,
+          feedbackCounter: state.feedbackCounter + 1,
+          clearHighlightedAttemptIndex: true,
+        );
+      }
+      return;
+    }
+
     state = state.copyWith(
       lastFeedback: feedbackType,
+      clearFeedbackDetail: true,
       feedbackCounter: state.feedbackCounter + 1,
     );
   }

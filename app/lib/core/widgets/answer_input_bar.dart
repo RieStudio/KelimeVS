@@ -29,6 +29,7 @@ class AnswerInputBar extends StatefulWidget {
   final bool isMyTurn;
   final ValueChanged<String> onSubmitted;
   final MatchFeedbackType? feedback;
+  final String? feedbackDetail;
   final int feedbackCounter;
   final TextEditingController? controller;
   final FocusNode? focusNode;
@@ -40,6 +41,7 @@ class AnswerInputBar extends StatefulWidget {
     required this.isMyTurn,
     required this.onSubmitted,
     this.feedback,
+    this.feedbackDetail,
     this.feedbackCounter = 0,
     this.controller,
     this.focusNode,
@@ -58,8 +60,10 @@ class _AnswerInputBarState extends State<AnswerInputBar>
   late final AnimationController _shakeController;
 
   MatchFeedbackType? _activeFeedback;
+  String? _activeFeedbackDetail;
   Timer? _feedbackTimer;
   bool _showDangerBorder = false;
+  bool _showWarningBorder = false;
   bool _hasEverFocused = false;
   bool _isRestoreScheduled = false;
 
@@ -81,16 +85,21 @@ class _AnswerInputBarState extends State<AnswerInputBar>
     );
     if (widget.feedback != null && widget.feedbackCounter > 0) {
       _activeFeedback = widget.feedback;
-      if (widget.feedback == MatchFeedbackType.wrong ||
-          widget.feedback == MatchFeedbackType.alreadySaid) {
+      _activeFeedbackDetail = widget.feedbackDetail;
+      if (widget.feedback == MatchFeedbackType.wrong) {
         _showDangerBorder = true;
+        _shakeController.forward(from: 0.0);
+      } else if (widget.feedback == MatchFeedbackType.alreadySaid) {
+        _showWarningBorder = true;
         _shakeController.forward(from: 0.0);
       }
       _feedbackTimer = Timer(const Duration(milliseconds: 1500), () {
         if (mounted) {
           setState(() {
             _activeFeedback = null;
+            _activeFeedbackDetail = null;
             _showDangerBorder = false;
+            _showWarningBorder = false;
           });
         }
       });
@@ -151,20 +160,28 @@ class _AnswerInputBarState extends State<AnswerInputBar>
   void _triggerFeedback(MatchFeedbackType feedback) {
     _feedbackTimer?.cancel();
     _activeFeedback = feedback;
+    _activeFeedbackDetail = widget.feedbackDetail;
 
-    if (feedback == MatchFeedbackType.wrong ||
-        feedback == MatchFeedbackType.alreadySaid) {
+    if (feedback == MatchFeedbackType.wrong) {
       _showDangerBorder = true;
+      _showWarningBorder = false;
+      _shakeController.forward(from: 0.0);
+    } else if (feedback == MatchFeedbackType.alreadySaid) {
+      _showDangerBorder = false;
+      _showWarningBorder = true;
       _shakeController.forward(from: 0.0);
     } else {
       _showDangerBorder = false;
+      _showWarningBorder = false;
     }
 
     _feedbackTimer = Timer(const Duration(milliseconds: 1500), () {
       if (mounted) {
         setState(() {
           _activeFeedback = null;
+          _activeFeedbackDetail = null;
           _showDangerBorder = false;
+          _showWarningBorder = false;
         });
       }
     });
@@ -209,11 +226,31 @@ class _AnswerInputBarState extends State<AnswerInputBar>
         ),
       );
     } else if (feedback == MatchFeedbackType.alreadySaid) {
-      content = Text(
-        AppStrings.alreadySaid,
-        style: AppTextStyles.secondaryText.copyWith(
-          fontWeight: FontWeight.w800,
-          color: AppColors.dangerText,
+      final detail = _activeFeedbackDetail;
+      final message = (detail != null && detail.isNotEmpty)
+          ? AppStrings.alreadySaidWithAnswer(detail)
+          : AppStrings.alreadySaid;
+      content = Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.space12,
+          vertical: AppDimens.space4,
+        ),
+        decoration: BoxDecoration(
+          color: AppColors.coin,
+          borderRadius: AppDimens.borderRadiusBadge,
+          border: Border.all(
+            color: AppColors.ink,
+            width: AppDimens.borderThin,
+          ),
+        ),
+        child: Text(
+          message,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.secondaryText.copyWith(
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+          ),
         ),
       );
     } else if (feedback == MatchFeedbackType.nearMiss) {
@@ -254,7 +291,9 @@ class _AnswerInputBarState extends State<AnswerInputBar>
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = _showDangerBorder ? AppColors.danger : AppColors.ink;
+    final borderColor = _showDangerBorder
+        ? AppColors.danger
+        : (_showWarningBorder ? AppColors.selfHighlight : AppColors.ink);
 
     final inputRow = AnimatedBuilder(
       animation: _shakeController,

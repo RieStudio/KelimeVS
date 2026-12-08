@@ -61,11 +61,17 @@ class OnlineMatchStateUpdate extends OnlineMatchEvent {
 class OnlineMatchFeedback extends OnlineMatchEvent {
   final String kind;
   final String? reason;
+  final String? answerDisplay;
 
-  const OnlineMatchFeedback({required this.kind, this.reason});
+  const OnlineMatchFeedback({
+    required this.kind,
+    this.reason,
+    this.answerDisplay,
+  });
 
   @override
-  String toString() => 'OnlineMatchFeedback(kind: $kind, reason: $reason)';
+  String toString() =>
+      'OnlineMatchFeedback(kind: $kind, reason: $reason, answerDisplay: $answerDisplay)';
 }
 
 /// Maç bitti ve özet raporu geldi (`final`).
@@ -288,7 +294,11 @@ class OnlineMatchClient {
     if (msg is StateServerMessage) {
       _emit(OnlineMatchStateUpdate(msg.state));
     } else if (msg is FeedbackServerMessage) {
-      _emit(OnlineMatchFeedback(kind: msg.kind, reason: msg.reason));
+      _emit(OnlineMatchFeedback(
+        kind: msg.kind,
+        reason: msg.reason,
+        answerDisplay: msg.answerDisplay,
+      ));
     } else if (msg is FinalServerMessage) {
       _emit(OnlineMatchFinal(msg));
     } else if (msg is VoidedServerMessage) {

@@ -3,6 +3,7 @@ import '../domain/history/match_history_entry.dart';
 import '../domain/match/match_events.dart';
 import '../domain/match/match_state.dart';
 import '../domain/reward_breakdown.dart';
+import '../domain/text_normalizer.dart';
 
 class MatchSummary {
   final Map<String, int> scores;
@@ -70,7 +71,10 @@ class MatchUiState {
   final List<AcceptedAnswerUiModel> acceptedAnswers;
   final List<RoundAttemptUiModel> roundAttempts;
   final MatchFeedbackType? lastFeedback;
+  final String? feedbackDetail;
   final int feedbackCounter;
+  final int? highlightedAttemptIndex;
+  final int highlightCounter;
   final bool isFinalReveal;
   final int roundTransitionRemainingMs;
   final int roundTransitionTotalMs;
@@ -114,7 +118,10 @@ class MatchUiState {
     this.acceptedAnswers = const [],
     this.roundAttempts = const [],
     this.lastFeedback,
+    this.feedbackDetail,
     this.feedbackCounter = 0,
+    this.highlightedAttemptIndex,
+    this.highlightCounter = 0,
     this.isFinalReveal = false,
     this.roundTransitionRemainingMs = 0,
     this.roundTransitionTotalMs = 3500,
@@ -194,6 +201,38 @@ class MatchUiState {
     return list;
   }
 
+  /// Görünür [displayAttempts] içinde [answerDisplay] ile eşleşen doğru (`isCorrect`)
+  /// balonun indeksini döner (önce birebir, sonra normalize karşılaştırma; birden fazlaysa en sonuncusu).
+  /// Eşleşme yoksa `null` döner.
+  static int? findMatchingCorrectAttemptIndex(
+    List<RoundAttemptUiModel> displayAttempts,
+    String? answerDisplay,
+  ) {
+    if (answerDisplay == null) return null;
+    final trimmed = answerDisplay.trim();
+    if (trimmed.isEmpty) return null;
+
+    for (int i = displayAttempts.length - 1; i >= 0; i--) {
+      final attempt = displayAttempts[i];
+      if (attempt.isCorrect && attempt.text == trimmed) {
+        return i;
+      }
+    }
+
+    final normalizedTarget = TextNormalizer.normalize(trimmed);
+    if (normalizedTarget.isEmpty) return null;
+
+    for (int i = displayAttempts.length - 1; i >= 0; i--) {
+      final attempt = displayAttempts[i];
+      if (attempt.isCorrect &&
+          TextNormalizer.normalize(attempt.text) == normalizedTarget) {
+        return i;
+      }
+    }
+
+    return null;
+  }
+
   MatchUiState copyWith({
     MatchState? matchState,
     int? remainingMs,
@@ -208,7 +247,12 @@ class MatchUiState {
     List<AcceptedAnswerUiModel>? acceptedAnswers,
     List<RoundAttemptUiModel>? roundAttempts,
     MatchFeedbackType? lastFeedback,
+    String? feedbackDetail,
+    bool clearFeedbackDetail = false,
     int? feedbackCounter,
+    int? highlightedAttemptIndex,
+    bool clearHighlightedAttemptIndex = false,
+    int? highlightCounter,
     bool? isFinalReveal,
     int? roundTransitionRemainingMs,
     int? roundTransitionTotalMs,
@@ -258,7 +302,14 @@ class MatchUiState {
       acceptedAnswers: acceptedAnswers ?? this.acceptedAnswers,
       roundAttempts: roundAttempts ?? this.roundAttempts,
       lastFeedback: lastFeedback ?? this.lastFeedback,
+      feedbackDetail: clearFeedbackDetail
+          ? null
+          : (feedbackDetail ?? this.feedbackDetail),
       feedbackCounter: feedbackCounter ?? this.feedbackCounter,
+      highlightedAttemptIndex: clearHighlightedAttemptIndex
+          ? null
+          : (highlightedAttemptIndex ?? this.highlightedAttemptIndex),
+      highlightCounter: highlightCounter ?? this.highlightCounter,
       isFinalReveal: isFinalReveal ?? this.isFinalReveal,
       roundTransitionRemainingMs:
           roundTransitionRemainingMs ?? this.roundTransitionRemainingMs,

@@ -995,6 +995,8 @@ class MatchController extends Notifier<MatchUiState>
     }
 
     MatchFeedbackType? newFeedback;
+    String? newFeedbackDetail;
+    int? newHighlightedIndex;
     for (final event in events) {
       if (event is AnswerAccepted) {
         if (event.playerId == 'bot') {
@@ -1008,10 +1010,26 @@ class MatchController extends Notifier<MatchUiState>
         );
       } else if (event is WrongAnswer && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.wrong;
+        newFeedbackDetail = null;
       } else if (event is AlreadySaid && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.alreadySaid;
+        final isRoundActive = nextState.phase == MatchPhase.roundActive;
+        final displayList = isRoundActive
+            ? updatedRoundAttempts.where((a) => !a.isRepeated).toList()
+            : updatedRoundAttempts;
+        final matchedIndex = MatchUiState.findMatchingCorrectAttemptIndex(
+          displayList,
+          event.answerDisplay,
+        );
+        if (matchedIndex != null) {
+          newFeedbackDetail = displayList[matchedIndex].text;
+          newHighlightedIndex = matchedIndex;
+        } else {
+          newFeedbackDetail = null;
+        }
       } else if (event is NearMiss && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.nearMiss;
+        newFeedbackDetail = null;
       }
     }
 
@@ -1142,7 +1160,14 @@ class MatchController extends Notifier<MatchUiState>
       acceptedAnswers: updatedAcceptedAnswers,
       roundAttempts: updatedRoundAttempts,
       lastFeedback: updatedFeedback,
+      feedbackDetail: newFeedback != null ? newFeedbackDetail : state.feedbackDetail,
+      clearFeedbackDetail: newFeedback != null && newFeedbackDetail == null,
       feedbackCounter: updatedFeedbackCounter,
+      highlightedAttemptIndex: newHighlightedIndex,
+      clearHighlightedAttemptIndex: newFeedback == MatchFeedbackType.alreadySaid && newHighlightedIndex == null,
+      highlightCounter: newHighlightedIndex != null
+          ? state.highlightCounter + 1
+          : state.highlightCounter,
       isFinalReveal: isFinal,
       roundTransitionRemainingMs: transitionRemaining,
       roundTransitionTotalMs: roundTransitionDelayMs,

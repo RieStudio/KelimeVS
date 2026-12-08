@@ -24,6 +24,7 @@ class AnswerBubble extends StatelessWidget {
   final bool isMe;
   final bool isRejected;
   final bool isSelected;
+  final bool isHighlighted;
   final bool showTail;
   final VoidCallback? onTap;
   final bool viaPowerup;
@@ -34,6 +35,7 @@ class AnswerBubble extends StatelessWidget {
     required this.isMe,
     this.isRejected = false,
     this.isSelected = false,
+    this.isHighlighted = false,
     this.showTail = true,
     this.onTap,
     this.viaPowerup = false,
@@ -44,6 +46,7 @@ class AnswerBubble extends StatelessWidget {
     required this.text,
     required this.isMe,
     this.isSelected = false,
+    this.isHighlighted = false,
     this.showTail = true,
     this.onTap,
     this.viaPowerup = false,
@@ -54,14 +57,21 @@ class AnswerBubble extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final maxBubbleWidth = screenWidth > 0 ? screenWidth * 0.78 : 300.0;
 
-    final bgColor = isRejected
+    final baseBgColor = isRejected
         ? AppColors.card
         : (isMe ? AppColors.bright : AppColors.card);
-    final borderColor = isRejected ? AppColors.danger : AppColors.ink;
+    final bgColor = isHighlighted
+        ? Color.lerp(baseBgColor, AppColors.coin, 0.28)!
+        : baseBgColor;
+    final borderColor = isHighlighted
+        ? AppColors.selfHighlight
+        : (isRejected ? AppColors.danger : AppColors.ink);
     final textStyle = isRejected
         ? AppTextStyles.answerBubbleRejected
         : AppTextStyles.answerBubble;
-    final borderWidth = isSelected ? AppDimens.borderThick : AppDimens.borderThin;
+    final borderWidth = (isSelected || isHighlighted)
+        ? AppDimens.borderThick
+        : AppDimens.borderThin;
 
     const nipWidth = BubblePainter.nipWidth;
 
@@ -164,10 +174,20 @@ class AnswerBubble extends StatelessWidget {
           )
         : bubble;
 
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
     return RepaintBoundary(
       child: Align(
         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-        child: clickableBubble,
+        child: AnimatedScale(
+          scale: (isHighlighted && !disableAnimations) ? 1.03 : 1.0,
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          curve: Curves.easeOutBack,
+          child: clickableBubble,
+        ),
       ),
     );
   }
