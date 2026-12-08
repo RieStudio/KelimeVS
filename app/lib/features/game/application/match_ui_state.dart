@@ -91,10 +91,6 @@ class MatchUiState {
   final EnergyBreakdown? energyBreakdown;
   final int? preRewardCoins;
   final int? preRewardEnergy;
-  final int? preRewardCoins;
-  final int? preRewardEnergy;
-  final int? preRewardCoins;
-  final int? preRewardEnergy;
   final List<String> unlockedAchievements;
   final bool isFriendly;
   final int? extraTimeCost;
@@ -142,10 +138,6 @@ class MatchUiState {
     this.coinsAwarded,
     this.rewardBreakdown,
     this.energyBreakdown,
-    this.preRewardCoins,
-    this.preRewardEnergy,
-    this.preRewardCoins,
-    this.preRewardEnergy,
     this.preRewardCoins,
     this.preRewardEnergy,
     this.unlockedAchievements = const [],
@@ -285,10 +277,6 @@ class MatchUiState {
     bool clearEnergyBreakdown = false,
     int? preRewardCoins,
     int? preRewardEnergy,
-    int? preRewardCoins,
-    int? preRewardEnergy,
-    int? preRewardCoins,
-    int? preRewardEnergy,
     List<String>? unlockedAchievements,
     bool? isFriendly,
     int? extraTimeCost,
@@ -356,18 +344,6 @@ class MatchUiState {
       energyBreakdown: clearEnergyBreakdown
           ? null
           : (energyBreakdown ?? this.energyBreakdown),
-      preRewardCoins: clearCoinsAwarded
-          ? null
-          : (preRewardCoins ?? this.preRewardCoins),
-      preRewardEnergy: clearEnergyBreakdown
-          ? null
-          : (preRewardEnergy ?? this.preRewardEnergy),
-      preRewardCoins: clearCoinsAwarded
-          ? null
-          : (preRewardCoins ?? this.preRewardCoins),
-      preRewardEnergy: clearEnergyBreakdown
-          ? null
-          : (preRewardEnergy ?? this.preRewardEnergy),
       preRewardCoins: clearCoinsAwarded
           ? null
           : (preRewardCoins ?? this.preRewardCoins),
