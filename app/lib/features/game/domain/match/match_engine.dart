@@ -141,9 +141,8 @@ abstract final class MatchEngine {
       return EngineResult(state, const [Ignored('empty_input')]);
     }
 
-    // Geçerli bir deneme yapılıyor -> zamanı ve deneme sayısını güncelle
+    // Geçerli bir deneme yapılıyor -> zamanı güncelle
     final updatedLastSubmitTimes = Map<String, int>.from(state.lastSubmitTimes)..[playerId] = nowMs;
-    final updatedTurnAttempts = state.currentTurnAttempts + 1;
 
     final question = state.currentQuestion!;
     final matcher = AnswerMatcher(question);
@@ -151,6 +150,7 @@ abstract final class MatchEngine {
 
     switch (matchResult) {
       case MatchResultCorrect(:final answer):
+        final updatedTurnAttempts = state.currentTurnAttempts + 1;
         final attempt = TurnAttempt(
           playerId: playerId,
           rawInput: sanitizedInput,
@@ -201,7 +201,8 @@ abstract final class MatchEngine {
         ]);
 
       case MatchResultRepeated(:final answer):
-        // Tekrar cevap turu kaybettirmez: cevap kabul edilmez, sıra ve deadline aynı kalır
+        // Tekrar cevap turu kaybettirmez ve tur deneme hakkını harcamaz;
+        // ancak spam koruması için lastSubmitTimes güncellenir.
         final attempt = TurnAttempt(
           playerId: playerId,
           rawInput: sanitizedInput,
@@ -212,7 +213,6 @@ abstract final class MatchEngine {
 
         final nextState = state.copyWith(
           currentRoundAttempts: [...state.currentRoundAttempts, attempt],
-          currentTurnAttempts: updatedTurnAttempts,
           lastSubmitTimes: updatedLastSubmitTimes,
         );
 
@@ -221,6 +221,7 @@ abstract final class MatchEngine {
         ]);
 
       case MatchResultWrong():
+        final updatedTurnAttempts = state.currentTurnAttempts + 1;
         final unusedAliases = question.answers
             .where((a) => !state.usedAnswerIds.contains(a.id))
             .map((a) => a.aliases);

@@ -1450,5 +1450,54 @@ List<Map<String, dynamic>> _buildEngineScenarios() {
     ],
   ));
 
+  // 27. Repeated Attempts Do Not Consume Turn Attempts Quota
+  scenarios.add(runScenario(
+    id: 'scen_27_repeated_does_not_consume_turn_attempts',
+    name: 'Repeated Does Not Consume Turn Attempts',
+    description: '26 repeated submissions do not increment currentTurnAttempts or trigger tooManyAttempts; subsequent wrong attempt still processed.',
+    config: stdConfig,
+    playerIds: ['p1', 'p2'],
+    questionOrder: ['q1'],
+    initialNowMs: 1000,
+    stepPlan: [
+      ('submit', {'playerId': 'p1', 'rawInput': 'mercedes', 'nowMs': 2000}), // deadline becomes 22000
+      for (int i = 0; i < 26; i++)
+        ('submit', {'playerId': 'p2', 'rawInput': 'mercedes', 'nowMs': 2700 + i * 700}), // last at 20200 < 22000
+      ('submit', {'playerId': 'p2', 'rawInput': 'portakal', 'nowMs': 20900}), // still accepted as WrongAnswer, currentTurnAttempts = 1
+    ],
+  ));
+
+  // 28. Repeated Cooldown Preserved
+  scenarios.add(runScenario(
+    id: 'scen_28_repeated_cooldown_preserved',
+    name: 'Repeated Cooldown Preserved',
+    description: 'Repeated submission updates lastSubmitTimes; submitting within 600ms afterwards yields Ignored(tooFast).',
+    config: stdConfig,
+    playerIds: ['p1', 'p2'],
+    questionOrder: ['q1'],
+    initialNowMs: 1000,
+    stepPlan: [
+      ('submit', {'playerId': 'p1', 'rawInput': 'mercedes', 'nowMs': 2000}),
+      ('submit', {'playerId': 'p2', 'rawInput': 'mercedes', 'nowMs': 3000}), // AlreadySaid
+      ('submit', {'playerId': 'p2', 'rawInput': 'bmw', 'nowMs': 3300}), // diff 300ms < 600ms -> Ignored('tooFast')
+      ('submit', {'playerId': 'p2', 'rawInput': 'bmw', 'nowMs': 3700}), // diff 700ms >= 600ms -> AnswerAccepted('BMW')
+    ],
+  ));
+
+  // 29. Repeated Alias Match
+  scenarios.add(runScenario(
+    id: 'scen_29_repeated_alias_match',
+    name: 'Repeated Alias Match',
+    description: 'Submitting an alias of an already found answer yields AlreadySaid with the canonical answerDisplay.',
+    config: stdConfig,
+    playerIds: ['p1', 'p2'],
+    questionOrder: ['q1'],
+    initialNowMs: 1000,
+    stepPlan: [
+      ('submit', {'playerId': 'p1', 'rawInput': 'mercedes', 'nowMs': 2000}),
+      ('submit', {'playerId': 'p2', 'rawInput': 'merco', 'nowMs': 3000}), // AlreadySaid(p2, 'Mercedes')
+    ],
+  ));
+
   return scenarios;
 }

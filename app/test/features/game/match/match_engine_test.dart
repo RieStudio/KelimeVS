@@ -1176,5 +1176,78 @@ void main() {
         expect(state.currentRoundAttempts.last.viaPowerup, isTrue);
       });
     });
+
+    group('Repeated Deneme Kotası ve Cooldown Testleri', () {
+      test('1. Çok sayıda repeated (ve alias) denemesi currentTurnAttempts sayacını artırmaz, 25 sınırını tüketmez', () {
+        final random = math.Random(1);
+        final config = const MatchConfig(
+          answerSeconds: 20,
+          minSubmitIntervalMs: 600,
+          maxAttemptsPerTurn: 25,
+        );
+        final testQ = _createQuestion(
+          id: 'q_rep_quota',
+          text: 'Takımlar',
+          answersMap: {
+            'Beşiktaş': ['besiktas', 'bjk', 'kara kartal'],
+            'Galatasaray': ['galatasaray', 'gs'],
+          },
+        );
+
+        var res = MatchEngine.start(
+          config: config,
+          playerIds: ['p1', 'p2'],
+          questions: [testQ],
+          random: random,
+          nowMs: 1000,
+        );
+        var state = res.state;
+
+        // p1 'bjk' ile doğru cevap verir -> sıra p2'de, currentTurnAttempts == 0
+        res = MatchEngine.submit(
+          state: state,
+          playerId: 'p1',
+          rawInput: 'bjk',
+          nowMs: 2000,
+        );
+        state = res.state;
+        expect(state.turnPlayerId, equals('p2'));
+        expect(state.currentTurnAttempts, equals(0));
+
+        // p2 26 kez repeated (alias: 'kara kartal') gönderir (700 ms arayla)
+        for (int i = 0; i < 26; i++) {
+          res = MatchEngine.submit(
+            state: state,
+            playerId: 'p2',
+            rawInput: 'kara kartal',
+            nowMs: 2700 + i * 700,
+          );
+          expect(res.events.first, isA<AlreadySaid>());
+          expect((res.events.first as AlreadySaid).answerDisplay, equals('Beşiktaş'));
+          state = res.state;
+          expect(state.currentTurnAttempts, equals(0));
+        }
+
+        // 600 ms içinde hemen yeni gönderim tooFast döner (cooldown korunur)
+        final tooFast = MatchEngine.submit(
+          state: state,
+          playerId: 'p2',
+          rawInput: 'gs',
+          nowMs: 2700 + 25 * 700 + 300,
+        );
+        expect(tooFast.events.first, isA<Ignored>());
+        expect((tooFast.events.first as Ignored).reason, equals('tooFast'));
+
+        // 600 ms sonrası geçerli cevap kabul edilir
+        final accepted = MatchEngine.submit(
+          state: state,
+          playerId: 'p2',
+          rawInput: 'gs',
+          nowMs: 2700 + 25 * 700 + 700,
+        );
+        expect(accepted.events.first, isA<AnswerAccepted>());
+        expect((accepted.events.first as AnswerAccepted).answerDisplay, equals('Galatasaray'));
+      });
+    });
   });
 }
