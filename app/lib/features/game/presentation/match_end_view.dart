@@ -13,6 +13,7 @@ import '../../../core/ads/widgets/rewarded_ad_button.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
+import '../../../core/rewards/coin_pill_slide_overlay.dart';
 import '../../../core/rewards/reward_flight_overlay.dart';
 import '../../../core/rewards/reward_target_registry.dart';
 import '../../../core/strings/app_strings.dart';
@@ -78,6 +79,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   int? _winDoubleClaimedAmount;
 
   // Jeton/enerji hedef kaydı ve uçuş animasyonu durumu
+  final GlobalKey _pillKey = GlobalKey();
   final GlobalKey _coinTargetKey = GlobalKey();
   final GlobalKey _energyTargetKey = GlobalKey();
   final GlobalKey _rewardCoinSourceKey = GlobalKey();
@@ -88,6 +90,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   late final PendingVisualRewardNotifier _pendingNotifier;
   bool _matchRewardFlightScheduled = false;
   bool _matchRewardHeld = false;
+  bool _pillSlideLaunched = false;
   Offset? _lastKnownRewardCoinSource;
   Offset? _lastKnownRewardEnergySource;
   Offset? _lastKnownWinDoubleSource;
@@ -121,6 +124,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     _pendingNotifier = ref.read(pendingVisualRewardProvider.notifier);
     _targetRegistry.register(
       token: _rewardTargetToken,
+      pillKey: _pillKey,
       coinKey: _coinTargetKey,
       energyKey: _energyTargetKey,
       isActive: () {
@@ -167,6 +171,29 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       _botRematchController = BotRematchController(isNormalEnd: isNormal);
       _botRematchController!.addListener(_onBotRematchChanged);
     }
+  }
+
+  void _launchCoinPillSlideIfNeeded() {
+    if (_pillSlideLaunched || !mounted) return;
+    final ctx = _pillKey.currentContext;
+    Rect? startRect;
+    if (ctx != null && ctx.mounted) {
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.attached && ro.hasSize && !ro.size.isEmpty) {
+        final topLeft = ro.localToGlobal(Offset.zero);
+        if (topLeft.dx.isFinite && topLeft.dy.isFinite) {
+          startRect = topLeft & ro.size;
+        }
+      }
+    }
+    if (startRect == null) return;
+    _pillSlideLaunched = true;
+    CoinPillSlideOverlay.launch(
+      context: context,
+      targetRegistry: _targetRegistry,
+      startRect: startRect,
+      sourceToken: _rewardTargetToken,
+    );
   }
 
   void _onBotRematchChanged() {
@@ -680,7 +707,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // 1. Üst Çubuk (Sol üstte Kapat ikonu, sağ üstte CoinPill)
+                      // 1. Üst Çubuk (Sol üstte Kapat ikonu, sağ üst köşede CoinPill)
                       Row(
                         children: [
                           AppIconButton(
@@ -694,22 +721,37 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
                           const Spacer(),
                           Flexible(
                             flex: 0,
-                            child: CoinPill(
-                              key: const Key('match_end_coin_pill'),
-                              amount: displayedCoins,
-                              energyCurrent: displayedEnergyCurrent,
-                              energyMax: profileState.energy?.max ??
-                                  ref.watch(economyConfigProvider).energy.max,
-                              coinTargetKey: _coinTargetKey,
-                              energyTargetKey: _energyTargetKey,
-                              coinPulseSeq: pendingReward.coinPulseSeq,
-                              energyPulseSeq: pendingReward.energyPulseSeq,
+                            child: ValueListenableBuilder<double?>(
+                              valueListenable:
+                                  _targetRegistry.pillSlideProgress,
+                              builder: (context, slideProgress, child) {
+                                final isSliding = slideProgress != null;
+                                return ExcludeSemantics(
+                                  excluding: isSliding,
+                                  child: Opacity(
+                                    opacity: isSliding ? 0.0 : 1.0,
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: KeyedSubtree(
+                                key: _pillKey,
+                                child: CoinPill(
+                                  key: const Key('match_end_coin_pill'),
+                                  amount: displayedCoins,
+                                  energyCurrent: displayedEnergyCurrent,
+                                  energyMax: profileState.energy?.max ??
+                                      ref
+                                          .watch(economyConfigProvider)
+                                          .energy
+                                          .max,
+                                  coinTargetKey: _coinTargetKey,
+                                  energyTargetKey: _energyTargetKey,
+                                  coinPulseSeq: pendingReward.coinPulseSeq,
+                                  energyPulseSeq: pendingReward.energyPulseSeq,
+                                ),
+                              ),
                             ),
-                          ),
-                          // Ana ekrandaki Ayarlar butonu + boşluk genişliği ile
-                          // CoinPill'in ekran koordinatlarını birebir eşler.
-                          const SizedBox(
-                            width: AppDimens.space8 + AppDimens.minTouchTarget,
                           ),
                         ],
                       ),
@@ -984,6 +1026,11 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
     return PopScope(
       canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _launchCoinPillSlideIfNeeded();
+        }
+      },
       child: body,
     );
   }

@@ -142,6 +142,7 @@ class RewardFlightOverlay {
         duration: duration,
         targetMissingTimeout: targetMissingTimeout,
         onComplete: () {
+          targetRegistry.unregisterFlightEntry(entry);
           if (entry.mounted) {
             entry.remove();
           }
@@ -151,8 +152,10 @@ class RewardFlightOverlay {
 
     try {
       resolvedOverlay.insert(entry);
+      targetRegistry.registerFlightEntry(entry);
       return true;
     } catch (_) {
+      targetRegistry.unregisterFlightEntry(entry);
       pendingNotifier.release(coins: flightCoins, energy: flightEnergy);
       return false;
     }

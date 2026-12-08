@@ -293,7 +293,7 @@ void main() {
   });
 
   group('MatchEndView CoinPill position & layout', () {
-    testWidgets('1. MatchEndView CoinPill screen coordinates match HomeScreen CoinPill', (tester) async {
+    testWidgets('1. MatchEndView CoinPill aligns to top-right edge matching HomeScreen padding & vertical center', (tester) async {
       const testSize = Size(400, 800);
       await tester.binding.setSurfaceSize(testSize);
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -305,7 +305,7 @@ void main() {
         energy: const EnergyState(enabled: true, current: 5, max: 6),
       );
 
-      // 1. Measure HomeScreen CoinPill rect
+      // 1. Measure HomeScreen CoinPill & settings button rects
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -325,6 +325,9 @@ void main() {
       );
       await tester.pump();
       final homePillRect = tester.getRect(find.byType(CoinPill));
+      final homeSettingsRect = tester.getRect(
+        find.byKey(const Key('settings_button')),
+      );
 
       // 2. Measure MatchEndView CoinPill rect (same profile, 0 reward)
       final uiState = MatchUiState(
@@ -346,9 +349,10 @@ void main() {
       );
 
       expect(matchEndPillRect.top, closeTo(homePillRect.top, 0.5));
-      expect(matchEndPillRect.right, closeTo(homePillRect.right, 0.5));
-      expect(matchEndPillRect.center.dx, closeTo(homePillRect.center.dx, 0.5));
       expect(matchEndPillRect.center.dy, closeTo(homePillRect.center.dy, 0.5));
+      // Sağ üst kenara (HomeScreen ayarlar butonunun sağ kenarına) hizalı
+      expect(matchEndPillRect.right, closeTo(homeSettingsRect.right, 0.5));
+      expect(matchEndPillRect.right, greaterThan(homePillRect.right));
     });
 
     testWidgets('2. 360 dp + 1.5x text scale + energy overflow (8/6) renders without overflow', (tester) async {
@@ -697,9 +701,12 @@ void main() {
       // Back on HomeScreen, pending is STILL preserved (not cleared on pop!)
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(container.read(pendingVisualRewardProvider).hasPending, isTrue);
-      // HomeScreen CoinPill shows old value 100 / 5 while waiting/flying
+      // Mid-slide: sliding CoinPill shows old value 100 while waiting/flying
       expect(
-        find.descendant(of: find.byType(CoinPill), matching: find.text('100')),
+        find.descendant(
+          of: find.byKey(const Key('sliding_coin_pill')),
+          matching: find.text('100'),
+        ),
         findsOneWidget,
       );
 
@@ -1337,6 +1344,169 @@ void main() {
       expect(state.coins, 0);
       expect(state.coinBaseline, isNull);
       expect(state.displayedCoins(135), 135);
+    });
+  });
+
+  group('MatchEndView -> HomeScreen CoinPill slide transition', () {
+    testWidgets('17. Popping MatchEndView slides single CoinPill left to HomeScreen, updates registry live, and settles cleanly', (tester) async {
+      const testSize = Size(400, 800);
+      await tester.binding.setSurfaceSize(testSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      late ProviderContainer container;
+      late BuildContext homeCtx;
+
+      final profileState = ProfileState(
+        isLoaded: true,
+        nickname: 'Deniz',
+        coins: 150,
+        energy: const EnergyState(enabled: true, current: 5, max: 6),
+      );
+      final uiState = MatchUiState(
+        matchState: _buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        coinsAwarded: 0,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeMatchSessionModeProvider.overrideWith(
+              () => _TestSessionModeNotifier(MatchSessionMode.online),
+            ),
+            activeMatchUiStateProvider.overrideWithValue(uiState),
+            profileProvider.overrideWith(() => _TestProfileNotifier(profileState)),
+            networkStatusProvider.overrideWith(
+              () => _TestNetworkStatusNotifier(NetworkStatus.online),
+            ),
+            currentUserIdProvider.overrideWithValue('u1'),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) {
+                homeCtx = context;
+                container = ProviderScope.containerOf(context);
+                return const HomeScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final homePillRect = tester.getRect(find.byType(CoinPill));
+
+      // Push MatchEndView
+      Navigator.of(homeCtx).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: MatchEndView()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final matchEndPillRect = tester.getRect(
+        find.byKey(const Key('match_end_coin_pill')),
+      );
+      expect(matchEndPillRect.right, greaterThan(homePillRect.right));
+
+      // Pop back to HomeScreen -> slide overlay launches
+      Navigator.of(homeCtx).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final registry = container.read(rewardTargetRegistryProvider);
+      expect(registry.isPillSliding, isTrue);
+      expect(find.byKey(const Key('sliding_coin_pill')), findsOneWidget);
+
+      final midSlideRect = tester.getRect(
+        find.byKey(const Key('sliding_coin_pill')),
+      );
+      // Sliding CoinPill is strictly between start and end horizontally
+      expect(midSlideRect.left, lessThan(matchEndPillRect.left));
+      expect(midSlideRect.left, greaterThan(homePillRect.left));
+
+      // RewardTargetRegistry live target follows the sliding CoinPill
+      final liveCoinTarget = registry.resolveCoinTargetRect();
+      expect(liveCoinTarget, isNotNull);
+      expect(liveCoinTarget!.center.dx, greaterThanOrEqualTo(midSlideRect.left));
+      expect(liveCoinTarget.center.dx, lessThanOrEqualTo(midSlideRect.right));
+
+      // After slide finishes: overlay removed, single CoinPill on HomeScreen
+      await tester.pumpAndSettle();
+      expect(registry.isPillSliding, isFalse);
+      expect(find.byKey(const Key('sliding_coin_pill')), findsNothing);
+      expect(find.byType(CoinPill), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(CoinPill)).left,
+        closeTo(homePillRect.left, 0.5),
+      );
+    });
+
+    testWidgets('18. disableAnimations=true skips CoinPill slide and lands immediately on HomeScreen', (tester) async {
+      const testSize = Size(400, 800);
+      await tester.binding.setSurfaceSize(testSize);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      late ProviderContainer container;
+      late BuildContext homeCtx;
+
+      final profileState = ProfileState(
+        isLoaded: true,
+        nickname: 'Deniz',
+        coins: 150,
+        energy: const EnergyState(enabled: true, current: 5, max: 6),
+      );
+      final uiState = MatchUiState(
+        matchState: _buildMatchState(isWinner: true),
+        myPlayerId: 'me',
+        coinsAwarded: 0,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeMatchSessionModeProvider.overrideWith(
+              () => _TestSessionModeNotifier(MatchSessionMode.online),
+            ),
+            activeMatchUiStateProvider.overrideWithValue(uiState),
+            profileProvider.overrideWith(() => _TestProfileNotifier(profileState)),
+            networkStatusProvider.overrideWith(
+              () => _TestNetworkStatusNotifier(NetworkStatus.online),
+            ),
+            currentUserIdProvider.overrideWithValue('u1'),
+          ],
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: testSize,
+              disableAnimations: true,
+            ),
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) {
+                  homeCtx = context;
+                  container = ProviderScope.containerOf(context);
+                  return const HomeScreen();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Navigator.of(homeCtx).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: MatchEndView()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Navigator.of(homeCtx).pop();
+      await tester.pump();
+
+      expect(container.read(rewardTargetRegistryProvider).isPillSliding, isFalse);
+      expect(find.byKey(const Key('sliding_coin_pill')), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byType(CoinPill), findsOneWidget);
     });
   });
 }

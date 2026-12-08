@@ -48,6 +48,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
+  final GlobalKey _pillKey = GlobalKey();
   final GlobalKey _coinTargetKey = GlobalKey();
   final GlobalKey _energyTargetKey = GlobalKey();
   final Object _rewardTargetToken = Object();
@@ -64,6 +65,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _targetRegistry = ref.read(rewardTargetRegistryProvider);
     _targetRegistry!.register(
       token: _rewardTargetToken,
+      pillKey: _pillKey,
       coinKey: _coinTargetKey,
       energyKey: _energyTargetKey,
       isActive: () {
@@ -216,6 +218,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         (profile.energy != null && profile.energy!.enabled)
             ? pendingReward.displayedEnergy(profile.energy!.current)
             : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(bottomNavIndexProvider) != 0) return;
+      final route = ModalRoute.of(context);
+      if (route != null &&
+          (!route.isCurrent || (route.secondaryAnimation?.value ?? 0.0) != 0.0)) {
+        return;
+      }
+      final ctx = _pillKey.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.attached && ro.hasSize && !ro.size.isEmpty) {
+        final topLeft = ro.localToGlobal(Offset.zero);
+        if (topLeft.dx.isFinite && topLeft.dy.isFinite) {
+          _targetRegistry?.updateRestingPillRect(
+            _rewardTargetToken,
+            topLeft & ro.size,
+          );
+        }
+      }
+    });
+
     final currentUid = ref.watch(currentUserIdProvider);
     final nickname = DisplayNameResolver.resolve(
       nickname: profile.nickname,
@@ -283,33 +307,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     key: const Key('home_top_bar_right_group'),
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CoinPill(
-                        amount: displayedCoins,
-                        energyCurrent: displayedEnergyCurrent,
-                        energyMax: profile.energy?.max ??
-                            ref.watch(economyConfigProvider).energy.max,
-                        coinTargetKey: _coinTargetKey,
-                        energyTargetKey: _energyTargetKey,
-                        coinPulseSeq: pendingReward.coinPulseSeq,
-                        energyPulseSeq: pendingReward.energyPulseSeq,
-                        onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
-                        onEnergyTap: () => _openStoreTab(ref, StoreTab.energy),
+                      ValueListenableBuilder<double?>(
+                        valueListenable: _targetRegistry!.pillSlideProgress,
+                        builder: (context, slideProgress, child) {
+                          final isSliding = slideProgress != null;
+                          return ExcludeSemantics(
+                            excluding: isSliding,
+                            child: IgnorePointer(
+                              ignoring: isSliding,
+                              child: Opacity(
+                                opacity: isSliding ? 0.0 : 1.0,
+                                child: child,
+                              ),
+                            ),
+                          );
+                        },
+                        child: KeyedSubtree(
+                          key: _pillKey,
+                          child: CoinPill(
+                            amount: displayedCoins,
+                            energyCurrent: displayedEnergyCurrent,
+                            energyMax: profile.energy?.max ??
+                                ref.watch(economyConfigProvider).energy.max,
+                            coinTargetKey: _coinTargetKey,
+                            energyTargetKey: _energyTargetKey,
+                            coinPulseSeq: pendingReward.coinPulseSeq,
+                            energyPulseSeq: pendingReward.energyPulseSeq,
+                            onCoinTap: () => _openStoreTab(ref, StoreTab.coins),
+                            onEnergyTap: () =>
+                                _openStoreTab(ref, StoreTab.energy),
+                          ),
+                        ),
                       ),
 
                       const SizedBox(width: AppDimens.space8),
 
-                      // Ayarlar İkon Butonu: Ayarlar ekranına geçiş
-                      AppIconButton(
-                        key: const Key('settings_button'),
-                        icon: AppIcons.settings,
-                        semanticLabel: AppStrings.settings,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const SettingsScreen(),
+                      // Ayarlar İkon Butonu: Kayma geçişinin ikinci yarısında yumuşakça görünür
+                      ValueListenableBuilder<double?>(
+                        valueListenable: _targetRegistry!.pillSlideProgress,
+                        builder: (context, slideProgress, child) {
+                          if (slideProgress == null) return child!;
+                          final opacity =
+                              ((slideProgress - 0.55) / 0.45).clamp(0.0, 1.0);
+                          return IgnorePointer(
+                            ignoring: opacity < 0.9,
+                            child: Opacity(
+                              opacity: opacity,
+                              child: child,
                             ),
                           );
                         },
+                        child: AppIconButton(
+                          key: const Key('settings_button'),
+                          icon: AppIcons.settings,
+                          semanticLabel: AppStrings.settings,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const SettingsScreen(),
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ],
                   ),
