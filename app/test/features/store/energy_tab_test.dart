@@ -11,6 +11,7 @@ import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/app_pressable.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/application/public_profile_provider.dart';
 import 'package:app/features/profile/domain/energy_state.dart';
 import 'package:app/features/store/application/store_notifier.dart';
 import 'package:app/features/store/data/store_api_client.dart';
@@ -431,6 +432,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
             profileProvider.overrideWith(
@@ -485,6 +487,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
             profileProvider.overrideWith(
@@ -532,6 +535,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
             profileProvider.overrideWith(
@@ -583,6 +587,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             adRewardsApiClientProvider
                 .overrideWithValue(_EnergyFullAdRewardsApiClient()),

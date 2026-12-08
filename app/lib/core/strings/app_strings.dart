@@ -783,6 +783,9 @@ abstract final class AppStrings {
   static const String adRewardEnergyLimitToast =
       'Bugünkü ücretsiz enerji hakkın doldu. Yarın tekrar gel!';
   static const String adRewardLoading = 'Reklam yükleniyor...';
+  static const String adRewardVerifying = 'Doğrulanıyor...';
+  static const String adRewardVerifyingPendingInfo =
+      'Ödülün doğrulanınca eklenecek';
   static String adRewardCooldown(int seconds) => 'Bekle: $seconds sn';
   static const String adRewardNotReady =
       'Reklam şu an hazır değil, lütfen biraz sonra tekrar dene.';

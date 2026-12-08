@@ -104,7 +104,7 @@ abstract interface class AdService {
   Future<void> preloadRewarded({required String adUnitId});
 
   /// Ödüllü reklamı gösterir; yalnızca ödül kazanılırsa `true` döner.
-  Future<bool> showRewarded();
+  Future<bool> showRewarded({String? userId, String? customData});
 }
 
 /// Gerçek `google_mobile_ads` ve UMP implementasyonu.
@@ -588,7 +588,7 @@ class GoogleMobileAdsService implements AdService {
   }
 
   @override
-  Future<bool> showRewarded() async {
+  Future<bool> showRewarded({String? userId, String? customData}) async {
     final ad = _rewardedAd;
     if (ad == null) {
       adsLog(
@@ -629,6 +629,16 @@ class GoogleMobileAdsService implements AdService {
     );
 
     try {
+      final hasUserId = userId != null && userId.isNotEmpty;
+      final hasCustomData = customData != null && customData.isNotEmpty;
+      if (hasUserId || hasCustomData) {
+        await ad.setServerSideOptions(
+          ServerSideVerificationOptions(
+            userId: hasUserId ? userId : null,
+            customData: hasCustomData ? customData : null,
+          ),
+        );
+      }
       await ad.show(
         onUserEarnedReward: (ad, reward) {
           earned = true;
@@ -675,6 +685,8 @@ class FakeAdService implements AdService {
   int disposeInMatchBannerCallCount = 0;
   int preloadRewardedCallCount = 0;
   int showRewardedCallCount = 0;
+  String? lastShowUserId;
+  String? lastShowCustomData;
   final List<String> callLog = <String>[];
 
   FakeAdService({
@@ -791,8 +803,10 @@ class FakeAdService implements AdService {
   }
 
   @override
-  Future<bool> showRewarded() async {
+  Future<bool> showRewarded({String? userId, String? customData}) async {
     showRewardedCallCount++;
+    lastShowUserId = userId;
+    lastShowCustomData = customData;
     callLog.add('showRewarded');
     return rewardEarnedOnShow;
   }

@@ -159,6 +159,7 @@ class AdRewardsInfo {
   final int? minViewSeconds;
   final Map<AdPlacement, AdRewardQuota>? placements;
   final AdRewardAmounts amounts;
+  final bool ssvRequired;
 
   const AdRewardsInfo({
     required this.enabled,
@@ -172,6 +173,7 @@ class AdRewardsInfo {
     this.minViewSeconds,
     this.placements,
     this.amounts = const AdRewardAmounts(),
+    this.ssvRequired = false,
   });
 
   const AdRewardsInfo.disabled()
@@ -185,7 +187,8 @@ class AdRewardsInfo {
         totalCap = null,
         minViewSeconds = null,
         placements = null,
-        amounts = const AdRewardAmounts();
+        amounts = const AdRewardAmounts(),
+        ssvRequired = false;
 
   /// Sunucu `placements` alanını döndürdüyse `true` (eski sunucuda `false`).
   bool get isPlacementAware => placements != null;
@@ -290,6 +293,9 @@ class AdRewardsInfo {
         fallbackWallEnergy: parsedEnergyAmount,
         fallbackStoreCoins: parsedCoinsAmount,
       ),
+      ssvRequired: json['ssvRequired'] is bool
+          ? json['ssvRequired'] as bool
+          : false,
     );
   }
 
@@ -307,6 +313,7 @@ class AdRewardsInfo {
     Map<AdPlacement, AdRewardQuota>? placements,
     bool clearPlacements = false,
     AdRewardAmounts? amounts,
+    bool? ssvRequired,
   }) {
     return AdRewardsInfo(
       enabled: enabled ?? this.enabled,
@@ -321,6 +328,7 @@ class AdRewardsInfo {
       minViewSeconds: minViewSeconds ?? this.minViewSeconds,
       placements: clearPlacements ? null : (placements ?? this.placements),
       amounts: amounts ?? this.amounts,
+      ssvRequired: ssvRequired ?? this.ssvRequired,
     );
   }
 
@@ -339,7 +347,8 @@ class AdRewardsInfo {
           totalCap == other.totalCap &&
           minViewSeconds == other.minViewSeconds &&
           mapEquals(placements, other.placements) &&
-          amounts == other.amounts;
+          amounts == other.amounts &&
+          ssvRequired == other.ssvRequired;
 
   @override
   int get hashCode => Object.hash(
@@ -358,5 +367,6 @@ class AdRewardsInfo {
                 placements!.entries.map((e) => Object.hash(e.key, e.value)),
               ),
         amounts,
+        ssvRequired,
       );
 }

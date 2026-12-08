@@ -8,6 +8,7 @@ import 'package:app/core/ads/widgets/rewarded_ad_button.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/application/public_profile_provider.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
 import 'package:app/features/profile/domain/economy_config.dart';
@@ -81,6 +82,7 @@ class _FakeProfileNotifier extends ProfileNotifier {
 
 class _FakeAdRewardsApiClient implements AdRewardsApiClient {
   final List<({String type, String claimId})> calls = [];
+  final List<String> tokenCalls = [];
   AdRewardClaimResult nextResult;
 
   _FakeAdRewardsApiClient(this.nextResult);
@@ -103,6 +105,7 @@ class _FakeAdRewardsApiClient implements AdRewardsApiClient {
     required String token,
     AdRewardKind? rewardKind,
   }) async {
+    tokenCalls.add(token);
     return nextResult;
   }
 
@@ -309,6 +312,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(pendingStore),
@@ -342,8 +346,8 @@ void main() {
           .watchAndClaim('energy');
 
       expect(outcome.status, RewardedClaimOutcomeStatus.granted);
-      expect(api.calls.length, 1);
-      expect(api.calls.first.claimId.length, 24);
+      expect(api.tokenCalls.length, 1);
+      expect(api.tokenCalls.first, 'ad_fake_token_1234');
       expect(pendingStore.saved, isNull);
       expect(container.read(profileProvider).energy?.current, 1);
       expect(container.read(profileProvider).adRewards.energy.remaining, 2);
@@ -359,6 +363,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(pendingStore),
@@ -405,6 +410,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(store),
@@ -438,7 +444,7 @@ void main() {
 
       final savedClaim = await store.load();
       expect(savedClaim, isNotNull);
-      final firstClaimId = savedClaim!.claimId;
+      final firstToken = savedClaim!.token;
 
       api.nextResult = const AdRewardClaimSuccess(
         type: 'coins',
@@ -454,8 +460,8 @@ void main() {
           .read(adRewardControllerProvider.notifier)
           .retryPendingClaim();
 
-      expect(api.calls.length, 2);
-      expect(api.calls[1].claimId, firstClaimId);
+      expect(api.tokenCalls.length, 2);
+      expect(api.tokenCalls[1], firstToken);
       expect(await store.load(), isNull);
       expect(container.read(profileProvider).coins, 115);
     });
@@ -474,6 +480,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(pendingStore),
@@ -702,6 +709,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider

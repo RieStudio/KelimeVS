@@ -22,6 +22,7 @@ import 'package:app/features/game/domain/models.dart';
 import 'package:app/features/game/domain/reward_breakdown.dart';
 import 'package:app/features/game/presentation/match_end_view.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/application/public_profile_provider.dart';
 import 'package:app/features/profile/domain/energy_state.dart';
 import 'package:app/features/store/application/store_notifier.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
@@ -87,7 +88,7 @@ class _FakeAdService implements AdService {
   }
 
   @override
-  Future<bool> showRewarded() async {
+  Future<bool> showRewarded({String? userId, String? customData}) async {
     showRewardedCalls++;
     return rewardEarnedOnShow;
   }
@@ -317,6 +318,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(pendingStore),
@@ -474,6 +476,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(_InMemoryPendingStore()),
@@ -514,6 +517,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(pending),
@@ -551,6 +555,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(_InMemoryPendingStore()),
@@ -632,6 +637,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
           pendingAdClaimStoreProvider.overrideWithValue(store),
@@ -742,6 +748,7 @@ void main() {
       return ProviderScope(
         key: UniqueKey(),
         overrides: [
+          currentUserIdProvider.overrideWithValue('test_uid'),
           activeMatchSessionModeProvider
               .overrideWith(() => _FakeSessionModeNotifier(mode)),
           activeMatchUiStateProvider.overrideWithValue(uiState),
@@ -1071,6 +1078,7 @@ void main() {
       Widget wrap(Widget child) => ProviderScope(
             key: UniqueKey(),
             overrides: [
+              currentUserIdProvider.overrideWithValue('test_uid'),
               adServiceProvider.overrideWithValue(_FakeAdService()),
               adRewardsApiClientProvider
                   .overrideWithValue(_FakePlacementApiClient()),

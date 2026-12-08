@@ -113,6 +113,11 @@ class AdRewardClaimTooEarly extends AdRewardClaimResult {
   const AdRewardClaimTooEarly({required this.retryAfterSeconds});
 }
 
+class AdRewardClaimSsvPending extends AdRewardClaimResult {
+  final int retryAfterSeconds;
+  const AdRewardClaimSsvPending({this.retryAfterSeconds = 2});
+}
+
 class AdRewardClaimTooSoon extends AdRewardClaimResult {
   final int retryAfterSeconds;
   final int? nextClaimAtMs;
@@ -394,6 +399,11 @@ class HttpAdRewardsApiClient implements AdRewardsApiClient {
       if (response.statusCode == 410 || errorCode == 'account_deleted') {
         _onAccountDeleted?.call();
         return const AdRewardClaimAccountDeleted();
+      }
+      if (errorCode == 'ssv_pending') {
+        return AdRewardClaimSsvPending(
+          retryAfterSeconds: (errMap['retryAfterSeconds'] as num?)?.toInt() ?? 2,
+        );
       }
       if (errorCode == 'energy_full' ||
           (response.statusCode == 409 && errorCode != 'already_claimed')) {

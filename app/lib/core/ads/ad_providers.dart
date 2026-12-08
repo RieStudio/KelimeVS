@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/auth/application/auth_notifier.dart';
 import '../../features/online/data/auth_token_provider.dart';
 import '../../features/profile/application/profile_notifier.dart';
+import '../../features/profile/application/public_profile_provider.dart';
 import '../../features/store/application/store_notifier.dart';
 import '../config/ad_config.dart';
 import '../network/network_status_provider.dart';
@@ -110,6 +111,7 @@ final adConsentProvider = NotifierProvider<AdConsentNotifier, AdConsentState>(
 
 enum RewardedClaimOutcomeStatus {
   granted,
+  pending,
   dismissed,
   notReady,
   energyFull,
@@ -401,43 +403,21 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       );
     }
 
+    final uid = ref.read(currentUserIdProvider);
+    if (uid == null || uid.trim().isEmpty) {
+      adsLog('rewarded show skipped reason=missingUid');
+      return const RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.error,
+        message: AppStrings.adRewardGenericError,
+      );
+    }
+
     state = state.copyWith(isClaiming: true);
     try {
       final api = ref.read(adRewardsApiClientProvider);
       final pendingStore = ref.read(pendingAdClaimStoreProvider);
 
-      // Eski sunucu uyumu: `placements` yoksa doğrudan `{ type, claimId }` akışını kullan.
-      if (!adRewards.isPlacementAware) {
-        final legacyType =
-            placement == AdPlacement.wallEnergy ? 'energy' : 'coins';
-        final claimId = generateSecureAdClaimId();
-        final earned = await service.showRewarded();
-        if (!earned) {
-          return const RewardedClaimOutcome(
-            status: RewardedClaimOutcomeStatus.dismissed,
-            message: AppStrings.adRewardDismissed,
-          );
-        }
-
-        await pendingStore.save(
-          PendingAdClaim(
-            type: legacyType,
-            claimId: claimId,
-            createdAtMs: _nowMs(),
-          ),
-        );
-
-        final result = await api.claimReward(type: legacyType, claimId: claimId);
-        return await _handleClaimResult(
-          result,
-          pendingStore,
-          fallbackType: legacyType,
-          fallbackPlacement: placement,
-          fallbackRewardKind: rewardKind,
-        );
-      }
-
-      // Yeni yer bazlı akış: 1) /ads/start -> token
+      // Yer bazlı SSV akışı: 1) /ads/start -> token
       final startResult = await api.startSession(
         placement: placement,
         matchId: matchId,
@@ -446,7 +426,10 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
 
       switch (startResult) {
         case AdStartSessionSuccess(:final token, :final expiresAtMs):
-          final earned = await service.showRewarded();
+          final earned = await service.showRewarded(
+            userId: uid.trim(),
+            customData: token,
+          );
           if (!earned) {
             return const RewardedClaimOutcome(
               status: RewardedClaimOutcomeStatus.dismissed,
@@ -464,18 +447,11 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
             ),
           );
 
-          var claimResult = await api.claimWithToken(
+          final claimResult = await _claimTokenWithRetries(
+            api,
             token: token,
             rewardKind: rewardKind,
           );
-          if (claimResult case AdRewardClaimTooEarly(:final retryAfterSeconds)) {
-            final waitSec = math.max(1, math.min(retryAfterSeconds, 30));
-            await _wait(Duration(seconds: waitSec));
-            claimResult = await api.claimWithToken(
-              token: token,
-              rewardKind: rewardKind,
-            );
-          }
 
           return await _handleClaimResult(
             claimResult,
@@ -553,6 +529,42 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     }
   }
 
+  Future<AdRewardClaimResult> _claimTokenWithRetries(
+    AdRewardsApiClient api, {
+    required String token,
+    AdRewardKind? rewardKind,
+    int maxSsvPendingRetries = 4,
+  }) async {
+    var tooEarlyRetries = 0;
+    var ssvPendingRetries = 0;
+
+    while (true) {
+      final result = await api.claimWithToken(
+        token: token,
+        rewardKind: rewardKind,
+      );
+
+      if (result case AdRewardClaimTooEarly(:final retryAfterSeconds)) {
+        if (tooEarlyRetries < 1) {
+          tooEarlyRetries++;
+          final waitSec = math.max(1, math.min(retryAfterSeconds, 30));
+          await _wait(Duration(seconds: waitSec));
+          continue;
+        }
+      } else if (result case AdRewardClaimSsvPending(:final retryAfterSeconds)) {
+        if (ssvPendingRetries < maxSsvPendingRetries) {
+          ssvPendingRetries++;
+          final waitSec = (retryAfterSeconds > 0 ? retryAfterSeconds : 2)
+              .clamp(1, 10);
+          await _wait(Duration(seconds: waitSec));
+          continue;
+        }
+      }
+
+      return result;
+    }
+  }
+
   Future<void> retryPendingClaim() async {
     if (_isRetryingPending || !_isAdsEnabled) return;
     if (ref.read(networkStatusProvider).status == NetworkStatus.offline) return;
@@ -566,41 +578,29 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       return;
     }
 
+    if (!pending.isTokenClaim) {
+      // Eski {type, claimId} yolu kapatıldığı için artık yeniden denenmez.
+      await pendingStore.clear();
+      return;
+    }
+
     _isRetryingPending = true;
     try {
       final api = ref.read(adRewardsApiClientProvider);
-      if (pending.isTokenClaim) {
-        var result = await api.claimWithToken(
-          token: pending.token!,
-          rewardKind: pending.rewardKind,
-        );
-        if (result case AdRewardClaimTooEarly(:final retryAfterSeconds)) {
-          final waitSec = math.max(1, math.min(retryAfterSeconds, 30));
-          await _wait(Duration(seconds: waitSec));
-          result = await api.claimWithToken(
-            token: pending.token!,
-            rewardKind: pending.rewardKind,
-          );
-        }
-        await _handleClaimResult(
-          result,
-          pendingStore,
-          fallbackType:
-              pending.placement == AdPlacement.wallEnergy ? 'energy' : 'coins',
-          fallbackPlacement: pending.placement,
-          fallbackRewardKind: pending.rewardKind,
-        );
-      } else {
-        final result = await api.claimReward(
-          type: pending.type,
-          claimId: pending.claimId,
-        );
-        await _handleClaimResult(
-          result,
-          pendingStore,
-          fallbackType: pending.type,
-        );
-      }
+      final result = await _claimTokenWithRetries(
+        api,
+        token: pending.token!,
+        rewardKind: pending.rewardKind,
+        maxSsvPendingRetries: 0,
+      );
+      await _handleClaimResult(
+        result,
+        pendingStore,
+        fallbackType:
+            pending.placement == AdPlacement.wallEnergy ? 'energy' : 'coins',
+        fallbackPlacement: pending.placement,
+        fallbackRewardKind: pending.rewardKind,
+      );
     } finally {
       _isRetryingPending = false;
     }
@@ -714,6 +714,13 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
           message: message,
           coinsAdded: coinsAdded,
           energyAdded: energyAdded,
+        );
+
+      case AdRewardClaimSsvPending():
+        // Token PendingAdClaimStore'da korunur; arka plan retryPendingClaim tamamlar.
+        return const RewardedClaimOutcome(
+          status: RewardedClaimOutcomeStatus.pending,
+          message: AppStrings.adRewardVerifyingPendingInfo,
         );
 
       case AdRewardClaimTooEarly():

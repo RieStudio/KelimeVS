@@ -156,6 +156,8 @@ class _RewardedAdActionButtonState extends State<RewardedAdActionButton> {
       displayText = showPlacementRedTimer
           ? _formatMinutesSeconds(placementCooldownSec)
           : AppStrings.adRewardCooldown(cooldownSec);
+    } else if (widget.isClaiming) {
+      displayText = AppStrings.adRewardVerifying;
     } else if (isLoading) {
       displayText = AppStrings.adRewardLoading;
     } else {
