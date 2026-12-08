@@ -288,7 +288,6 @@ export abstract class MatchEngine {
       ...state.lastSubmitTimes,
       [playerId]: nowMs,
     };
-    const updatedTurnAttempts = state.currentTurnAttempts + 1;
 
     const question = state.currentQuestion!;
     const matcher = new AnswerMatcher(question);
@@ -296,6 +295,7 @@ export abstract class MatchEngine {
 
     switch (matchResult.type) {
       case 'correct': {
+        const updatedTurnAttempts = state.currentTurnAttempts + 1;
         const attempt: TurnAttempt = {
           playerId,
           rawInput: sanitizedInput,
@@ -375,7 +375,6 @@ export abstract class MatchEngine {
         const nextState: MatchState = {
           ...state,
           currentRoundAttempts: [...state.currentRoundAttempts, attempt],
-          currentTurnAttempts: updatedTurnAttempts,
           lastSubmitTimes: updatedLastSubmitTimes,
         };
 
@@ -392,6 +391,7 @@ export abstract class MatchEngine {
       }
 
       case 'wrong': {
+        const updatedTurnAttempts = state.currentTurnAttempts + 1;
         const unusedAliases = question.answers
           .filter((a) => !state.usedAnswerIds.has(a.id))
           .map((a) => a.aliases);
@@ -440,7 +440,6 @@ export abstract class MatchEngine {
         const nextState: MatchState = {
           ...state,
           currentRoundAttempts: [...state.currentRoundAttempts, attempt],
-          currentTurnAttempts: updatedTurnAttempts,
           lastSubmitTimes: updatedLastSubmitTimes,
         };
 

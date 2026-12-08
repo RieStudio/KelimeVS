@@ -1,9 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   MatchEngine,
+  normalize,
+  visibleAttempts,
   type MatchConfig,
   type MatchState,
   type Question,
+  type RoundRecord,
 } from './engine';
 import {
   parseMatchRoomMessage,
@@ -23,6 +26,7 @@ import {
   deserializeMatchState,
   filterStateForPlayer,
   serializeMatchState,
+  toClientAttempt,
   type SerializedMatchState,
 } from './storage';
 import type { MatchRewardOutcome, SpendCoinsResult } from './userProfile';
@@ -494,7 +498,36 @@ export class MatchRoom extends DurableObject<Env> {
           const fb: ClientFeedbackMessage = { t: 'feedback', kind: 'nearMiss' };
           this.sendToUid(uid, JSON.stringify(fb));
         } else if (e.type === 'AlreadySaid') {
-          const fb: ClientFeedbackMessage = { t: 'feedback', kind: 'alreadySaid' };
+          const starterIndex = res.state.totalRoundsPlayed % 2;
+          const currentRecord: RoundRecord = {
+            questionId: res.state.currentQuestion?.id ?? '',
+            starterPlayerId: res.state.playerIds[starterIndex],
+            attempts: res.state.currentRoundAttempts,
+            winnerId: res.state.winnerId,
+            reason: 'timeout',
+          };
+          const visible = visibleAttempts(
+            currentRecord,
+            uid,
+            res.state.phase === 'roundActive'
+          );
+          const targetAnswerId =
+            res.state.currentQuestion?.answers.find(
+              (ans) => ans.display === e.answerDisplay
+            )?.id ?? normalize(e.answerDisplay);
+          const matchedCorrect = visible.find(
+            (a) => a.resultType === 'correct' && a.answerId === targetAnswerId
+          );
+          const fb: ClientFeedbackMessage = matchedCorrect
+            ? {
+                t: 'feedback',
+                kind: 'alreadySaid',
+                answerDisplay: toClientAttempt({
+                  attempt: matchedCorrect,
+                  viewerUid: uid,
+                }).text,
+              }
+            : { t: 'feedback', kind: 'alreadySaid' };
           this.sendToUid(uid, JSON.stringify(fb));
         } else if (e.type === 'Ignored') {
           const fb: ClientFeedbackMessage = { t: 'feedback', kind: 'ignored', reason: e.reason };

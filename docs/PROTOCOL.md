@@ -355,9 +355,11 @@ Yalnızca cevabı gönderen oyuncuya iletilir:
 {
   "t": "feedback",
   "kind": "wrong" | "nearMiss" | "alreadySaid" | "ignored",
-  "reason": "cooldown" | "not_your_turn" | "empty" | "limit_exceeded" | "round_not_active"
+  "reason": "cooldown" | "not_your_turn" | "empty" | "limit_exceeded" | "round_not_active",
+  "answerDisplay": "Ankara"
 }
 ```
+- `answerDisplay`: (opsiyonel string) Yalnızca `kind === "alreadySaid"` durumunda ve eşleşen doğru cevap gönderenin görünür denemeleri arasında yer alıyorsa eklenir. İstemcinin tahtada o balon için gördüğü metinle (`attempts[].text`, rakibe aitse maskeleme dâhil) birebir aynıdır; görünür bir eşleşme yoksa alan gönderilmez. Eski istemciler bu alanı yoksayar.
 
 #### Maç Sonu ve Özet (`final`)
 Maç sonuçlandığında her iki oyuncuya gönderilir. Maç detay ekranı ve geçmiş kaydı için tüm turların ve denemelerin sansürsüz dökümünü içerir:

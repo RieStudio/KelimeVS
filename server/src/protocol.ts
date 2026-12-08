@@ -171,6 +171,7 @@ export interface ClientFeedbackMessage {
   readonly t: 'feedback';
   readonly kind: 'wrong' | 'alreadySaid' | 'nearMiss' | 'ignored';
   readonly reason?: string;
+  readonly answerDisplay?: string;
 }
 
 export interface ClientVoidedMessage {
