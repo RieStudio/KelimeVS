@@ -17,12 +17,14 @@ import '../../../../core/widgets/player_avatar.dart';
 import '../../../../core/widgets/result_badge.dart';
 import '../../game/application/match_providers.dart';
 import '../../game/application/objection_provider.dart';
+import '../../game/data/objection_api_client.dart';
 import '../../game/domain/attempt_text_sanitizer.dart';
 import '../../game/domain/bot/bot_profile_generator.dart';
 import '../../game/domain/history/match_history_entry.dart';
 import '../../game/domain/match/match_events.dart';
 import '../../game/domain/match/match_state.dart';
 import '../../game/domain/objection/objection.dart';
+import '../../game/domain/objection/suggestion_validator.dart';
 import '../../game/domain/text_filter.dart';
 
 enum RoundResultStatus {
@@ -57,6 +59,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
   final Set<int> _expandedRounds = {};
   final Map<int, int> _selectedAttempts = {};
   final Set<ObjectionKey> _localObjections = {};
+  final Set<ObjectionKey> _submittingKeys = {};
 
   static RoundResultStatus _getRoundStatus(RoundRecord round) {
     if (round.reason == RoundEndReason.forfeit) {
@@ -71,13 +74,20 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
     return RoundResultStatus.draw;
   }
 
+  static String _attemptWordForObjection(TurnAttempt attempt) {
+    final source = attempt.resultType == AttemptResultType.correct
+        ? (attempt.displayText ?? attempt.rawInput)
+        : attempt.rawInput;
+    return AttemptTextSanitizer.sanitize(source);
+  }
+
   int? _getSelectedAttempt(int roundIndex, RoundRecord round) {
     if (_selectedAttempts.containsKey(roundIndex)) {
       final selected = _selectedAttempts[roundIndex];
       if (selected != null &&
           selected >= 0 &&
           selected < round.attempts.length &&
-          AttemptTextSanitizer.sanitize(round.attempts[selected].rawInput).isNotEmpty) {
+          _attemptWordForObjection(round.attempts[selected]).isNotEmpty) {
         return selected;
       }
     }
@@ -103,33 +113,126 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
     });
   }
 
-  Future<void> _submitObjection(
-    int roundIndex,
-    int attemptIndex,
-    String rawInput,
-  ) async {
-    final objection = Objection(
-      matchId: widget.match.id,
-      roundIndex: roundIndex,
-      attemptIndex: attemptIndex,
-      rawInput: rawInput,
-      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+  void _showFeedbackSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: AppTextStyles.bodyText.copyWith(
+            color: AppColors.card,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        backgroundColor: isError ? AppColors.dangerText : AppColors.ink,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<ObjectionSubmitResult> _submitObjection({
+    required String questionId,
+    required String word,
+    required ObjectionType type,
+    bool showSnackBarOnError = true,
+  }) async {
+    final cleanedQuestionId = questionId.trim();
+    final cleanedWord = word.trim();
+    if (cleanedQuestionId.isEmpty || cleanedWord.isEmpty) {
+      return const ObjectionSubmitError(AppStrings.objectionNetworkError);
+    }
+
+    final key = ObjectionKey.fromRaw(
+      questionId: cleanedQuestionId,
+      word: cleanedWord,
+      type: type,
     );
 
-    final repo = ref.read(objectionRepositoryProvider);
-    await repo.add(objection);
+    if (_submittingKeys.contains(key)) {
+      return const ObjectionSubmitError(AppStrings.objectionNetworkError);
+    }
 
     setState(() {
-      _localObjections.add(objection.key);
+      _submittingKeys.add(key);
     });
 
-    ref.invalidate(matchObjectionsProvider(widget.match.id));
+    try {
+      final apiClient = ref.read(objectionApiClientProvider);
+      final result = await apiClient.submitObjection(
+        questionId: cleanedQuestionId,
+        word: cleanedWord,
+        type: type,
+      );
+
+      if (result is ObjectionSubmitSuccess) {
+        final objection = Objection(
+          questionId: cleanedQuestionId,
+          word: cleanedWord,
+          type: type,
+          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
+        final repo = ref.read(objectionRepositoryProvider);
+        await repo.add(objection);
+
+        if (mounted) {
+          setState(() {
+            _localObjections.add(objection.key);
+          });
+        }
+        ref.invalidate(submittedObjectionsProvider);
+        _showFeedbackSnackBar(AppStrings.objectionThanks);
+      } else if (result is ObjectionSubmitError && showSnackBarOnError) {
+        _showFeedbackSnackBar(result.message, isError: true);
+      }
+
+      return result;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _submittingKeys.remove(key);
+        });
+      }
+    }
+  }
+
+  Future<void> _openSuggestionSheet({
+    required String questionId,
+    required String questionText,
+    required Set<ObjectionKey> allObjections,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return _SuggestionSheetContent(
+          questionId: questionId,
+          questionText: questionText,
+          isAlreadySubmitted: (key) =>
+              allObjections.contains(key) || _localObjections.contains(key),
+          onSubmit: (word) => _submitObjection(
+            questionId: questionId,
+            word: word,
+            type: ObjectionType.suggestion,
+            showSnackBarOnError: false,
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final textFilter = ref.watch(textFilterProvider);
-    final objectionsAsync = ref.watch(matchObjectionsProvider(widget.match.id));
+    final objectionsAsync = ref.watch(submittedObjectionsProvider);
     final savedObjections = objectionsAsync.asData?.value ?? const <ObjectionKey>{};
     final allObjections = {...savedObjections, ..._localObjections};
 
@@ -460,10 +563,13 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
         break;
     }
 
+    final questionId = round.questionId.trim();
+    final hasQuestionId = questionId.isNotEmpty;
+
     final attempts = round.attempts;
     final validAttemptIndices = <int>[];
     for (int j = 0; j < attempts.length; j++) {
-      if (AttemptTextSanitizer.sanitize(attempts[j].rawInput).isNotEmpty) {
+      if (_attemptWordForObjection(attempts[j]).isNotEmpty) {
         validAttemptIndices.add(j);
       }
     }
@@ -471,18 +577,37 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
     final TurnAttempt? selectedAttempt = (selectedAttemptIndex != null &&
             selectedAttemptIndex >= 0 &&
             selectedAttemptIndex < attempts.length &&
-            AttemptTextSanitizer.sanitize(attempts[selectedAttemptIndex].rawInput).isNotEmpty)
+            _attemptWordForObjection(attempts[selectedAttemptIndex]).isNotEmpty)
         ? attempts[selectedAttemptIndex]
         : null;
 
-    final isObjected = selectedAttemptIndex != null &&
-        allObjections.contains(
-          ObjectionKey(
-            matchId: widget.match.id,
-            roundIndex: roundIndex,
-            attemptIndex: selectedAttemptIndex,
-          ),
+    final ObjectionKey? selectedObjectionKey;
+    if (selectedAttempt != null && hasQuestionId) {
+      final word = _attemptWordForObjection(selectedAttempt);
+      if (selectedAttempt.resultType == AttemptResultType.correct) {
+        selectedObjectionKey = ObjectionKey.fromRaw(
+          questionId: questionId,
+          word: word,
+          type: ObjectionType.typoInAnswer,
         );
+      } else if (selectedAttempt.resultType == AttemptResultType.wrong ||
+          selectedAttempt.resultType == AttemptResultType.nearMiss) {
+        selectedObjectionKey = ObjectionKey.fromRaw(
+          questionId: questionId,
+          word: word,
+          type: ObjectionType.shouldAccept,
+        );
+      } else {
+        selectedObjectionKey = null;
+      }
+    } else {
+      selectedObjectionKey = null;
+    }
+
+    final isObjected =
+        selectedObjectionKey != null && allObjections.contains(selectedObjectionKey);
+    final isSubmitting =
+        selectedObjectionKey != null && _submittingKeys.contains(selectedObjectionKey);
 
     return Semantics(
       label: '${AppStrings.roundUpperPrefix}${roundIndex + 1}, $semanticStatus, $questionText',
@@ -594,6 +719,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                           attemptIndex: validAttemptIndices[i],
                           attempt: attempts[validAttemptIndices[i]],
                           isSelected: validAttemptIndices[i] == selectedAttemptIndex,
+                          hasQuestionId: hasQuestionId,
                           textFilter: textFilter,
                           showTail: i == 0 ||
                               attempts[validAttemptIndices[i - 1]].playerId !=
@@ -601,17 +727,63 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                         ),
                       ],
 
-                      // İtiraz Kutusu (Varsa seçili reddedilen cevap için)
+                      // İtiraz / Yazım Hatası Kutusu (Seçili cevap için)
                       if (selectedAttempt != null) ...[
                         const SizedBox(height: AppDimens.space12),
                         _buildObjectionBox(
-                          roundIndex: roundIndex,
-                          attemptIndex: selectedAttemptIndex!,
+                          questionId: questionId,
+                          hasQuestionId: hasQuestionId,
                           attempt: selectedAttempt,
                           isObjected: isObjected,
+                          isSubmitting: isSubmitting,
                           textFilter: textFilter,
                         ),
                       ],
+                    ],
+
+                    // C) Soru Kartı: "Bir önerim var" eylemi (questionId varsa)
+                    if (hasQuestionId) ...[
+                      const SizedBox(height: AppDimens.space12),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Semantics(
+                          button: true,
+                          label: AppStrings.suggestionAction,
+                          child: InkWell(
+                            onTap: () => _openSuggestionSheet(
+                              questionId: questionId,
+                              questionText: questionText,
+                              allObjections: allObjections,
+                            ),
+                            borderRadius: AppDimens.borderRadiusBadge,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppDimens.space10,
+                                vertical: AppDimens.space6,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const AppIcon(
+                                    AppIcons.lightbulb,
+                                    size: 15,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: AppDimens.space6),
+                                  Text(
+                                    AppStrings.suggestionAction,
+                                    style: AppTextStyles.secondaryText.copyWith(
+                                      color: AppColors.primary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -628,19 +800,20 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
     required int attemptIndex,
     required TurnAttempt attempt,
     required bool isSelected,
+    required bool hasQuestionId,
     required TextFilter textFilter,
     bool showTail = true,
   }) {
     final isMe = attempt.playerId == 'me';
-    final isRejected = attempt.resultType != AttemptResultType.correct;
-    final textSource = attempt.resultType == AttemptResultType.correct
-        ? (attempt.displayText ?? attempt.rawInput)
-        : attempt.rawInput;
-    final sanitizedInput = AttemptTextSanitizer.sanitize(textSource);
+    final isCorrect = attempt.resultType == AttemptResultType.correct;
+    final isRejected = !isCorrect;
+    final sanitizedInput = _attemptWordForObjection(attempt);
     final displayText = textFilter.apply(sanitizedInput);
 
-    // Sadece kendi reddedilen ve boş olmayan cevaplarıma dokununca seçim aktifleşir
-    final canSelect = isMe && isRejected && sanitizedInput.isNotEmpty;
+    // A) Tüm doğru cevaplar (rakip dahil) questionId varsa seçilebilir
+    // B) Kendi reddedilen cevaplarım seçilebilir
+    final canSelect = sanitizedInput.isNotEmpty &&
+        ((isCorrect && hasQuestionId) || (isMe && isRejected));
 
     return AnswerBubble(
       text: displayText,
@@ -659,10 +832,11 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
   }
 
   Widget _buildObjectionBox({
-    required int roundIndex,
-    required int attemptIndex,
+    required String questionId,
+    required bool hasQuestionId,
     required TurnAttempt attempt,
     required bool isObjected,
+    required bool isSubmitting,
     required TextFilter textFilter,
   }) {
     // 1. Zaten söylenmiş cevap (itiraz linki yok)
@@ -691,7 +865,90 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
       );
     }
 
-    // 2. wrong veya nearMiss: İtiraz gönderildi ya da itiraz linki
+    // questionId yoksa A ve B eylemleri gizlenir
+    if (!hasQuestionId) {
+      return const SizedBox.shrink();
+    }
+
+    final targetWord = _attemptWordForObjection(attempt);
+
+    // 2. A) Doğru cevap balonu: yazım hatası bildirimi (typo_in_answer)
+    if (attempt.resultType == AttemptResultType.correct) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.space16,
+          vertical: AppDimens.space6,
+        ),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: AppDimens.borderRadiusAlertBox,
+          border: Border.all(
+            color: AppColors.mint,
+            width: AppDimens.borderThin,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                AppStrings.typoInAnswerPrompt,
+                style: AppTextStyles.bodyText.copyWith(
+                  color: AppColors.ink,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppDimens.space10),
+            if (isObjected)
+              Text(
+                AppStrings.objectionSent,
+                style: AppTextStyles.bodyText.copyWith(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              )
+            else
+              Semantics(
+                button: true,
+                label: AppStrings.reportTypoAction,
+                child: InkWell(
+                  onTap: isSubmitting
+                      ? null
+                      : () => _submitObjection(
+                            questionId: questionId,
+                            word: targetWord,
+                            type: ObjectionType.typoInAnswer,
+                          ),
+                  borderRadius: AppDimens.borderRadiusBadge,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppDimens.minTouchTarget,
+                      minWidth: 48,
+                    ),
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        AppStrings.reportTypoAction,
+                        style: AppTextStyles.bodyText.copyWith(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    // 3. B) wrong veya nearMiss: "Bu doğru sayılmalıydı" (should_accept)
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
@@ -730,13 +987,15 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
           else
             Semantics(
               button: true,
-              label: AppStrings.appeal,
+              label: AppStrings.shouldAcceptAction,
               child: InkWell(
-                onTap: () => _submitObjection(
-                  roundIndex,
-                  attemptIndex,
-                  attempt.rawInput,
-                ),
+                onTap: isSubmitting
+                    ? null
+                    : () => _submitObjection(
+                          questionId: questionId,
+                          word: targetWord,
+                          type: ObjectionType.shouldAccept,
+                        ),
                 borderRadius: AppDimens.borderRadiusBadge,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -747,11 +1006,11 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
-                      AppStrings.appeal,
+                      AppStrings.shouldAcceptAction,
                       style: AppTextStyles.bodyText.copyWith(
                         color: AppColors.dangerText,
                         fontWeight: FontWeight.w800,
-                        fontSize: 14,
+                        fontSize: 13,
                         decoration: TextDecoration.underline,
                       ),
                     ),
@@ -759,6 +1018,207 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SuggestionSheetContent extends StatefulWidget {
+  final String questionId;
+  final String questionText;
+  final bool Function(ObjectionKey key) isAlreadySubmitted;
+  final Future<ObjectionSubmitResult> Function(String word) onSubmit;
+
+  const _SuggestionSheetContent({
+    required this.questionId,
+    required this.questionText,
+    required this.isAlreadySubmitted,
+    required this.onSubmit,
+  });
+
+  @override
+  State<_SuggestionSheetContent> createState() => _SuggestionSheetContentState();
+}
+
+class _SuggestionSheetContentState extends State<_SuggestionSheetContent> {
+  final TextEditingController _controller = TextEditingController();
+  String? _errorText;
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
+    final validation = SuggestionValidator.validate(_controller.text);
+    if (!validation.isValid) {
+      setState(() {
+        _errorText = validation.errorMessage;
+      });
+      return;
+    }
+
+    final cleanedWord = validation.cleanedWord!;
+    final key = ObjectionKey.fromRaw(
+      questionId: widget.questionId,
+      word: cleanedWord,
+      type: ObjectionType.suggestion,
+    );
+
+    if (widget.isAlreadySubmitted(key)) {
+      setState(() {
+        _errorText = AppStrings.objectionAlreadySentError;
+      });
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    final result = await widget.onSubmit(cleanedWord);
+    if (!mounted) return;
+
+    if (result is ObjectionSubmitSuccess) {
+      Navigator.of(context).pop();
+    } else if (result is ObjectionSubmitError) {
+      setState(() {
+        _isSubmitting = false;
+        _errorText = result.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppDimens.space20,
+        AppDimens.space16,
+        AppDimens.space20,
+        AppDimens.space20 + bottomInset,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const AppIcon(
+                AppIcons.lightbulb,
+                size: 20,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: AppDimens.space8),
+              Expanded(
+                child: Text(
+                  AppStrings.suggestionAction,
+                  style: AppTextStyles.screenTitle.copyWith(fontSize: 18),
+                ),
+              ),
+              IconButton(
+                onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+                icon: const AppIcon(
+                  AppIcons.close,
+                  size: 18,
+                  color: AppColors.muted,
+                ),
+                tooltip: AppStrings.close,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimens.space4),
+          Text(
+            widget.questionText,
+            style: AppTextStyles.secondaryText.copyWith(
+              fontSize: 13,
+              color: AppColors.muted,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: AppDimens.space12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            enabled: !_isSubmitting,
+            maxLines: 1,
+            maxLength: SuggestionValidator.maxLength,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _handleSubmit(),
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() {
+                  _errorText = null;
+                });
+              }
+            },
+            decoration: InputDecoration(
+              hintText: AppStrings.suggestionHint,
+              hintStyle: AppTextStyles.secondaryText.copyWith(
+                color: AppColors.muted,
+                fontSize: 14,
+              ),
+              filled: true,
+              fillColor: AppColors.surface,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppDimens.space14,
+                vertical: AppDimens.space12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: AppDimens.borderRadiusAlertBox,
+                borderSide: const BorderSide(
+                  color: AppColors.mint,
+                  width: AppDimens.borderThin,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: AppDimens.borderRadiusAlertBox,
+                borderSide: const BorderSide(
+                  color: AppColors.mint,
+                  width: AppDimens.borderThin,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: AppDimens.borderRadiusAlertBox,
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                  width: AppDimens.borderThick,
+                ),
+              ),
+              errorText: _errorText,
+            ),
+          ),
+          const SizedBox(height: AppDimens.space12),
+          ElevatedButton(
+            onPressed: _isSubmitting ? null : _handleSubmit,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.card,
+              padding: const EdgeInsets.symmetric(
+                vertical: AppDimens.space12,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppDimens.borderRadiusAlertBox,
+              ),
+              elevation: 0,
+            ),
+            child: Text(
+              AppStrings.suggestionSubmit,
+              style: AppTextStyles.bodyText.copyWith(
+                color: AppColors.card,
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
+            ),
+          ),
         ],
       ),
     );

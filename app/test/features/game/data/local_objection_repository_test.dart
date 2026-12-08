@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:app/features/game/data/local_match_history_repository.dart';
 import 'package:app/features/game/data/local_objection_repository.dart';
-import 'package:app/features/game/domain/history/match_history_entry.dart';
+import 'package:app/features/game/data/objection_api_client.dart';
 import 'package:app/features/game/domain/objection/objection.dart';
+import 'package:app/features/game/domain/objection/suggestion_validator.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -17,173 +17,121 @@ void main() {
     objectionRepo = LocalObjectionRepository(prefs: prefs);
   });
 
-  group('LocalObjectionRepository', () {
+  group('LocalObjectionRepository (kimliksiz model)', () {
     test('1. Başlangıçta kayıtlı itiraz yoksa boş set döner', () async {
-      final objections = await objectionRepo.loadForMatch('match_1');
+      final objections = await objectionRepo.loadAllKeys();
       expect(objections, isEmpty);
     });
 
-    test('2. İtiraz eklendiğinde loadForMatch ile doğru ObjectionKey döner', () async {
+    test('2. İtiraz eklendiğinde (questionId, normalizedWord, type) anahtarı döner', () async {
       final obj = Objection(
-        matchId: 'match_1',
-        roundIndex: 0,
-        attemptIndex: 2,
-        rawInput: 'elma',
+        questionId: 'q_1',
+        word: 'İstanbul',
+        type: ObjectionType.shouldAccept,
         createdAtMs: 123456789,
       );
 
       await objectionRepo.add(obj);
 
-      final result = await objectionRepo.loadForMatch('match_1');
+      final result = await objectionRepo.loadAllKeys();
       expect(result.length, 1);
       expect(
         result.first,
-        equals(const ObjectionKey(matchId: 'match_1', roundIndex: 0, attemptIndex: 2)),
+        equals(
+          ObjectionKey.fromRaw(
+            questionId: 'q_1',
+            word: 'istanbul',
+            type: ObjectionType.shouldAccept,
+          ),
+        ),
       );
     });
 
-    test('3. Aynı (roundIndex, attemptIndex) için ikinci itiraz eklenmez (tekillik)', () async {
-      final obj1 = Objection(
-        matchId: 'match_1',
-        roundIndex: 1,
-        attemptIndex: 3,
-        rawInput: 'armut',
+    test('3. Aynı (questionId, normalizedWord, type) ikinci kez eklenmez (tekillik)', () async {
+      await objectionRepo.add(Objection(
+        questionId: 'q_1',
+        word: 'Çilek',
+        type: ObjectionType.suggestion,
         createdAtMs: 1000,
-      );
-      final obj2 = Objection(
-        matchId: 'match_1',
-        roundIndex: 1,
-        attemptIndex: 3,
-        rawInput: 'armut 2',
+      ));
+      await objectionRepo.add(Objection(
+        questionId: 'q_1',
+        word: '  cilek ',
+        type: ObjectionType.suggestion,
         createdAtMs: 2000,
-      );
+      ));
 
-      await objectionRepo.add(obj1);
-      await objectionRepo.add(obj2);
-
-      final result = await objectionRepo.loadForMatch('match_1');
+      final result = await objectionRepo.loadAllKeys();
       expect(result.length, 1);
     });
 
-    test('4. Farklı maçların itirazları birbirine karışmaz', () async {
+    test('4. Farklı türler aynı kelime için ayrı anahtar oluşturur', () async {
       await objectionRepo.add(Objection(
-        matchId: 'match_A',
-        roundIndex: 0,
-        attemptIndex: 1,
-        rawInput: 'kiraz',
+        questionId: 'q_1',
+        word: 'Ankara',
+        type: ObjectionType.typoInAnswer,
         createdAtMs: 100,
       ));
       await objectionRepo.add(Objection(
-        matchId: 'match_B',
-        roundIndex: 0,
-        attemptIndex: 1,
-        rawInput: 'karpuz',
+        questionId: 'q_1',
+        word: 'Ankara',
+        type: ObjectionType.shouldAccept,
         createdAtMs: 200,
       ));
 
-      final resultA = await objectionRepo.loadForMatch('match_A');
-      final resultB = await objectionRepo.loadForMatch('match_B');
-
-      expect(resultA.length, 1);
-      expect(resultB.length, 1);
-      expect(resultA.first.matchId, 'match_A');
-      expect(resultB.first.matchId, 'match_B');
+      final result = await objectionRepo.loadAllKeys();
+      expect(result.length, 2);
     });
 
-    test('5. cleanupOrphaned geçerli maçlar listesinde olmayan itirazları siler', () async {
+    test('5. clear tüm itirazları siler', () async {
       await objectionRepo.add(Objection(
-        matchId: 'match_1',
-        roundIndex: 0,
-        attemptIndex: 0,
-        rawInput: 'cevap1',
+        questionId: 'q_1',
+        word: 'Elma',
+        type: ObjectionType.suggestion,
         createdAtMs: 100,
       ));
-      await objectionRepo.add(Objection(
-        matchId: 'match_2',
-        roundIndex: 0,
-        attemptIndex: 0,
-        rawInput: 'cevap2',
-        createdAtMs: 200,
-      ));
-      await objectionRepo.add(Objection(
-        matchId: 'match_3',
-        roundIndex: 0,
-        attemptIndex: 0,
-        rawInput: 'cevap3',
-        createdAtMs: 300,
-      ));
 
-      // match_1 listeden düştü (sadece match_2 ve match_3 geçerli)
-      await objectionRepo.cleanupOrphaned({'match_2', 'match_3'});
-
-      final res1 = await objectionRepo.loadForMatch('match_1');
-      final res2 = await objectionRepo.loadForMatch('match_2');
-      final res3 = await objectionRepo.loadForMatch('match_3');
-
-      expect(res1, isEmpty);
-      expect(res2, hasLength(1));
-      expect(res3, hasLength(1));
+      await objectionRepo.clear();
+      final result = await objectionRepo.loadAllKeys();
+      expect(result, isEmpty);
     });
+  });
 
-    test('6. LocalMatchHistoryRepository 10 maç sınırında eski maçın itirazlarını temizler', () async {
-      final historyRepo = LocalMatchHistoryRepository(
-        prefs: prefs,
-        objectionRepository: objectionRepo,
+  group('HttpObjectionApiClient.buildRequestBody', () {
+    test('Yalnızca {questionId, word, type} alanlarını içerir; matchId/uid yoktur', () {
+      final body = HttpObjectionApiClient.buildRequestBody(
+        questionId: ' q_42 ',
+        word: ' İzmir ',
+        type: ObjectionType.typoInAnswer,
       );
 
-      // 10 maç ekle
-      for (int i = 1; i <= 10; i++) {
-        await historyRepo.add(MatchHistoryEntry(
-          id: 'match_$i',
-          opponentName: 'Rakip $i',
-          finishedAtMs: i * 1000,
-          myScore: 2,
-          opponentScore: 1,
-          result: MatchResult.win,
-          endType: MatchEndType.normal,
-          roundRecords: const [],
-          roundQuestionTexts: const [],
-        ));
-      }
+      expect(body.keys.toSet(), equals({'questionId', 'word', 'type'}));
+      expect(body['questionId'], 'q_42');
+      expect(body['word'], 'İzmir');
+      expect(body['type'], 'typo_in_answer');
+      expect(body.containsKey('matchId'), isFalse);
+      expect(body.containsKey('uid'), isFalse);
+      expect(body.containsKey('roundIndex'), isFalse);
+      expect(body.containsKey('attemptIndex'), isFalse);
+      expect(body.containsKey('createdAtMs'), isFalse);
+    });
+  });
 
-      // match_1 için itiraz ekle (en eski maç, finishedAtMs: 1000)
-      await objectionRepo.add(Objection(
-        matchId: 'match_1',
-        roundIndex: 0,
-        attemptIndex: 0,
-        rawInput: 'eski_itiraz',
-        createdAtMs: 500,
-      ));
+  group('SuggestionValidator', () {
+    test('Boş, 40+ karakter, URL ve yalnızca rakam/sembol girdilerini reddeder', () {
+      expect(SuggestionValidator.validate('').isValid, isFalse);
+      expect(SuggestionValidator.validate('   ').isValid, isFalse);
+      expect(SuggestionValidator.validate('a' * 41).isValid, isFalse);
+      expect(SuggestionValidator.validate('https://example.com').isValid, isFalse);
+      expect(SuggestionValidator.validate('www.test.tr').isValid, isFalse);
+      expect(SuggestionValidator.validate('123456').isValid, isFalse);
+      expect(SuggestionValidator.validate('!!!---').isValid, isFalse);
+    });
 
-      // match_10 için de itiraz ekle
-      await objectionRepo.add(Objection(
-        matchId: 'match_10',
-        roundIndex: 0,
-        attemptIndex: 0,
-        rawInput: 'yeni_itiraz',
-        createdAtMs: 10000,
-      ));
-
-      expect(await objectionRepo.loadForMatch('match_1'), hasLength(1));
-      expect(await objectionRepo.loadForMatch('match_10'), hasLength(1));
-
-      // 11. maçı ekle (finishedAtMs: 11000). match_1 10 maçlık sınırdan düşer!
-      await historyRepo.add(MatchHistoryEntry(
-        id: 'match_11',
-        opponentName: 'Rakip 11',
-        finishedAtMs: 11000,
-        myScore: 2,
-        opponentScore: 1,
-        result: MatchResult.win,
-        endType: MatchEndType.normal,
-        roundRecords: const [],
-        roundQuestionTexts: const [],
-      ));
-
-      // match_1'in itirazı temizlenmiş olmalı
-      expect(await objectionRepo.loadForMatch('match_1'), isEmpty);
-      // match_10 hâlâ listede olduğu için itirazı durmalı
-      expect(await objectionRepo.loadForMatch('match_10'), hasLength(1));
+    test('Geçerli tek/çok kelimelik cevapları temizleyip kabul eder', () {
+      final res = SuggestionValidator.validate('  Kırmızı   Elma  ');
+      expect(res.isValid, isTrue);
+      expect(res.cleanedWord, 'Kırmızı Elma');
     });
   });
 }

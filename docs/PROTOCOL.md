@@ -1077,6 +1077,77 @@ Bot maçları istemci cihazında yerel (`MatchController`) çalıştığından v
   - `401 Unauthorized`: Kimliksiz veya geçersiz belirteç (`{"ok": false, "error": "unauthorized"}`).
   - `410 Gone`: Silinmiş hesap (`{"ok": false, "error": "account_deleted"}`).
 
+---
+
+### Kimliksiz Cevap İtirazı ve Öneri Akışı
+
+Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatası bildirimi, reddedilen cevap için "Bu doğru sayılmalıydı", soru kartında "Bir önerim var") gelen tek kelimelik geri bildirimler kimliksiz toplu sayaç olarak saklanır.
+
+#### Bildirim Gönderme: `POST /objections`
+- **Kimlik Doğrulama:** `Authorization: Bearer <token>` (yalnızca günlük limit ve gün içi tekrar kontrolü için kullanılır; `uid` kalıcı itiraz deposuna **yazılmaz**).
+- **İstek Gövdesi (YALNIZCA bu 3 alan):**
+  ```json
+  {
+    "questionId": "q_123",
+    "word": "İstanbul",
+    "type": "typo_in_answer" | "should_accept" | "suggestion"
+  }
+  ```
+  - `matchId`, `roundIndex`, `attemptIndex`, `uid`, zaman damgası gövdede gönderilmez.
+  - Doğrulama: `questionId` 1–128 karakter, `type` belirtilen 3 değerden biri, `word` 1–40 karakter ve `normalize(word)` boş olmamalıdır.
+- **Günlük Limit ve Gün İçi Tekrar Kontrolü:**
+  - `UserProfile` Durable Object'indeki kısa süreli `daily_objections` tablosunda İstanbul gününe (`Europe/Istanbul`) göre tutulur; gün değiştiğinde eski gün kayıtları otomatik silinir.
+  - Varsayılan günlük limit: `20` (`MAX_OBJECTIONS_PER_DAY` env ile ayarlanabilir). Limit aşımında `429 Too Many Requests` döner.
+  - Aynı kullanıcının aynı gün içinde aynı `(questionId, normalizedWord, type)` üçlüsünü tekrar göndermesi kalıcı sayaca ikinci kez yansıtılmaz (`200 OK`, `{ "ok": true, "duplicate": true }`).
+- **Kalıcı Depolama (`ReportStore` DO, `objections` tablosu):**
+  - Birincil anahtar: `(question_id, normalized_word, type)`
+  - Sütunlar: `count`, `display_word` (en sık görülen ham yazım), `first_at_ms`, `last_at_ms`
+  - `uid`, `matchId`, tur ve deneme bilgisi kalıcı depoda **bulunmaz**.
+  - Budama: Varsayılan 90 gün TTL (`OBJECTIONS_TTL_DAYS`) ve 10.000 kayıt üst sınırı (`OBJECTIONS_MAX_RECORDS`).
+- **Yanıtlar:**
+  - `200 OK`: `{ "ok": true, "duplicate": false | true }`
+  - `400 Bad Request`: `{ "error": "invalid_json" | "invalid_body" | "invalid_question_id" | "invalid_type" | "invalid_word", "message": "..." }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `410 Gone`: `{ "error": "account_deleted" }`
+  - `429 Too Many Requests`: `{ "error": "daily_limit_exceeded", "message": "..." }`
+
+#### Yönetici Okuma: `GET /admin/objections`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>` (`GET /admin/reports` ile aynı yönetici doğrulaması).
+- **Sorgu Parametreleri (opsiyonel):**
+  - `limit`: Maksimum soru grubu sayısı (varsayılan `50`, en fazla `200`)
+  - `questionId`: Belirli bir soruyu filtreler
+  - `type`: `typo_in_answer` | `should_accept` | `suggestion`
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "questions": [
+      {
+        "questionId": "q_123",
+        "totalCount": 7,
+        "byType": {
+          "typo_in_answer": 2,
+          "should_accept": 4,
+          "suggestion": 1
+        },
+        "items": [
+          {
+            "word": "İstanbul",
+            "normalizedWord": "istanbul",
+            "type": "should_accept",
+            "count": 4,
+            "firstAtMs": 1733700000000,
+            "lastAtMs": 1733705000000
+          }
+        ]
+      }
+    ],
+    "totalQuestions": 1,
+    "totalRecords": 1
+  }
+  ```
+  Gruplar `totalCount` azalan sırada, grup içi öğeler `count` azalan sırada döner.
+
+
 
 
 

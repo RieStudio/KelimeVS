@@ -14,6 +14,7 @@ import 'package:app/features/game/application/match_ui_state.dart';
 import 'package:app/features/game/application/objection_provider.dart';
 import 'package:app/features/game/data/local_match_history_repository.dart';
 import 'package:app/features/game/data/local_objection_repository.dart';
+import 'package:app/features/game/data/objection_api_client.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
 import 'package:app/features/game/domain/match/match_events.dart';
 import 'package:app/features/game/domain/match/match_state.dart';
@@ -32,17 +33,59 @@ class CensoringTestFilter implements TextFilter {
   }
 }
 
+class _RecordedObjectionCall {
+  final String questionId;
+  final String word;
+  final ObjectionType type;
+  final Map<String, String> requestBody;
+
+  const _RecordedObjectionCall({
+    required this.questionId,
+    required this.word,
+    required this.type,
+    required this.requestBody,
+  });
+}
+
+class _FakeObjectionApiClient implements ObjectionApiClient {
+  final List<_RecordedObjectionCall> calls = [];
+  ObjectionSubmitResult nextResult = const ObjectionSubmitSuccess();
+
+  @override
+  Future<ObjectionSubmitResult> submitObjection({
+    required String questionId,
+    required String word,
+    required ObjectionType type,
+  }) async {
+    calls.add(
+      _RecordedObjectionCall(
+        questionId: questionId,
+        word: word,
+        type: type,
+        requestBody: HttpObjectionApiClient.buildRequestBody(
+          questionId: questionId,
+          word: word,
+          type: type,
+        ),
+      ),
+    );
+    return nextResult;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late SharedPreferences prefs;
   late LocalObjectionRepository objectionRepo;
   late LocalMatchHistoryRepository historyRepo;
+  late _FakeObjectionApiClient fakeApiClient;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     objectionRepo = LocalObjectionRepository(prefs: prefs);
+    fakeApiClient = _FakeObjectionApiClient();
     historyRepo = LocalMatchHistoryRepository(
       prefs: prefs,
       objectionRepository: objectionRepo,
@@ -52,10 +95,12 @@ void main() {
   Widget createDetailTestWidget({
     required MatchHistoryEntry match,
     TextFilter textFilter = const PassthroughTextFilter(),
+    ObjectionApiClient? apiClient,
   }) {
     return ProviderScope(
       overrides: [
         objectionRepositoryProvider.overrideWithValue(objectionRepo),
+        objectionApiClientProvider.overrideWithValue(apiClient ?? fakeApiClient),
         matchHistoryRepositoryProvider.overrideWithValue(historyRepo),
         textFilterProvider.overrideWithValue(textFilter),
       ],
@@ -510,7 +555,7 @@ void main() {
       expect(find.byType(AnswerBubble), findsNothing);
       // İtiraz uyarısı çıkmamalı
       expect(find.textContaining('kabul edilmedi'), findsNothing);
-      expect(find.text(AppStrings.appeal), findsNothing);
+      expect(find.text(AppStrings.shouldAcceptAction), findsNothing);
     });
 
     testWidgets('8c. Maç Detayı ekranında hem kendi hem rakibin yakın denemeleri (isClose=true) görünür', (tester) async {
@@ -596,7 +641,7 @@ void main() {
       expect(find.text('kufur'), findsNothing);
     });
 
-    testWidgets('10. Varsayılan seçili son reddedilen cevaptır ve itiraz akışı çalışır', (tester) async {
+    testWidgets('10. Varsayılan seçili son reddedilen cevaptır ve B giriş noktası (should_accept) çalışır', (tester) async {
       final match = createSampleMatch();
       await tester.pumpWidget(createDetailTestWidget(match: match));
       await tester.pumpAndSettle();
@@ -606,30 +651,46 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('“Amerika” kabul edilmedi. Sence doğru muydu?'), findsOneWidget);
-      expect(find.text(AppStrings.appeal), findsOneWidget);
+      expect(find.text(AppStrings.shouldAcceptAction), findsOneWidget);
 
-      // "İtiraz et"e tıkla
-      await tester.tap(find.text(AppStrings.appeal));
+      // "Bu doğru sayılmalıydı" eylemine tıkla
+      await tester.tap(find.text(AppStrings.shouldAcceptAction));
       await tester.pumpAndSettle();
 
-      // UI "İtiraz gönderildi"ye dönmeli
+      // API çağrısı yalnızca {questionId, word, type} gövdesiyle yapılmış olmalı
+      expect(fakeApiClient.calls, hasLength(1));
+      expect(fakeApiClient.calls.first.questionId, 'q2');
+      expect(fakeApiClient.calls.first.word, 'Amerika');
+      expect(fakeApiClient.calls.first.type, ObjectionType.shouldAccept);
+      expect(fakeApiClient.calls.first.requestBody.keys.toSet(), {'questionId', 'word', 'type'});
+      expect(fakeApiClient.calls.first.requestBody.containsKey('matchId'), isFalse);
+      expect(fakeApiClient.calls.first.requestBody.containsKey('uid'), isFalse);
+
+      // UI "Bildirildi"ye dönmeli ve teşekkür SnackBar görünmeli
       expect(find.text(AppStrings.objectionSent), findsOneWidget);
-      expect(find.text(AppStrings.appeal), findsNothing);
+      expect(find.text(AppStrings.shouldAcceptAction), findsNothing);
+      expect(find.text(AppStrings.objectionThanks), findsOneWidget);
 
       // Repository'ye kaydedilmiş olmalı
-      final saved = await objectionRepo.loadForMatch(match.id);
+      final saved = await objectionRepo.loadAllKeys();
       expect(saved, hasLength(1));
-      expect(saved.first.attemptIndex, 1);
+      expect(
+        saved.first,
+        equals(ObjectionKey.fromRaw(
+          questionId: 'q2',
+          word: 'Amerika',
+          type: ObjectionType.shouldAccept,
+        )),
+      );
     });
 
-    testWidgets('11. Önceden yapılmış itiraz ekranda "İtiraz gönderildi" olarak açılır', (tester) async {
+    testWidgets('11. Önceden yapılmış itiraz ekranda "Bildirildi" olarak açılır (tekrar engeli)', (tester) async {
       final match = createSampleMatch();
-      // Önceden itiraz ekle (Tur 2, index 1: 'Amerika')
+      // Önceden itiraz ekle (q2, Amerika, should_accept)
       await objectionRepo.add(Objection(
-        matchId: match.id,
-        roundIndex: 1,
-        attemptIndex: 1,
-        rawInput: 'Amerika',
+        questionId: 'q2',
+        word: 'Amerika',
+        type: ObjectionType.shouldAccept,
         createdAtMs: 1000,
       ));
 
@@ -641,7 +702,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(AppStrings.objectionSent), findsOneWidget);
-      expect(find.text(AppStrings.appeal), findsNothing);
+      expect(find.text(AppStrings.shouldAcceptAction), findsNothing);
     });
 
     testWidgets('12. alreadySaid cevabında "Bu cevap daha önce söylenmişti" yazar ve link olmaz', (tester) async {
@@ -673,7 +734,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(AppStrings.alreadySaidNotice), findsOneWidget);
-      expect(find.text(AppStrings.appeal), findsNothing);
+      expect(find.text(AppStrings.shouldAcceptAction), findsNothing);
     });
 
     testWidgets('13. Kullanıcı başka bir kırmızı cevabına dokununca seçim o cevaba geçer', (tester) async {
@@ -846,6 +907,169 @@ void main() {
       expect(bubbles[2].showTail, isTrue);
       // 3: 'opponent' (devam) -> showTail: false
       expect(bubbles[3].showTail, isFalse);
+    });
+
+    testWidgets('18. A giriş noktası: Rakibin doğru cevap balonuna dokununca typo_in_answer bildirilir', (tester) async {
+      final match = createSampleMatch(
+        rounds: [
+          const RoundRecord(
+            questionId: 'q_typo',
+            starterPlayerId: 'me',
+            winnerId: 'me',
+            reason: RoundEndReason.timeout,
+            attempts: [
+              TurnAttempt(
+                playerId: 'bot',
+                rawInput: 'istambul',
+                displayText: 'İstambul',
+                resultType: AttemptResultType.correct,
+                nowMs: 1000,
+              ),
+            ],
+          ),
+        ],
+        questionTexts: ['Türkiye şehirleri'],
+      );
+
+      await tester.pumpWidget(createDetailTestWidget(match: match));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('TUR 1'));
+      await tester.pumpAndSettle();
+
+      // Rakibin doğru cevap balonuna dokun
+      await tester.tap(find.text('İstambul'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.typoInAnswerPrompt), findsOneWidget);
+      expect(find.text(AppStrings.reportTypoAction), findsOneWidget);
+
+      await tester.tap(find.text(AppStrings.reportTypoAction));
+      await tester.pumpAndSettle();
+
+      expect(fakeApiClient.calls, hasLength(1));
+      expect(fakeApiClient.calls.first.questionId, 'q_typo');
+      expect(fakeApiClient.calls.first.word, 'İstambul');
+      expect(fakeApiClient.calls.first.type, ObjectionType.typoInAnswer);
+      expect(find.text(AppStrings.objectionSent), findsOneWidget);
+      expect(find.text(AppStrings.objectionThanks), findsOneWidget);
+    });
+
+    testWidgets('19. C giriş noktası: Bir önerim var paneli boş/çöp girdiyi engeller, geçerli öneriyi gönderir ve tekrarı engeller', (tester) async {
+      final match = createSampleMatch();
+      await tester.pumpWidget(createDetailTestWidget(match: match));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('TUR 1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.suggestionAction), findsOneWidget);
+
+      // Alt paneli aç
+      await tester.tap(find.text(AppStrings.suggestionAction));
+      await tester.pumpAndSettle();
+
+      // Boş gönderim engeli
+      await tester.tap(find.text(AppStrings.suggestionSubmit));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.suggestionEmptyError), findsOneWidget);
+      expect(fakeApiClient.calls, isEmpty);
+
+      // URL / çöp gönderim engeli
+      await tester.enterText(find.byType(TextField), 'https://spam.com');
+      await tester.tap(find.text(AppStrings.suggestionSubmit));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.suggestionInvalidError), findsOneWidget);
+      expect(fakeApiClient.calls, isEmpty);
+
+      // Geçerli öneri gönder
+      await tester.enterText(find.byType(TextField), 'Brokoli');
+      await tester.tap(find.text(AppStrings.suggestionSubmit));
+      await tester.pumpAndSettle();
+
+      expect(fakeApiClient.calls, hasLength(1));
+      expect(fakeApiClient.calls.first.questionId, 'q1');
+      expect(fakeApiClient.calls.first.word, 'Brokoli');
+      expect(fakeApiClient.calls.first.type, ObjectionType.suggestion);
+      expect(find.text(AppStrings.objectionThanks), findsOneWidget);
+
+      // Aynı öneriyi tekrar göndermeyi dene -> yerel tekrar engeli
+      await tester.tap(find.text(AppStrings.suggestionAction));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'brokoli');
+      await tester.tap(find.text(AppStrings.suggestionSubmit));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.objectionAlreadySentError), findsOneWidget);
+      expect(fakeApiClient.calls, hasLength(1));
+    });
+
+    testWidgets('20. Ağ hatasında Bildirildi işaretlenmez ve tekrar denenebilir', (tester) async {
+      fakeApiClient.nextResult = const ObjectionSubmitError(AppStrings.objectionNetworkError);
+      final match = createSampleMatch();
+      await tester.pumpWidget(createDetailTestWidget(match: match));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('TUR 2'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(AppStrings.shouldAcceptAction));
+      await tester.pumpAndSettle();
+
+      // Hata mesajı görünmeli, "Bildirildi" OLMAMALI, eylem tekrar denenebilir olmalı
+      expect(find.text(AppStrings.objectionNetworkError), findsOneWidget);
+      expect(find.text(AppStrings.objectionSent), findsNothing);
+      expect(find.text(AppStrings.shouldAcceptAction), findsOneWidget);
+
+      // İkinci denemede başarılı olsun
+      fakeApiClient.nextResult = const ObjectionSubmitSuccess();
+      await tester.tap(find.text(AppStrings.shouldAcceptAction));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.objectionSent), findsOneWidget);
+      expect(fakeApiClient.calls, hasLength(2));
+    });
+
+    testWidgets('21. questionId boşsa A, B ve C eylemleri gizlenir', (tester) async {
+      final noQuestionIdMatch = createSampleMatch(
+        rounds: [
+          const RoundRecord(
+            questionId: '',
+            starterPlayerId: 'me',
+            winnerId: 'bot',
+            reason: RoundEndReason.timeout,
+            attempts: [
+              TurnAttempt(
+                playerId: 'me',
+                rawInput: 'Ispanak',
+                resultType: AttemptResultType.correct,
+                nowMs: 1000,
+              ),
+              TurnAttempt(
+                playerId: 'me',
+                rawInput: 'Yanlis',
+                resultType: AttemptResultType.wrong,
+                nowMs: 2000,
+              ),
+            ],
+          ),
+        ],
+        questionTexts: ['Soru 1'],
+      );
+
+      await tester.pumpWidget(createDetailTestWidget(match: noQuestionIdMatch));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('TUR 1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.shouldAcceptAction), findsNothing);
+      expect(find.text(AppStrings.suggestionAction), findsNothing);
+
+      // Doğru balona dokunulsa bile typo eylemi açılmamalı
+      await tester.tap(find.text('Ispanak'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.typoInAnswerPrompt), findsNothing);
     });
   });
 }

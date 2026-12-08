@@ -1,5 +1,58 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './index';
+import {
+  getObjectionsMaxRecords,
+  getObjectionsTtlDays,
+  type ObjectionType,
+} from './objections';
+
+export interface ObjectionEntry {
+  readonly questionId: string;
+  readonly normalizedWord: string;
+  readonly displayWord: string;
+  readonly type: ObjectionType;
+  readonly count: number;
+  readonly firstAtMs: number;
+  readonly lastAtMs: number;
+}
+
+export interface ObjectionQuestionGroup {
+  readonly questionId: string;
+  readonly totalCount: number;
+  readonly byType: {
+    readonly typo_in_answer: number;
+    readonly should_accept: number;
+    readonly suggestion: number;
+  };
+  readonly items: readonly {
+    readonly word: string;
+    readonly normalizedWord: string;
+    readonly type: ObjectionType;
+    readonly count: number;
+    readonly firstAtMs: number;
+    readonly lastAtMs: number;
+  }[];
+}
+
+interface ObjectionRow extends Record<string, string | number | null> {
+  question_id: string;
+  normalized_word: string;
+  type: string;
+  count: number;
+  display_word: string;
+  first_at_ms: number;
+  last_at_ms: number;
+}
+
+interface DisplayVariantRow extends Record<string, string | number | null> {
+  display_word: string;
+}
+
+interface ObjectionKeyRow extends Record<string, string | number | null> {
+  question_id: string;
+  normalized_word: string;
+  type: string;
+}
 
 export interface ReportEntry {
   readonly id: string;
@@ -67,6 +120,30 @@ export class ReportStore extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS idx_reports_reported_uid ON reports(reported_uid);
       CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at);
       CREATE INDEX IF NOT EXISTS idx_reports_reporter_created ON reports(reporter_uid, created_at);
+
+      CREATE TABLE IF NOT EXISTS objections (
+        question_id TEXT NOT NULL,
+        normalized_word TEXT NOT NULL,
+        type TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 1,
+        display_word TEXT NOT NULL,
+        first_at_ms INTEGER NOT NULL,
+        last_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (question_id, normalized_word, type)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_objections_last_at ON objections(last_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_objections_question_count ON objections(question_id, count DESC);
+
+      CREATE TABLE IF NOT EXISTS objection_display_variants (
+        question_id TEXT NOT NULL,
+        normalized_word TEXT NOT NULL,
+        type TEXT NOT NULL,
+        display_word TEXT NOT NULL,
+        count INTEGER NOT NULL DEFAULT 1,
+        last_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (question_id, normalized_word, type, display_word)
+      );
     `);
 
     this.initialized = true;
@@ -239,12 +316,326 @@ export class ReportStore extends DurableObject<Env> {
   }
 
   /**
-   * 90 günden eski bildirimleri siler.
+   * 90 günden eski bildirimleri ve süresi dolmuş / üst sınırı aşan itirazları siler.
    */
   async alarm(): Promise<void> {
     const nowMs = Date.now();
     await this.pruneExpiredReports(nowMs);
+    await this.pruneExpiredObjections(nowMs);
     await this.schedulePruneAlarm(nowMs);
+  }
+
+  private runSync<T>(fn: () => T): T {
+    if (typeof this.ctx.storage.transactionSync === 'function') {
+      return this.ctx.storage.transactionSync(fn);
+    }
+    return fn();
+  }
+
+  /**
+   * Kimliksiz toplu itiraz/öneri sayacını artırır.
+   * ÖNEMLİ: uid, matchId, tur veya deneme bilgisi hiçbir tabloya yazılmaz.
+   */
+  async recordObjection(params: {
+    readonly questionId: string;
+    readonly normalizedWord: string;
+    readonly displayWord: string;
+    readonly type: ObjectionType;
+    readonly nowMs?: number;
+    readonly ttlDays?: number;
+    readonly maxRecords?: number;
+  }): Promise<ObjectionEntry> {
+    this.ensureSchema();
+
+    const nowMs = params.nowMs ?? Date.now();
+    const ttlDays = params.ttlDays ?? getObjectionsTtlDays(this.env);
+    const maxRecords = params.maxRecords ?? getObjectionsMaxRecords(this.env);
+
+    const entry = this.runSync(() => {
+      // 1. Gösterim yazımı frekansını güncelle
+      this.ctx.storage.sql.exec(
+        `INSERT INTO objection_display_variants (
+          question_id, normalized_word, type, display_word, count, last_at_ms
+        ) VALUES (?, ?, ?, ?, 1, ?)
+        ON CONFLICT(question_id, normalized_word, type, display_word)
+        DO UPDATE SET
+          count = count + 1,
+          last_at_ms = excluded.last_at_ms`,
+        params.questionId,
+        params.normalizedWord,
+        params.type,
+        params.displayWord,
+        nowMs
+      );
+
+      // 2. En sık görülen gösterim yazımını seç (eşitlikte en son görülen)
+      const topVariant = this.ctx.storage.sql
+        .exec<DisplayVariantRow>(
+          `SELECT display_word
+           FROM objection_display_variants
+           WHERE question_id = ? AND normalized_word = ? AND type = ?
+           ORDER BY count DESC, last_at_ms DESC
+           LIMIT 1`,
+          params.questionId,
+          params.normalizedWord,
+          params.type
+        )
+        .toArray();
+      const resolvedDisplayWord =
+        topVariant.length > 0 ? topVariant[0].display_word : params.displayWord;
+
+      // 3. Ana toplu sayaç kaydını ekle veya artır
+      this.ctx.storage.sql.exec(
+        `INSERT INTO objections (
+          question_id, normalized_word, type, count, display_word, first_at_ms, last_at_ms
+        ) VALUES (?, ?, ?, 1, ?, ?, ?)
+        ON CONFLICT(question_id, normalized_word, type)
+        DO UPDATE SET
+          count = count + 1,
+          display_word = excluded.display_word,
+          last_at_ms = excluded.last_at_ms`,
+        params.questionId,
+        params.normalizedWord,
+        params.type,
+        resolvedDisplayWord,
+        nowMs,
+        nowMs
+      );
+
+      const saved = this.ctx.storage.sql
+        .exec<ObjectionRow>(
+          `SELECT question_id, normalized_word, type, count, display_word, first_at_ms, last_at_ms
+           FROM objections
+           WHERE question_id = ? AND normalized_word = ? AND type = ?
+           LIMIT 1`,
+          params.questionId,
+          params.normalizedWord,
+          params.type
+        )
+        .toArray()[0];
+
+      // 4. Fırsatçı TTL ve üst sınır budaması
+      this.pruneExpiredObjectionsSync(nowMs, ttlDays, maxRecords);
+
+      return {
+        questionId: saved.question_id,
+        normalizedWord: saved.normalized_word,
+        displayWord: saved.display_word,
+        type: saved.type as ObjectionType,
+        count: Number(saved.count),
+        firstAtMs: Number(saved.first_at_ms),
+        lastAtMs: Number(saved.last_at_ms),
+      };
+    });
+
+    await this.schedulePruneAlarm(nowMs);
+    return entry;
+  }
+
+  /**
+   * Yönetici okuma: questionId'ye göre gruplanmış, toplam sayıya göre azalan, tür kırılımlı liste.
+   */
+  async getObjectionsAdmin(params?: {
+    readonly limit?: number;
+    readonly questionId?: string;
+    readonly type?: ObjectionType;
+  }): Promise<{
+    readonly questions: ObjectionQuestionGroup[];
+    readonly totalQuestions: number;
+    readonly totalRecords: number;
+  }> {
+    this.ensureSchema();
+
+    const maxQuestions = Math.min(200, Math.max(1, params?.limit ?? 50));
+    const whereClauses: string[] = [];
+    const bindArgs: (string | number)[] = [];
+
+    if (params?.questionId && params.questionId.trim().length > 0) {
+      whereClauses.push('question_id = ?');
+      bindArgs.push(params.questionId.trim());
+    }
+    if (params?.type) {
+      whereClauses.push('type = ?');
+      bindArgs.push(params.type);
+    }
+
+    const whereSql =
+      whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+    const rows = this.ctx.storage.sql
+      .exec<ObjectionRow>(
+        `SELECT question_id, normalized_word, type, count, display_word, first_at_ms, last_at_ms
+         FROM objections
+         ${whereSql}
+         ORDER BY count DESC, last_at_ms DESC`,
+        ...bindArgs
+      )
+      .toArray();
+
+    const grouped = new Map<
+      string,
+      {
+        totalCount: number;
+        lastAtMs: number;
+        byType: {
+          typo_in_answer: number;
+          should_accept: number;
+          suggestion: number;
+        };
+        items: {
+          word: string;
+          normalizedWord: string;
+          type: ObjectionType;
+          count: number;
+          firstAtMs: number;
+          lastAtMs: number;
+        }[];
+      }
+    >();
+
+    for (const r of rows) {
+      const qId = r.question_id;
+      const cnt = Number(r.count);
+      const t = r.type as ObjectionType;
+      const lastAt = Number(r.last_at_ms);
+
+      let g = grouped.get(qId);
+      if (!g) {
+        g = {
+          totalCount: 0,
+          lastAtMs: 0,
+          byType: {
+            typo_in_answer: 0,
+            should_accept: 0,
+            suggestion: 0,
+          },
+          items: [],
+        };
+        grouped.set(qId, g);
+      }
+
+      g.totalCount += cnt;
+      if (lastAt > g.lastAtMs) g.lastAtMs = lastAt;
+      if (t === 'typo_in_answer' || t === 'should_accept' || t === 'suggestion') {
+        g.byType[t] += cnt;
+      }
+
+      g.items.push({
+        word: r.display_word,
+        normalizedWord: r.normalized_word,
+        type: t,
+        count: cnt,
+        firstAtMs: Number(r.first_at_ms),
+        lastAtMs: lastAt,
+      });
+    }
+
+    const sortedGroups: ObjectionQuestionGroup[] = Array.from(grouped.entries())
+      .sort((a, b) => {
+        if (b[1].totalCount !== a[1].totalCount) {
+          return b[1].totalCount - a[1].totalCount;
+        }
+        return b[1].lastAtMs - a[1].lastAtMs;
+      })
+      .slice(0, maxQuestions)
+      .map(([questionId, g]) => ({
+        questionId,
+        totalCount: g.totalCount,
+        byType: g.byType,
+        items: g.items,
+      }));
+
+    return {
+      questions: sortedGroups,
+      totalQuestions: grouped.size,
+      totalRecords: rows.length,
+    };
+  }
+
+  /**
+   * Testler ve bakım için TTL + kayıt üst sınırı budamasını tetikler.
+   */
+  async pruneExpiredObjections(
+    nowMs = Date.now(),
+    ttlDays?: number,
+    maxRecords?: number
+  ): Promise<{ readonly deletedByTtl: number; readonly deletedByCap: number }> {
+    this.ensureSchema();
+    const effectiveTtlDays = ttlDays ?? getObjectionsTtlDays(this.env);
+    const effectiveMaxRecords = maxRecords ?? getObjectionsMaxRecords(this.env);
+    return this.runSync(() =>
+      this.pruneExpiredObjectionsSync(nowMs, effectiveTtlDays, effectiveMaxRecords)
+    );
+  }
+
+  private pruneExpiredObjectionsSync(
+    nowMs: number,
+    ttlDays: number,
+    maxRecords: number
+  ): { readonly deletedByTtl: number; readonly deletedByCap: number } {
+    const cutoff = nowMs - ttlDays * 24 * 60 * 60 * 1000;
+
+    const expiredKeys = this.ctx.storage.sql
+      .exec<ObjectionKeyRow>(
+        'SELECT question_id, normalized_word, type FROM objections WHERE last_at_ms < ?',
+        cutoff
+      )
+      .toArray();
+
+    for (const k of expiredKeys) {
+      this.ctx.storage.sql.exec(
+        'DELETE FROM objection_display_variants WHERE question_id = ? AND normalized_word = ? AND type = ?',
+        k.question_id,
+        k.normalized_word,
+        k.type
+      );
+      this.ctx.storage.sql.exec(
+        'DELETE FROM objections WHERE question_id = ? AND normalized_word = ? AND type = ?',
+        k.question_id,
+        k.normalized_word,
+        k.type
+      );
+    }
+
+    let deletedByCap = 0;
+    const countRow = this.ctx.storage.sql
+      .exec<CountRow>('SELECT COUNT(*) as cnt FROM objections')
+      .toArray();
+    const total = countRow.length > 0 ? Number(countRow[0].cnt) : 0;
+
+    if (total > maxRecords) {
+      const overflow = total - maxRecords;
+      const oldestKeys = this.ctx.storage.sql
+        .exec<ObjectionKeyRow>(
+          `SELECT question_id, normalized_word, type
+           FROM objections
+           ORDER BY last_at_ms ASC, count ASC
+           LIMIT ?`,
+          overflow
+        )
+        .toArray();
+
+      for (const k of oldestKeys) {
+        this.ctx.storage.sql.exec(
+          'DELETE FROM objection_display_variants WHERE question_id = ? AND normalized_word = ? AND type = ?',
+          k.question_id,
+          k.normalized_word,
+          k.type
+        );
+        this.ctx.storage.sql.exec(
+          'DELETE FROM objections WHERE question_id = ? AND normalized_word = ? AND type = ?',
+          k.question_id,
+          k.normalized_word,
+          k.type
+        );
+        deletedByCap += 1;
+      }
+    }
+
+    return {
+      deletedByTtl: expiredKeys.length,
+      deletedByCap,
+    };
   }
 
   private async pruneExpiredReports(nowMs: number): Promise<void> {

@@ -128,6 +128,11 @@ abstract final class AppIcons {
 
   // 15. Daha fazla (üç nokta)
   static const AppIconData more = AppIconData._more();
+
+  // 16. Ampul (öneri)
+  static const AppIconData lightbulb = AppIconData(
+    'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.6.6 1 1.4 1 2.2V16h6v-.3c0-.8.4-1.6 1-2.2A6 6 0 0012 3z',
+  );
 }
 
 /// DESIGN.md Bölüm 5 standartlarına uygun İkon Widget'ı

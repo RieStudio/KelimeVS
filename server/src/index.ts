@@ -24,6 +24,13 @@ import { resolveDisplayName } from './displayName';
 import { Leaderboard, type LeaderboardSeedEntry } from './leaderboard';
 import { getEconomyConfig, toPublicEconomyConfig } from './economyConfig';
 import { ReportStore } from './reportStore';
+import {
+  buildDailyObjectionKey,
+  getMaxObjectionsPerDay,
+  isValidObjectionType,
+  validateObjectionBody,
+  type ObjectionsEnv,
+} from './objections';
 
 export {
   Matchmaker,
@@ -33,7 +40,7 @@ export {
   ReportStore,
 };
 
-export interface Env extends AuthEnv, EnergyEnv, PowerupEnv, AdRewardsEnv {
+export interface Env extends AuthEnv, EnergyEnv, PowerupEnv, AdRewardsEnv, ObjectionsEnv {
   readonly MATCHMAKER: DurableObjectNamespace<Matchmaker>;
   readonly MATCH_ROOM: DurableObjectNamespace<MatchRoom>;
   readonly USER_PROFILE: DurableObjectNamespace<UserProfile>;
@@ -2228,6 +2235,143 @@ export default {
       const reportedUid = url.searchParams.get('reportedUid') ?? undefined;
 
       const data = await reportStore.getReports({ limit, offset, reportedUid });
+      return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: jsonHeaders,
+      });
+    }
+
+    // Kimliksiz Cevap İtirazı / Öneri Gönderme: POST /objections
+    if (request.method === 'POST' && pathname === '/objections') {
+      const uid = await authenticateRequest(request, env);
+      if (!uid) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await request.json();
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'invalid_json', message: 'Geçersiz JSON gövdesi.' }),
+          {
+            status: 400,
+            headers: jsonHeaders,
+          }
+        );
+      }
+
+      const validated = validateObjectionBody(rawBody);
+      if (!validated.ok) {
+        return new Response(
+          JSON.stringify({ error: validated.error, message: validated.message }),
+          {
+            status: 400,
+            headers: jsonHeaders,
+          }
+        );
+      }
+
+      if (!env.USER_PROFILE || !env.REPORT_STORE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const { questionId, displayWord, normalizedWord, type } = validated.data;
+      const maxDaily = getMaxObjectionsPerDay(env);
+      const objectionKey = buildDailyObjectionKey(questionId, normalizedWord, type);
+
+      const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
+      const dailyRes = await profileStub.recordDailyObjection({
+        objectionKey,
+        maxDaily,
+      });
+
+      if (!dailyRes.ok) {
+        if (dailyRes.error === 'account_deleted') {
+          return new Response(JSON.stringify({ error: 'account_deleted' }), {
+            status: 410,
+            headers: jsonHeaders,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            error: 'daily_limit_exceeded',
+            message: 'Günlük bildirim limitine ulaştın. Yarın tekrar deneyebilirsin.',
+          }),
+          {
+            status: 429,
+            headers: jsonHeaders,
+          }
+        );
+      }
+
+      if (dailyRes.duplicate) {
+        return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      await reportStore.recordObjection({
+        questionId,
+        normalizedWord,
+        displayWord,
+        type,
+      });
+
+      return new Response(JSON.stringify({ ok: true, duplicate: false }), {
+        status: 200,
+        headers: jsonHeaders,
+      });
+    }
+
+    // Yönetici Cevap İtirazlarını İnceleme: GET /admin/objections
+    if (request.method === 'GET' && pathname === '/admin/objections') {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      if (!env.REPORT_STORE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const limitParam = parseInt(url.searchParams.get('limit') ?? '50', 10);
+      const limit = Number.isFinite(limitParam) ? limitParam : 50;
+      const questionId = url.searchParams.get('questionId') ?? undefined;
+      const rawType = url.searchParams.get('type');
+      if (rawType !== null && !isValidObjectionType(rawType)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_type', message: 'Geçersiz bildirim türü.' }),
+          {
+            status: 400,
+            headers: jsonHeaders,
+          }
+        );
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const data = await reportStore.getObjectionsAdmin({
+        limit,
+        questionId,
+        type: rawType ?? undefined,
+      });
+
       return new Response(JSON.stringify(data), {
         status: 200,
         headers: jsonHeaders,

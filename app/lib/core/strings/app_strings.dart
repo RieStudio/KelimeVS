@@ -318,7 +318,23 @@ abstract final class AppStrings {
   static const String incomplete = 'Yarım kaldı';
   static const String noAttemptsInRound = 'Bu turda deneme yok';
   static const String defaultQuestionText = 'Soru';
-  static const String objectionSent = 'İtiraz gönderildi';
+  static const String objectionSent = 'Bildirildi';
+  static const String objectionThanks = 'Teşekkürler, inceleyeceğiz';
+  static const String shouldAcceptAction = 'Bu doğru sayılmalıydı';
+  static const String typoInAnswerPrompt = 'Bu cevapta yazım hatası mı var?';
+  static const String reportTypoAction = 'Bildir';
+  static const String suggestionAction = 'Bir önerim var';
+  static const String suggestionHint = 'Bu soru için önerdiğin cevap';
+  static const String suggestionSubmit = 'Gönder';
+  static const String suggestionEmptyError = 'Lütfen bir cevap yaz.';
+  static const String suggestionTooLongError = 'En fazla 40 karakter yazabilirsin.';
+  static const String suggestionInvalidError = 'Lütfen geçerli bir cevap yaz.';
+  static const String suggestionProfanityError = 'Uygunsuz ifade içeremez.';
+  static const String objectionAlreadySentError = 'Bu bildirim daha önce gönderildi.';
+  static const String objectionDailyLimitError =
+      'Günlük bildirim limitine ulaştın. Yarın tekrar deneyebilirsin.';
+  static const String objectionNetworkError =
+      'Gönderilemedi. Bağlantını kontrol edip tekrar dene.';
   static const String alreadySaidNotice = 'Bu cevap daha önce söylenmişti';
   static const String roundUpperPrefix = 'TUR ';
   static const String roundLabelWon = 'KAZANDIN';

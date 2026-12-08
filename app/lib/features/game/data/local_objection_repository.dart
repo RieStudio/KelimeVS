@@ -1,5 +1,3 @@
-// Faz 4'te sunucuya gönderilecek, GDD 4.4
-
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,7 +5,9 @@ import '../domain/objection/objection.dart';
 import '../domain/objection/objection_repository.dart';
 
 class LocalObjectionRepository implements ObjectionRepository {
-  static const String _storageKey = 'kelimego_objections';
+  static const String _storageKey = 'kelimego_objections_v2';
+  static const String _legacyStorageKey = 'kelimego_objections';
+  static const int _maxStoredEntries = 500;
 
   final SharedPreferences? prefs;
 
@@ -18,35 +18,33 @@ class LocalObjectionRepository implements ObjectionRepository {
   }
 
   @override
-  Future<Set<ObjectionKey>> loadForMatch(String matchId) async {
+  Future<Set<ObjectionKey>> loadAllKeys() async {
     final all = await _loadAll();
-    return all
-        .where((o) => o.matchId == matchId)
-        .map((o) => o.key)
-        .toSet();
+    return all.map((o) => o.key).toSet();
   }
 
   @override
   Future<void> add(Objection objection) async {
     final all = await _loadAll();
 
-    // Aynı (tur, deneme)'ye ikinci kez itiraz eklenmesini önle
-    final exists = all.any((o) =>
-        o.matchId == objection.matchId &&
-        o.roundIndex == objection.roundIndex &&
-        o.attemptIndex == objection.attemptIndex);
+    // Aynı (questionId, normalizedWord, type) üçlüsüne ikinci kez eklenmesini önle
+    final exists = all.any((o) => o.key == objection.key);
     if (exists) return;
 
     all.add(objection);
+    if (all.length > _maxStoredEntries) {
+      all.removeRange(0, all.length - _maxStoredEntries);
+    }
     await _saveAll(all);
   }
 
   @override
   Future<void> cleanupOrphaned(Set<String> validMatchIds) async {
-    final all = await _loadAll();
-    final filtered = all.where((o) => validMatchIds.contains(o.matchId)).toList();
-    if (filtered.length != all.length) {
-      await _saveAll(filtered);
+    // Yeni kimliksiz modelde itirazlar matchId'ye bağlı değildir;
+    // eski v1 anahtarı kaldıysa temizlenir.
+    final p = await _getPrefs();
+    if (p.containsKey(_legacyStorageKey)) {
+      await p.remove(_legacyStorageKey);
     }
   }
 
@@ -54,6 +52,7 @@ class LocalObjectionRepository implements ObjectionRepository {
   Future<void> clear() async {
     final p = await _getPrefs();
     await p.remove(_storageKey);
+    await p.remove(_legacyStorageKey);
   }
 
   Future<List<Objection>> _loadAll() async {
@@ -63,9 +62,14 @@ class LocalObjectionRepository implements ObjectionRepository {
 
     try {
       final List<dynamic> decodedList = jsonDecode(jsonStr);
-      return decodedList
-          .map((item) => _objectionFromJson(item as Map<String, dynamic>))
-          .toList();
+      final parsed = <Objection>[];
+      for (final item in decodedList) {
+        if (item is Map<String, dynamic>) {
+          final obj = _objectionFromJson(item);
+          if (obj != null) parsed.add(obj);
+        }
+      }
+      return parsed;
     } catch (_) {
       return [];
     }
@@ -81,22 +85,32 @@ class LocalObjectionRepository implements ObjectionRepository {
 
   static Map<String, dynamic> _objectionToJson(Objection o) {
     return {
-      'matchId': o.matchId,
-      'roundIndex': o.roundIndex,
-      'attemptIndex': o.attemptIndex,
-      'rawInput': o.rawInput,
+      'questionId': o.questionId,
+      'word': o.word,
+      'normalizedWord': o.normalizedWord,
+      'type': o.type.apiValue,
       'createdAtMs': o.createdAtMs,
     };
   }
 
-  static Objection _objectionFromJson(Map<String, dynamic> json) {
+  static Objection? _objectionFromJson(Map<String, dynamic> json) {
+    final questionId = json['questionId'];
+    final word = json['word'];
+    final normalizedWord = json['normalizedWord'];
+    final type = ObjectionType.fromApiValue(json['type'] as String?);
+    final createdAtMs = json['createdAtMs'];
+    if (questionId is! String ||
+        word is! String ||
+        type == null ||
+        createdAtMs is! int) {
+      return null;
+    }
     return Objection(
-      matchId: json['matchId'] as String,
-      roundIndex: json['roundIndex'] as int,
-      attemptIndex: json['attemptIndex'] as int,
-      rawInput: json['rawInput'] as String,
-      createdAtMs: json['createdAtMs'] as int,
+      questionId: questionId,
+      word: word,
+      normalizedWord: normalizedWord is String ? normalizedWord : null,
+      type: type,
+      createdAtMs: createdAtMs,
     );
   }
 }
-

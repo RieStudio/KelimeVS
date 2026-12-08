@@ -868,6 +868,13 @@ export class UserProfile extends DurableObject<Env> {
         count INTEGER NOT NULL DEFAULT 0
       );
 
+      CREATE TABLE IF NOT EXISTS daily_objections (
+        day_key TEXT NOT NULL,
+        objection_key TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (day_key, objection_key)
+      );
+
       CREATE TABLE IF NOT EXISTS solo_tickets (
         ticket_id TEXT PRIMARY KEY,
         match_id TEXT NOT NULL,
@@ -1083,6 +1090,7 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM ad_match_claims;
       DELETE FROM economy_ledger;
       DELETE FROM daily_progress;
+      DELETE FROM daily_objections;
     `);
 
     // Tombstone kaydı ekle veya güncelle
@@ -6946,6 +6954,75 @@ export class UserProfile extends DurableObject<Env> {
         energyState,
         dailyCalendar,
       };
+    });
+  }
+
+  /**
+   * Kimliksiz itiraz/öneri için kullanıcı bazlı günlük kota ve gün içi tekrar kontrolü.
+   * Eski günlerin kayıtları her çağrıda temizlenir; bu veri yalnızca gün içi spam/tekrar engeli içindir.
+   */
+  async recordDailyObjection(params: {
+    readonly objectionKey: string;
+    readonly maxDaily: number;
+    readonly nowMs?: number;
+  }): Promise<
+    | { readonly ok: true; readonly duplicate: boolean }
+    | { readonly ok: false; readonly error: 'daily_limit_exceeded' | 'account_deleted' }
+  > {
+    this.ensureSchema();
+
+    const tombstoneRows = this.ctx.storage.sql
+      .exec<{ uid: string }>('SELECT uid FROM tombstone LIMIT 1')
+      .toArray();
+    if (tombstoneRows.length > 0) {
+      return { ok: false, error: 'account_deleted' };
+    }
+
+    const nowMs = params.nowMs ?? Date.now();
+    const todayKey = getIstanbulDayKey(nowMs);
+    const maxDaily = Number.isFinite(params.maxDaily) && params.maxDaily > 0
+      ? Math.floor(params.maxDaily)
+      : 20;
+
+    return this.ctx.storage.transactionSync(() => {
+      // Önceki günlerin kısa süreli tekrar kayıtlarını temizle
+      this.ctx.storage.sql.exec(
+        'DELETE FROM daily_objections WHERE day_key != ?',
+        todayKey
+      );
+
+      // Aynı gün içinde aynı (questionId, normalizedWord, type) zaten gönderildiyse
+      // sayaca ikinci kez yansıtma ve kotadan düşme
+      const existing = this.ctx.storage.sql
+        .exec<{ objection_key: string }>(
+          'SELECT objection_key FROM daily_objections WHERE day_key = ? AND objection_key = ? LIMIT 1',
+          todayKey,
+          params.objectionKey
+        )
+        .toArray();
+      if (existing.length > 0) {
+        return { ok: true, duplicate: true };
+      }
+
+      const countRows = this.ctx.storage.sql
+        .exec<{ cnt: number }>(
+          'SELECT COUNT(*) as cnt FROM daily_objections WHERE day_key = ?',
+          todayKey
+        )
+        .toArray();
+      const todayCount = countRows.length > 0 ? Number(countRows[0].cnt) : 0;
+      if (todayCount >= maxDaily) {
+        return { ok: false, error: 'daily_limit_exceeded' };
+      }
+
+      this.ctx.storage.sql.exec(
+        'INSERT INTO daily_objections (day_key, objection_key, created_at) VALUES (?, ?, ?)',
+        todayKey,
+        params.objectionKey,
+        nowMs
+      );
+
+      return { ok: true, duplicate: false };
     });
   }
 }

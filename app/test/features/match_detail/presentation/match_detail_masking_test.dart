@@ -12,10 +12,23 @@ import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/objection_provider.dart';
 import 'package:app/features/game/data/local_match_history_repository.dart';
 import 'package:app/features/game/data/local_objection_repository.dart';
+import 'package:app/features/game/data/objection_api_client.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
 import 'package:app/features/game/domain/match/match_events.dart';
 import 'package:app/features/game/domain/match/match_state.dart';
+import 'package:app/features/game/domain/objection/objection.dart';
 import 'package:app/features/match_detail/presentation/match_detail_screen.dart';
+
+class _FakeSuccessObjectionApiClient implements ObjectionApiClient {
+  @override
+  Future<ObjectionSubmitResult> submitObjection({
+    required String questionId,
+    required String word,
+    required ObjectionType type,
+  }) async {
+    return const ObjectionSubmitSuccess();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,6 +92,7 @@ void main() {
     return ProviderScope(
       overrides: [
         objectionRepositoryProvider.overrideWithValue(objectionRepo),
+        objectionApiClientProvider.overrideWithValue(_FakeSuccessObjectionApiClient()),
         matchHistoryRepositoryProvider.overrideWithValue(historyRepo),
         textFilterProvider.overrideWithValue(appTextFilter),
       ],
@@ -165,20 +179,22 @@ void main() {
       expect(find.text(expectedPrompt), findsOneWidget);
       expect(find.textContaining(rawBadWord), findsNothing);
 
-      // İtiraz Et butonuna tıkla
-      await tester.tap(find.text(AppStrings.appeal));
+      // "Bu doğru sayılmalıydı" butonuna tıkla
+      await tester.tap(find.text(AppStrings.shouldAcceptAction));
       await tester.pumpAndSettle();
 
-      // "İtiraz gönderildi" metni görünmeli
+      // "Bildirildi" metni görünmeli
       expect(find.text(AppStrings.objectionSent), findsOneWidget);
 
-      // Veritabanına / repoya kaydedilen itiraz ham metinle (rawBadWord) kaydedilmiş olmalıdır!
-      final rawSaved = prefs.getString('kelimego_objections');
+      // Repoya kaydedilen itiraz ham metinle (rawBadWord) ve matchId olmadan kaydedilmiş olmalıdır
+      final rawSaved = prefs.getString('kelimego_objections_v2');
       expect(rawSaved, isNotNull);
       final list = json.decode(rawSaved!) as List<dynamic>;
       expect(list.length, 1);
-      expect(list.first['rawInput'], rawBadWord);
-      expect(list.first['matchId'], match.id);
+      expect(list.first['word'], rawBadWord);
+      expect(list.first['questionId'], 'q1');
+      expect(list.first['type'], 'should_accept');
+      expect((list.first as Map).containsKey('matchId'), isFalse);
     });
 
     testWidgets('Eski/tarihi maç geçmişinde hem kullanıcının hem rakibin cevapları maskelenir', (tester) async {
