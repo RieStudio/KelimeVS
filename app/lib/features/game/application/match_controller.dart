@@ -1187,6 +1187,7 @@ class MatchController extends Notifier<MatchUiState>
   void _scheduleBotTurn(MatchState match, GameClock clock, math.Random random) {
     _cancelBotTimer();
 
+    final remainingTurnMs = math.max(0, match.deadlineMs - clock.nowMs());
     final decision = BotPlayer.decide(
       question: match.currentQuestion!,
       usedAnswerIds: match.usedAnswerIds,
@@ -1195,6 +1196,7 @@ class MatchController extends Notifier<MatchUiState>
       roundBotSuccessCount: _roundBotSuccessCount,
       humanScore: match.scores['me'] ?? 0,
       botScore: match.scores['bot'] ?? 0,
+      remainingTurnMs: remainingTurnMs,
     );
 
     if (decision.actions.isNotEmpty) {
@@ -1211,8 +1213,9 @@ class MatchController extends Notifier<MatchUiState>
 
     final currentMatch = state.matchState;
     if (currentMatch != null &&
-        clock.nowMs() + action.delayMs >= currentMatch.deadlineMs) {
-      // Eylemin süresi turun bitiş süresini aşıyorsa zamanlama yapılmaz; süre aşımı doğal olarak tamamlansın.
+        clock.nowMs() + action.delayMs >
+            currentMatch.deadlineMs - _botConfig.latestSubmitMarginMs) {
+      // Eylemin süresi turun bitiş marjını aşıyorsa zamanlama yapılmaz; süre aşımı doğal olarak tamamlansın.
       return;
     }
 

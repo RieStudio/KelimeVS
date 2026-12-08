@@ -72,6 +72,9 @@ class BotConfig {
   /// Yanlış deneme öncesi minimum bekleme süresi
   static const int minFirstAttemptMs = 1500;
 
+  /// Botun cevabını tur bitiminden en az bu kadar ms önce göndermesi gerekir.
+  static const int botLatestSubmitMarginMs = 4000;
+
   /// Aktif kişilik
   final BotPersona persona;
 
@@ -93,6 +96,9 @@ class BotConfig {
   /// Bilmediğinde yanlış cevap denemesi yapma olasılığı (kalanında sessiz kalır)
   final double wrongAnswerChance;
 
+  /// Botun cevabını tur bitiminden en az bu kadar ms önce göndermesi gerekir
+  final int latestSubmitMarginMs;
+
   const BotConfig({
     this.persona = BotPersona.dengeli,
     this.thinkMinMs = dengeliThinkMinMs,
@@ -101,6 +107,7 @@ class BotConfig {
     this.extraKnowChance = dengeliExtraKnowChance,
     this.wrongBeforeChance = dengeliWrongBeforeChance,
     this.wrongAnswerChance = dengeliWrongAnswerChance,
+    this.latestSubmitMarginMs = botLatestSubmitMarginMs,
   });
 
   /// Belirtilen persona için önceden tanımlı konfigürasyonu döndürür.

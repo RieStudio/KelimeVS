@@ -126,6 +126,8 @@ void main() {
               thinkMinMs: 999999,
               thinkMaxMs: 999999,
               baseKnowChance: 0.0,
+              extraKnowChance: 0.0,
+              wrongAnswerChance: 0.0,
             ),
           );
 
@@ -181,6 +183,8 @@ void main() {
               thinkMinMs: 999999,
               thinkMaxMs: 999999,
               baseKnowChance: 0.0,
+              extraKnowChance: 0.0,
+              wrongAnswerChance: 0.0,
             ),
           );
           async.flushMicrotasks();
@@ -233,6 +237,8 @@ void main() {
               thinkMinMs: 999999,
               thinkMaxMs: 999999,
               baseKnowChance: 0.0,
+              extraKnowChance: 0.0,
+              wrongAnswerChance: 0.0,
             ),
           );
 

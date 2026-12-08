@@ -68,7 +68,16 @@ abstract final class BotPlayer {
     int roundBotSuccessCount = 0,
     int humanScore = 0,
     int botScore = 0,
+    int? remainingTurnMs,
+    int? latestSubmitMarginMs,
   }) {
+    final marginMs = latestSubmitMarginMs ?? config.latestSubmitMarginMs;
+    final int? maxAllowedDelayMs =
+        remainingTurnMs != null ? remainingTurnMs - marginMs : null;
+    if (maxAllowedDelayMs != null && maxAllowedDelayMs <= 0) {
+      return const BotDecision(actions: []);
+    }
+
     final matcher = AnswerMatcher(question);
 
     // 1. Henüz söylenmemiş cevaplar
@@ -128,9 +137,9 @@ abstract final class BotPlayer {
     final maxMs = math.max(config.thinkMinMs, config.thinkMaxMs);
     final range = maxMs - minMs;
 
-    final int totalDelayMs;
+    final int sampledDelayMs;
     if (minMs == maxMs) {
-      totalDelayMs = minMs;
+      sampledDelayMs = minMs;
     } else {
       final u = (random.nextDouble() + random.nextDouble() + random.nextDouble()) / 3.0;
       final baseDelayMs = minMs + range * u;
@@ -147,9 +156,27 @@ abstract final class BotPlayer {
         thinkMultiplier = BotConfig.rubberBandAheadThinkMultiplier;
       }
 
-      totalDelayMs = ((baseDelayMs + lengthDeltaMs) * thinkMultiplier)
+      sampledDelayMs = ((baseDelayMs + lengthDeltaMs) * thinkMultiplier)
           .round()
           .clamp(minMs, maxMs);
+    }
+
+    // Tur bitiş marjını (botLatestSubmitMarginMs) aşan gecikmeleri sessizce düşürmek yerine
+    // izin verilen aralık içinden yeniden örnekle.
+    final int totalDelayMs;
+    if (maxAllowedDelayMs != null && sampledDelayMs > maxAllowedDelayMs) {
+      final effectiveMaxMs = math.min(maxMs, maxAllowedDelayMs);
+      final effectiveMinMs = math.min(minMs, effectiveMaxMs);
+      if (effectiveMinMs == effectiveMaxMs) {
+        totalDelayMs = effectiveMaxMs;
+      } else {
+        final u = (random.nextDouble() + random.nextDouble() + random.nextDouble()) / 3.0;
+        totalDelayMs = (effectiveMinMs + (effectiveMaxMs - effectiveMinMs) * u)
+            .round()
+            .clamp(effectiveMinMs, effectiveMaxMs);
+      }
+    } else {
+      totalDelayMs = sampledDelayMs;
     }
 
     List<String> getWrongWords(int count, {String? base}) {

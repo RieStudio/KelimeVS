@@ -411,5 +411,148 @@ void main() {
 
       expect(aheadKnew, lessThan(behindKnew));
     });
+
+    test('11. Tüm personalar için binlerce örnekte gönderme anı tur bitiminden en az botLatestSubmitMarginMs (4000ms) önce kalır', () {
+      const marginMs = BotConfig.botLatestSubmitMarginMs;
+      expect(marginMs, 4000);
+
+      final remainingScenarios = [20000, 12000, 8000, 5000, 4500];
+      for (final persona in BotPersona.values) {
+        final config = BotConfig.forPersona(persona);
+        for (final remainingTurnMs in remainingScenarios) {
+          final rng = math.Random(1000 + persona.index * 100 + remainingTurnMs);
+          for (int i = 0; i < 1000; i++) {
+            final dec = BotPlayer.decide(
+              question: question,
+              usedAnswerIds: {},
+              random: rng,
+              config: config,
+              remainingTurnMs: remainingTurnMs,
+            );
+            int cumulativeDelayMs = 0;
+            for (final action in dec.actions) {
+              cumulativeDelayMs += action.delayMs;
+              expect(
+                cumulativeDelayMs,
+                lessThanOrEqualTo(remainingTurnMs - marginMs),
+                reason: 'Persona=$persona remainingTurnMs=$remainingTurnMs sample=$i',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    test('12. Sıkı tur süresinde sessizce düşürülmez, cevap verme oranı ve ortalama gecikme korunur', () {
+      const samples = 2000;
+      for (final persona in BotPersona.values) {
+        final config = BotConfig.forPersona(persona);
+        final rngUnbounded = math.Random(42 + persona.index);
+        final rngBounded = math.Random(42 + persona.index);
+
+        int unboundedResponses = 0;
+        int unboundedDelaySum = 0;
+        int boundedResponses = 0;
+        int boundedDelaySum = 0;
+
+        for (int i = 0; i < samples; i++) {
+          final decUnbounded = BotPlayer.decide(
+            question: question,
+            usedAnswerIds: {},
+            random: rngUnbounded,
+            config: config,
+          );
+          if (decUnbounded.actions.isNotEmpty) {
+            unboundedResponses++;
+            unboundedDelaySum += decUnbounded.actions.fold(0, (s, a) => s + a.delayMs);
+          }
+
+          final decBounded = BotPlayer.decide(
+            question: question,
+            usedAnswerIds: {},
+            random: rngBounded,
+            config: config,
+            remainingTurnMs: 20000,
+          );
+          if (decBounded.actions.isNotEmpty) {
+            boundedResponses++;
+            boundedDelaySum += decBounded.actions.fold(0, (s, a) => s + a.delayMs);
+          }
+        }
+
+        final unboundedRate = unboundedResponses / samples;
+        final boundedRate = boundedResponses / samples;
+        final unboundedAvg = unboundedDelaySum / unboundedResponses;
+        final boundedAvg = boundedDelaySum / boundedResponses;
+
+        expect((boundedRate - unboundedRate).abs(), lessThan(0.05));
+        expect((boundedAvg - unboundedAvg).abs() / unboundedAvg, lessThan(0.10));
+
+        // Kalan süre 8000ms (maxAllowed = 4000ms) olduğunda bile bot sessizce düşürülmez
+        final rngTight = math.Random(99 + persona.index);
+        int tightResponses = 0;
+        for (int i = 0; i < 500; i++) {
+          final decTight = BotPlayer.decide(
+            question: question,
+            usedAnswerIds: {},
+            random: rngTight,
+            config: config,
+            remainingTurnMs: 8000,
+          );
+          if (decTight.actions.isNotEmpty) {
+            tightResponses++;
+            final total = decTight.actions.fold(0, (s, a) => s + a.delayMs);
+            expect(total, lessThanOrEqualTo(8000 - BotConfig.botLatestSubmitMarginMs));
+          }
+        }
+        expect(tightResponses, greaterThan(200));
+      }
+    });
+
+    test('13. Farklı tur süreleri ve +5 sn güçlendirici senaryosunda sınır doğru kaydırılır', () {
+      final config = BotConfig.forPersona(BotPersona.dusunur); // max 9000ms
+
+      // 15 sn'lik mod: kalan 10000ms -> en fazla 6000ms
+      final rng15 = math.Random(77);
+      for (int i = 0; i < 200; i++) {
+        final dec = BotPlayer.decide(
+          question: question,
+          usedAnswerIds: {},
+          random: rng15,
+          config: config,
+          remainingTurnMs: 10000,
+        );
+        final total = dec.actions.fold(0, (s, a) => s + a.delayMs);
+        expect(total, lessThanOrEqualTo(6000));
+      }
+
+      // +5 sn güçlendirici ile 20 sn -> 25 sn (ör. kalan 10000ms -> 15000ms): en fazla 11000ms
+      final rngPlus5 = math.Random(77);
+      int maxSeen = 0;
+      for (int i = 0; i < 500; i++) {
+        final dec = BotPlayer.decide(
+          question: question,
+          usedAnswerIds: {},
+          random: rngPlus5,
+          config: config,
+          remainingTurnMs: 15000,
+        );
+        final total = dec.actions.fold(0, (s, a) => s + a.delayMs);
+        expect(total, lessThanOrEqualTo(11000));
+        if (total > maxSeen) maxSeen = total;
+      }
+      // +5 sn uzatma sayesinde 6000ms üzerindeki gecikmeler de üretilebilir
+      expect(maxSeen, greaterThan(6000));
+
+      // Kalan süre <= marginMs (4000ms) ise bot hiç aksiyon üretmez
+      final decExpired = BotPlayer.decide(
+        question: question,
+        usedAnswerIds: {},
+        random: math.Random(1),
+        config: config,
+        remainingTurnMs: 4000,
+      );
+      expect(decExpired.actions, isEmpty);
+    });
   });
 }
