@@ -28,6 +28,7 @@ import {
   buildDailyObjectionKey,
   getMaxObjectionsPerDay,
   isValidObjectionType,
+  validateDeleteObjectionInput,
   validateObjectionBody,
   type ObjectionsEnv,
 } from './objections';
@@ -2284,7 +2285,7 @@ export default {
 
       const { questionId, displayWord, normalizedWord, type } = validated.data;
       const maxDaily = getMaxObjectionsPerDay(env);
-      const objectionKey = buildDailyObjectionKey(questionId, normalizedWord, type);
+      const objectionKey = await buildDailyObjectionKey(questionId, normalizedWord, type);
 
       const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
       const dailyRes = await profileStub.recordDailyObjection({
@@ -2373,6 +2374,67 @@ export default {
       });
 
       return new Response(JSON.stringify(data), {
+        status: 200,
+        headers: jsonHeaders,
+      });
+    }
+
+    // Yönetici Cevap İtirazı Silme: DELETE /admin/objections
+    if (request.method === 'DELETE' && pathname === '/admin/objections') {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      if (!env.REPORT_STORE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      let candidateInput: unknown = null;
+      const rawText = await request.text();
+      if (rawText.trim().length > 0) {
+        try {
+          candidateInput = JSON.parse(rawText);
+        } catch {
+          return new Response(
+            JSON.stringify({ error: 'invalid_json', message: 'Geçersiz JSON gövdesi.' }),
+            {
+              status: 400,
+              headers: jsonHeaders,
+            }
+          );
+        }
+      } else {
+        candidateInput = {
+          questionId: url.searchParams.get('questionId'),
+          normalizedWord: url.searchParams.get('normalizedWord'),
+          type: url.searchParams.get('type'),
+        };
+      }
+
+      const validated = validateDeleteObjectionInput(candidateInput);
+      if (!validated.ok) {
+        return new Response(
+          JSON.stringify({ error: validated.error, message: validated.message }),
+          {
+            status: 400,
+            headers: jsonHeaders,
+          }
+        );
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const result = await reportStore.deleteObjection(validated.data);
+
+      return new Response(JSON.stringify(result), {
         status: 200,
         headers: jsonHeaders,
       });

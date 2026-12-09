@@ -553,6 +553,53 @@ export class ReportStore extends DurableObject<Env> {
   }
 
   /**
+   * Yönetici silme: belirtilen (questionId, normalizedWord, type) kaydını
+   * hem `objections` hem `objection_display_variants` tablolarından aynı işlemde siler.
+   * İdempotenttir; kayıt yoksa deleted: 0 döner.
+   */
+  async deleteObjection(params: {
+    readonly questionId: string;
+    readonly normalizedWord: string;
+    readonly type: ObjectionType;
+  }): Promise<{ readonly ok: true; readonly deleted: number }> {
+    this.ensureSchema();
+
+    const deleted = this.runSync(() => {
+      const existing = this.ctx.storage.sql
+        .exec<CountRow>(
+          `SELECT COUNT(*) as cnt
+           FROM objections
+           WHERE question_id = ? AND normalized_word = ? AND type = ?`,
+          params.questionId,
+          params.normalizedWord,
+          params.type
+        )
+        .toArray();
+      const count = existing.length > 0 ? Number(existing[0].cnt) : 0;
+
+      this.ctx.storage.sql.exec(
+        `DELETE FROM objection_display_variants
+         WHERE question_id = ? AND normalized_word = ? AND type = ?`,
+        params.questionId,
+        params.normalizedWord,
+        params.type
+      );
+
+      this.ctx.storage.sql.exec(
+        `DELETE FROM objections
+         WHERE question_id = ? AND normalized_word = ? AND type = ?`,
+        params.questionId,
+        params.normalizedWord,
+        params.type
+      );
+
+      return count;
+    });
+
+    return { ok: true, deleted };
+  }
+
+  /**
    * Testler ve bakım için TTL + kayıt üst sınırı budamasını tetikler.
    */
   async pruneExpiredObjections(

@@ -64,12 +64,101 @@ export function getObjectionsMaxRecords(env?: ObjectionsEnv): number {
     : DEFAULT_OBJECTIONS_MAX_RECORDS;
 }
 
-export function buildDailyObjectionKey(
+export interface ValidatedDeleteObjectionInput {
+  readonly questionId: string;
+  readonly normalizedWord: string;
+  readonly type: ObjectionType;
+}
+
+export async function buildDailyObjectionKey(
   questionId: string,
   normalizedWord: string,
   type: ObjectionType
-): string {
-  return `${questionId}\u0000${normalizedWord}\u0000${type}`;
+): Promise<string> {
+  const payload = new TextEncoder().encode(
+    `${questionId}\u0000${normalizedWord}\u0000${type}`
+  );
+  const digest = await crypto.subtle.digest('SHA-256', payload);
+  const bytes = new Uint8Array(digest);
+  // 128-bit (32 hex karakter) özet: ham kelime ve questionId geri çıkarılamaz
+  let hex = '';
+  for (let i = 0; i < 16; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+export function validateDeleteObjectionInput(
+  input: unknown
+):
+  | { readonly ok: true; readonly data: ValidatedDeleteObjectionInput }
+  | { readonly ok: false; readonly error: string; readonly message: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {
+      ok: false,
+      error: 'invalid_body',
+      message: 'Geçersiz istek parametreleri.',
+    };
+  }
+
+  const record = input as Record<string, unknown>;
+
+  if (typeof record.questionId !== 'string') {
+    return {
+      ok: false,
+      error: 'invalid_question_id',
+      message: 'Geçersiz soru kimliği.',
+    };
+  }
+  const questionId = record.questionId.trim();
+  if (
+    questionId.length === 0 ||
+    questionId.length > MAX_OBJECTION_QUESTION_ID_LENGTH ||
+    CONTROL_CHARS_REGEX.test(questionId)
+  ) {
+    return {
+      ok: false,
+      error: 'invalid_question_id',
+      message: 'Geçersiz soru kimliği.',
+    };
+  }
+
+  if (!isValidObjectionType(record.type)) {
+    return {
+      ok: false,
+      error: 'invalid_type',
+      message: 'Geçersiz bildirim türü.',
+    };
+  }
+
+  if (typeof record.normalizedWord !== 'string') {
+    return {
+      ok: false,
+      error: 'invalid_word',
+      message: 'Geçersiz kelime.',
+    };
+  }
+  const normalizedWord = record.normalizedWord.trim();
+  if (
+    normalizedWord.length === 0 ||
+    normalizedWord.length > MAX_OBJECTION_WORD_LENGTH ||
+    CONTROL_CHARS_REGEX.test(normalizedWord)
+  ) {
+    return {
+      ok: false,
+      error: 'invalid_word',
+      message: 'Geçersiz kelime.',
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      questionId,
+      normalizedWord,
+      type: record.type,
+    },
+  };
 }
 
 export function validateObjectionBody(

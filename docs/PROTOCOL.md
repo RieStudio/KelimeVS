@@ -1097,6 +1097,7 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - Doğrulama: `questionId` 1–128 karakter, `type` belirtilen 3 değerden biri, `word` 1–40 karakter ve `normalize(word)` boş olmamalıdır.
 - **Günlük Limit ve Gün İçi Tekrar Kontrolü:**
   - `UserProfile` Durable Object'indeki kısa süreli `daily_objections` tablosunda İstanbul gününe (`Europe/Istanbul`) göre tutulur; gün değiştiğinde eski gün kayıtları otomatik silinir.
+  - `objection_key` alanı ham kelime veya `questionId` içermez; `(questionId, normalizedWord, type)` üçlüsünün 128-bit (32 hex) **SHA-256** özetidir.
   - Varsayılan günlük limit: `20` (`MAX_OBJECTIONS_PER_DAY` env ile ayarlanabilir). Limit aşımında `429 Too Many Requests` döner.
   - Aynı kullanıcının aynı gün içinde aynı `(questionId, normalizedWord, type)` üçlüsünü tekrar göndermesi kalıcı sayaca ikinci kez yansıtılmaz (`200 OK`, `{ "ok": true, "duplicate": true }`).
 - **Kalıcı Depolama (`ReportStore` DO, `objections` tablosu):**
@@ -1146,6 +1147,24 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   }
   ```
   Gruplar `totalCount` azalan sırada, grup içi öğeler `count` azalan sırada döner.
+
+#### Yönetici Kayıt Silme: `DELETE /admin/objections`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>` (`GET /admin/objections` ile aynı yönetici doğrulaması).
+- **CORS:** `Access-Control-Allow-Methods` içinde `DELETE` ve `OPTIONS` preflight (`204`) desteklenir.
+- **Parametreler (JSON gövde veya query string; üçü de zorunlu):**
+  ```json
+  {
+    "questionId": "q_123",
+    "normalizedWord": "istanbul",
+    "type": "typo_in_answer" | "should_accept" | "suggestion"
+  }
+  ```
+- **Silme Kapsamı:** `ReportStore` içindeki `objections` satırı ile `objection_display_variants` tablosundaki ilgili tüm satırlar tek bir işlemde (transaction) silinir.
+- **Yanıtlar:**
+  - `200 OK`: `{ "ok": true, "deleted": 1 }` (kayıt yoksa idempotent olarak `200 OK` ve `{ "ok": true, "deleted": 0 }` döner)
+  - `400 Bad Request`: `{ "error": "invalid_json" | "invalid_body" | "invalid_question_id" | "invalid_type" | "invalid_word", "message": "..." }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+
 
 
 
