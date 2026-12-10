@@ -560,10 +560,49 @@ void main() {
       expect(
           find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
 
-      // Tap "Google fotoğrafımı kullan" -> calls setPhotoSetting(enabled: false)
-      await tester.tap(find.byKey(const Key('profile_menu_google_photo')));
+      // Tapping the row text does NOT toggle and keeps menu open
+      await tester.tap(find.text(AppStrings.useGooglePhotoLabel));
+      await tester.pumpAndSettle();
+      expect(api.photoSettingCalls, isEmpty);
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      // Tapping the checkbox toggles optimistically and keeps menu OPEN
+      await tester
+          .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
       await tester.pumpAndSettle();
       expect(api.photoSettingCalls.any((c) => c.enabled == false), isTrue);
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+
+      // Tapping checkbox again toggles back on and keeps menu OPEN
+      await tester
+          .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
+      await tester.pumpAndSettle();
+      expect(api.photoSettingCalls.any((c) => c.enabled == true), isTrue);
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
       // 2. Guest -> only Engellenenler in menu
       await pumpProfile(
@@ -602,6 +641,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 4. photoBlocked -> disabled + notice
+      final blockedApi = _PhotoProfileApiClient();
       await pumpProfile(
         const ProfileState(
           nickname: 'Ali',
@@ -611,14 +651,19 @@ void main() {
           photoBlocked: true,
         ),
         false,
+        api: blockedApi,
       );
       await tester.tap(find.bySemanticsLabel(AppStrings.more));
       await tester.pumpAndSettle();
-      final item = tester.widget<PopupMenuItem<String>>(
-        find.byKey(const Key('profile_menu_google_photo')),
+      final checkboxGesture = tester.widget<GestureDetector>(
+        find.byKey(const Key('profile_menu_google_photo_checkbox')),
       );
-      expect(item.enabled, isFalse);
+      expect(checkboxGesture.onTap, isNull);
       expect(find.text(AppStrings.photoBlockedNotice), findsOneWidget);
+      await tester
+          .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
+      await tester.pumpAndSettle();
+      expect(blockedApi.photoSettingCalls, isEmpty);
 
       // 5. Tapping Engellenenler navigates to BlockedUsersScreen
       await tester.tap(find.byKey(const Key('profile_menu_blocked_users')));

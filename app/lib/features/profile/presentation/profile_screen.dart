@@ -249,7 +249,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final authState = ref.read(authNotifierProvider);
     final profile = ref.read(profileProvider);
     final showGooglePhotoOption = !profile.isGuest && profile.hasGooglePhoto;
-    final isGooglePhotoOn = profile.useGooglePhoto && !profile.photoBlocked;
+    final messenger = ScaffoldMessenger.maybeOf(context);
 
     final position = RelativeRect.fromRect(
       Rect.fromPoints(
@@ -280,62 +280,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ),
       items: [
         if (showGooglePhotoOption)
-          PopupMenuItem<String>(
+          _GooglePhotoMenuEntry(
             key: const Key('profile_menu_google_photo'),
-            value: 'toggle_google_photo',
-            enabled: !profile.photoBlocked,
-            height: profile.photoBlocked ? 64 : 44,
-            child: Semantics(
-              toggled: isGooglePhotoOn,
-              enabled: !profile.photoBlocked,
-              label: AppStrings.useGooglePhotoLabel,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          AppStrings.useGooglePhotoLabel,
-                          style: TextStyle(
-                            fontFamily: AppTextStyles.fontNunito,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: profile.photoBlocked
-                                ? AppColors.muted
-                                : AppColors.ink,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppDimens.space8),
-                      Icon(
-                        isGooglePhotoOn
-                            ? Icons.check_circle_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 20,
-                        color: profile.photoBlocked
-                            ? AppColors.muted
-                            : (isGooglePhotoOn
-                                ? AppColors.primary
-                                : AppColors.muted),
-                      ),
-                    ],
-                  ),
-                  if (profile.photoBlocked) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      AppStrings.photoBlockedNotice,
-                      key: const Key('profile_menu_photo_blocked_notice'),
-                      style: AppTextStyles.secondaryText.copyWith(
-                        fontSize: 12,
-                        color: AppColors.dangerText,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+            onToggle: (nextEnabled) => unawaited(
+              _toggleUseGooglePhoto(nextEnabled, messenger),
             ),
           ),
         if (showGooglePhotoOption) const _ProfileMenuDivider(),
@@ -396,14 +344,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
     if (!context.mounted || selected == null) return;
 
-    if (selected == 'toggle_google_photo') {
-      unawaited(
-        _toggleUseGooglePhoto(
-          !profile.useGooglePhoto,
-          ScaffoldMessenger.maybeOf(context),
-        ),
-      );
-    } else if (selected == 'blocked_users') {
+    if (selected == 'blocked_users') {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => const BlockedUsersScreen(),
@@ -1076,5 +1017,142 @@ class _ProfileMenuDividerState extends State<_ProfileMenuDivider> {
   @override
   Widget build(BuildContext context) {
     return const Divider(height: 1, thickness: 1, color: AppColors.mint);
+  }
+}
+
+class _GooglePhotoMenuEntry extends PopupMenuEntry<Never> {
+  final ValueChanged<bool> onToggle;
+
+  const _GooglePhotoMenuEntry({
+    super.key,
+    required this.onToggle,
+  });
+
+  @override
+  final double height = 52.0;
+
+  @override
+  bool represents(void value) => false;
+
+  @override
+  State<_GooglePhotoMenuEntry> createState() => _GooglePhotoMenuEntryState();
+}
+
+class _GooglePhotoMenuEntryState extends State<_GooglePhotoMenuEntry> {
+  @override
+  Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    return Consumer(
+      builder: (context, ref, _) {
+        final profile = ref.watch(profileProvider);
+        final isBlocked = profile.photoBlocked;
+        final isChecked = !isBlocked && profile.useGooglePhoto;
+        final animDuration =
+            disableAnimations ? Duration.zero : const Duration(milliseconds: 160);
+
+        void handleToggle() {
+          if (isBlocked) return;
+          widget.onToggle(!profile.useGooglePhoto);
+        }
+
+        return Semantics(
+          container: true,
+          label: AppStrings.useGooglePhotoLabel,
+          checked: isChecked,
+          enabled: !isBlocked,
+          hint: isBlocked ? AppStrings.photoBlockedNotice : null,
+          onTap: isBlocked ? null : handleToggle,
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left: AppDimens.space16,
+                right: AppDimens.space8,
+                top: AppDimens.space4,
+                bottom: AppDimens.space4,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          AppStrings.useGooglePhotoLabel,
+                          style: TextStyle(
+                            fontFamily: AppTextStyles.fontNunito,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: isBlocked ? AppColors.muted : AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppDimens.space8),
+                      GestureDetector(
+                        key: const Key('profile_menu_google_photo_checkbox'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: isBlocked ? null : handleToggle,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: Opacity(
+                              opacity: isBlocked ? 0.45 : 1.0,
+                              child: AnimatedContainer(
+                                key: const Key(
+                                  'profile_menu_google_photo_checkbox_visual',
+                                ),
+                                duration: animDuration,
+                                curve: Curves.easeOut,
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isChecked
+                                      ? AppColors.primary
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: isBlocked
+                                        ? AppColors.muted
+                                        : AppColors.ink,
+                                    width: AppDimens.borderThin,
+                                  ),
+                                ),
+                                child: isChecked
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        size: 18,
+                                        color: AppColors.card,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (isBlocked)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: AppDimens.space4),
+                      child: Text(
+                        AppStrings.photoBlockedNotice,
+                        key: const Key('profile_menu_photo_blocked_notice'),
+                        style: AppTextStyles.secondaryText.copyWith(
+                          fontSize: 12,
+                          color: AppColors.dangerText,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
