@@ -78,6 +78,30 @@ export interface PhotoReportAggregate {
   readonly lastReportedAtMs: number;
 }
 
+export const VALID_USER_REPORT_REASONS = [
+  'inappropriate_nickname',
+  'cheating',
+  'profile_photo',
+  'other',
+] as const;
+
+export type UserReportReason = (typeof VALID_USER_REPORT_REASONS)[number];
+
+export interface UserReportReasonCounts {
+  readonly inappropriate_nickname: number;
+  readonly cheating: number;
+  readonly profile_photo: number;
+  readonly other: number;
+}
+
+export interface UserReportAggregate {
+  readonly uid: string;
+  readonly reporterCount: number;
+  readonly totalReports: number;
+  readonly byReason: UserReportReasonCounts;
+  readonly lastReportedAtMs: number;
+}
+
 interface ReportRow extends Record<string, string | number | null> {
   id: string;
   reporter_uid: string;
@@ -389,6 +413,117 @@ export class ReportStore extends DurableObject<Env> {
           "DELETE FROM reports WHERE reported_uid = ? AND reason = 'profile_photo'",
           uid
         );
+      }
+
+      return { deleted };
+    });
+  }
+
+  /**
+   * Şikayet edilen kullanıcı başına tüm sebepleri tekil şikayetçi sayısı,
+   * toplam satır sayısı ve sebep kırılımıyla özetler.
+   */
+  async getUserReportSummaries(
+    reasonFilter: UserReportReason | 'all' = 'all'
+  ): Promise<UserReportAggregate[]> {
+    this.ensureSchema();
+
+    const baseSelect = `
+      SELECT
+        reported_uid,
+        COUNT(DISTINCT reporter_uid) as reporter_count,
+        COUNT(*) as total_reports,
+        COUNT(DISTINCT CASE WHEN reason = 'inappropriate_nickname' THEN reporter_uid END) as cnt_inappropriate_nickname,
+        COUNT(DISTINCT CASE WHEN reason = 'cheating' THEN reporter_uid END) as cnt_cheating,
+        COUNT(DISTINCT CASE WHEN reason = 'profile_photo' THEN reporter_uid END) as cnt_profile_photo,
+        COUNT(DISTINCT CASE WHEN reason = 'other' THEN reporter_uid END) as cnt_other,
+        MAX(created_at) as last_reported_at
+      FROM reports
+      GROUP BY reported_uid
+    `;
+
+    type UserReportRow = {
+      reported_uid: string;
+      reporter_count: number;
+      total_reports: number;
+      cnt_inappropriate_nickname: number;
+      cnt_cheating: number;
+      cnt_profile_photo: number;
+      cnt_other: number;
+      last_reported_at: number;
+    };
+
+    const rows =
+      reasonFilter !== 'all'
+        ? this.ctx.storage.sql
+            .exec<UserReportRow>(
+              `${baseSelect}
+               HAVING COUNT(CASE WHEN reason = ? THEN 1 END) > 0
+               ORDER BY reporter_count DESC, last_reported_at DESC`,
+              reasonFilter
+            )
+            .toArray()
+        : this.ctx.storage.sql
+            .exec<UserReportRow>(
+              `${baseSelect}
+               ORDER BY reporter_count DESC, last_reported_at DESC`
+            )
+            .toArray();
+
+    return rows.map((r) => ({
+      uid: r.reported_uid,
+      reporterCount: Number(r.reporter_count),
+      totalReports: Number(r.total_reports),
+      byReason: {
+        inappropriate_nickname: Number(r.cnt_inappropriate_nickname),
+        cheating: Number(r.cnt_cheating),
+        profile_photo: Number(r.cnt_profile_photo),
+        other: Number(r.cnt_other),
+      },
+      lastReportedAtMs: Number(r.last_reported_at),
+    }));
+  }
+
+  /**
+   * Belirtilen hedef kullanıcıya ait tüm şikayetleri veya belirli bir sebebe
+   * ait şikayet satırlarını siler. Profilin `photo_blocked` durumunu değiştirmez.
+   */
+  async deleteUserReports(
+    uid: string,
+    reason?: UserReportReason
+  ): Promise<{ deleted: number }> {
+    this.ensureSchema();
+
+    return this.runSync(() => {
+      const countRows = reason
+        ? this.ctx.storage.sql
+            .exec<CountRow>(
+              'SELECT COUNT(*) as cnt FROM reports WHERE reported_uid = ? AND reason = ?',
+              uid,
+              reason
+            )
+            .toArray()
+        : this.ctx.storage.sql
+            .exec<CountRow>(
+              'SELECT COUNT(*) as cnt FROM reports WHERE reported_uid = ?',
+              uid
+            )
+            .toArray();
+      const deleted = countRows.length > 0 ? Number(countRows[0].cnt) : 0;
+
+      if (deleted > 0) {
+        if (reason) {
+          this.ctx.storage.sql.exec(
+            'DELETE FROM reports WHERE reported_uid = ? AND reason = ?',
+            uid,
+            reason
+          );
+        } else {
+          this.ctx.storage.sql.exec(
+            'DELETE FROM reports WHERE reported_uid = ?',
+            uid
+          );
+        }
       }
 
       return { deleted };

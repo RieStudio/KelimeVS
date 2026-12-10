@@ -24,7 +24,12 @@ import { resolveDisplayName } from './displayName';
 import { isValidAvatarId } from './avatars';
 import { Leaderboard, type LeaderboardSeedEntry } from './leaderboard';
 import { getEconomyConfig, toPublicEconomyConfig } from './economyConfig';
-import { ReportStore } from './reportStore';
+import {
+  ReportStore,
+  VALID_USER_REPORT_REASONS,
+  type UserReportReason,
+  type UserReportReasonCounts,
+} from './reportStore';
 import {
   buildDailyObjectionKey,
   getMaxObjectionsPerDay,
@@ -2626,6 +2631,174 @@ export default {
 
       const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
       const res = await reportStore.deletePhotoReportsForUser(targetUid);
+      return new Response(
+        JSON.stringify({ ok: true, deleted: res.deleted }),
+        { status: 200, headers: jsonHeaders }
+      );
+    }
+
+    // Yönetici Birleşik Kullanıcı Şikayetleri Listesi: GET /admin/user-reports
+    if (request.method === 'GET' && pathname === '/admin/user-reports') {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      const rawLimit = parseInt(url.searchParams.get('limit') ?? '50', 10);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(200, Math.max(1, rawLimit))
+        : 50;
+
+      const reasonParam = url.searchParams.get('reason') ?? 'all';
+      if (
+        reasonParam !== 'all' &&
+        !(VALID_USER_REPORT_REASONS as readonly string[]).includes(reasonParam)
+      ) {
+        return new Response(
+          JSON.stringify({
+            error: 'bad_request',
+            message:
+              'reason parametresi all, inappropriate_nickname, cheating, profile_photo veya other olmalıdır',
+          }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const blockedParam = url.searchParams.get('blocked') ?? 'all';
+      if (blockedParam !== 'all' && blockedParam !== 'true' && blockedParam !== 'false') {
+        return new Response(
+          JSON.stringify({
+            error: 'bad_request',
+            message: 'blocked parametresi all, true veya false olmalıdır',
+          }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (!env.REPORT_STORE || !env.USER_PROFILE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const aggregates = (
+        await reportStore.getUserReportSummaries(reasonParam as UserReportReason | 'all')
+      ).filter((agg) => isValidUid(agg.uid));
+
+      interface AdminUserReportItem {
+        uid: string;
+        nickname: string | null;
+        photoUrl: string | null;
+        useGooglePhoto: boolean;
+        photoBlocked: boolean;
+        reporterCount: number;
+        totalReports: number;
+        byReason: UserReportReasonCounts;
+        lastReportedAtMs: number;
+      }
+
+      const matched: AdminUserReportItem[] = [];
+      for (let i = 0; i < aggregates.length; i += limit) {
+        const chunk = aggregates.slice(i, i + limit);
+        const resolved = await Promise.all(
+          chunk.map(async (agg): Promise<AdminUserReportItem | null> => {
+            try {
+              const targetStub = env.USER_PROFILE!.get(env.USER_PROFILE!.idFromName(agg.uid));
+              const profile = await targetStub.getAdminPhotoSummary();
+              if (!profile.exists || profile.isDeleted) {
+                return null;
+              }
+              if (blockedParam === 'true' && !profile.photoBlocked) {
+                return null;
+              }
+              if (blockedParam === 'false' && profile.photoBlocked) {
+                return null;
+              }
+              return {
+                uid: agg.uid,
+                nickname: profile.nickname,
+                photoUrl: profile.photoUrl,
+                useGooglePhoto: profile.useGooglePhoto,
+                photoBlocked: profile.photoBlocked,
+                reporterCount: agg.reporterCount,
+                totalReports: agg.totalReports,
+                byReason: agg.byReason,
+                lastReportedAtMs: agg.lastReportedAtMs,
+              };
+            } catch {
+              return null;
+            }
+          })
+        );
+        for (const item of resolved) {
+          if (item !== null) {
+            matched.push(item);
+          }
+        }
+      }
+
+      return new Response(
+        JSON.stringify({
+          reports: matched.slice(0, limit),
+          total: matched.length,
+        }),
+        { status: 200, headers: jsonHeaders }
+      );
+    }
+
+    // Yönetici Birleşik Kullanıcı Şikayetlerini Kapatma/Silme: DELETE /admin/user-reports/:uid
+    const adminUserReportsDeleteMatch = pathname.match(/^\/admin\/user-reports\/([^/]+)$/);
+    if (request.method === 'DELETE' && adminUserReportsDeleteMatch) {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      const targetUid = adminUserReportsDeleteMatch[1];
+      if (!isValidUid(targetUid)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_uid', message: 'Geçersiz kullanıcı kimliği' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      let reasonFilter: UserReportReason | undefined;
+      if (url.searchParams.has('reason')) {
+        const rawReason = url.searchParams.get('reason') ?? '';
+        if (!(VALID_USER_REPORT_REASONS as readonly string[]).includes(rawReason)) {
+          return new Response(
+            JSON.stringify({
+              error: 'bad_request',
+              message:
+                'reason parametresi inappropriate_nickname, cheating, profile_photo veya other olmalıdır',
+            }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+        reasonFilter = rawReason as UserReportReason;
+      }
+
+      if (!env.REPORT_STORE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const res = await reportStore.deleteUserReports(targetUid, reasonFilter);
       return new Response(
         JSON.stringify({ ok: true, deleted: res.deleted }),
         { status: 200, headers: jsonHeaders }

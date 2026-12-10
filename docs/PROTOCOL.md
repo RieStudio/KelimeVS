@@ -887,8 +887,10 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
 #### Profil Üzerinden Oyuncu Bildirimi ve Fotoğraf Moderasyonu
 - `POST /users/:uid/report`: Profil üzerinden oyuncu bildirimi (`{ "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other" }`). `profile_photo` sebebinde `match_id` anahtarı `photo_<targetUid>` olarak saklanır (diğer sebeplerle çakışmaz) ve farklı kullanıcılardan gelen bildirim sayısı `PHOTO_AUTO_BLOCK_REPORTS` (varsayılan 3) eşiğine ulaştığında hedefin `photoBlocked` bayrağı otomatik `true` olur.
 - `POST /admin/users/:uid/photo-block` (Admin Token): Kullanıcının Google profil fotoğrafını yönetici kararıyla gizler veya açar (ayrıntılı sözleşme için aşağıdaki yönetici bölümüne bakın).
-- `GET /admin/photo-reports` (Admin Token): `profile_photo` şikayeti almış kullanıcıları fotoğraflarıyla birlikte listeler.
-- `DELETE /admin/photo-reports/:uid` (Admin Token): Hedef kullanıcının `profile_photo` şikayet satırlarını kapatır/siler.
+- `GET /admin/user-reports` (Admin Token, **tercih edilen**): Şikayet edilen kullanıcı başına tüm sebepleri (`inappropriate_nickname`, `cheating`, `profile_photo`, `other`) birleştirerek listeler.
+- `DELETE /admin/user-reports/:uid` (Admin Token, **tercih edilen**): Hedef kullanıcının tüm şikayetlerini veya belirli bir sebebe ait şikayet satırlarını kapatır/siler.
+- `GET /admin/photo-reports` (Admin Token, geriye uyumluluk): Yalnızca `profile_photo` şikayeti almış kullanıcıları fotoğraflarıyla birlikte listeler (yeni entegrasyonlarda `GET /admin/user-reports` tercih edilir).
+- `DELETE /admin/photo-reports/:uid` (Admin Token, geriye uyumluluk): Hedef kullanıcının `profile_photo` şikayet satırlarını kapatır/siler (yeni entegrasyonlarda `DELETE /admin/user-reports/:uid` tercih edilir).
 
 #### Profil Üzerinden Oyuncu Engelleme: `POST /users/:uid/block`
 Hedef oyuncuyu istek yapan kullanıcının engellenenler listesine ekler.
@@ -1182,7 +1184,71 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - `400 Bad Request`: `{ "error": "invalid_json" | "invalid_body" | "invalid_question_id" | "invalid_type" | "invalid_word", "message": "..." }`
   - `401 Unauthorized`: `{ "error": "unauthorized" }`
 
-### Yönetici Fotoğraf Şikayeti ve Moderasyon Uç Noktaları
+### Yönetici Birleşik Kullanıcı Şikayeti ve Moderasyon Uç Noktaları
+
+> **Not:** CMS paneli için `GET /admin/user-reports` ve `DELETE /admin/user-reports/:uid` uç noktaları tercih edilen birleşik sözleşmedir. Mevcut `GET /admin/photo-reports` ve `DELETE /admin/photo-reports/:uid` uç noktaları geriye uyumluluk amacıyla korunmaktadır.
+
+#### Yönetici Birleşik Şikayet Listesi: `GET /admin/user-reports`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>` (`GET /admin/reports` ile aynı yönetici doğrulaması).
+- **Sorgu Parametreleri (opsiyonel):**
+  - `limit`: Maksimum kayıt sayısı (varsayılan `50`, en az `1`, en fazla `200`).
+  - `reason`: `'all'` | `'inappropriate_nickname'` | `'cheating'` | `'profile_photo'` | `'other'` (varsayılan `'all'`). Geçersiz değerde `400 Bad Request`. Belirli bir sebep seçildiğinde yalnızca o sebepte şikayeti olan kullanıcılar listelenir, ancak `byReason`, `reporterCount` ve `totalReports` yine o kullanıcının tüm sebeplerini yansıtır.
+  - `blocked`: `'all'` | `'true'` | `'false'` (varsayılan `'all'`, hedefin `photoBlocked` durumuna göre). Geçersiz değerde `400 Bad Request`.
+- **Sayım ve Sıralama:**
+  - `reporterCount`: Hedef kullanıcı için tüm sebepler genelinde `DISTINCT reporter_uid` sayısı.
+  - `totalReports`: Hedef kullanıcı için `reports` tablosundaki toplam satır sayısı (hem profil hem maç şikayetleri dahil).
+  - `byReason`: Her sebep için o sebep özelinde `DISTINCT reporter_uid` sayısı (kayıt yoksa `0`).
+  - Sıralama: `reporterCount` azalan, ardından `lastReportedAtMs` azalan.
+  - Silinmiş (`isDeleted`) veya profili bulunmayan kullanıcılar listeden çıkarılır.
+  - `photoUrl` profildeki ham normalize `google_photo_url` değeridir (kullanıcı kapatmış veya gizlenmiş olsa bile yönetici incelemesi için döner; yoksa `null`). E-posta veya `uid` dışı kimlik bilgisi dönülmez.
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "reports": [
+      {
+        "uid": "user_abc123",
+        "nickname": "KelimeUstasi",
+        "photoUrl": "https://lh3.googleusercontent.com/a/example=s128-c",
+        "useGooglePhoto": true,
+        "photoBlocked": false,
+        "reporterCount": 4,
+        "totalReports": 6,
+        "byReason": {
+          "inappropriate_nickname": 1,
+          "cheating": 2,
+          "profile_photo": 3,
+          "other": 0
+        },
+        "lastReportedAtMs": 1733800000000
+      }
+    ],
+    "total": 1
+  }
+  ```
+- **Hata Durumları:**
+  - `400 Bad Request`: `{ "error": "bad_request", "message": "..." }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+#### Yönetici Kullanıcı Şikayetlerini Kapatma: `DELETE /admin/user-reports/:uid`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>`.
+- **Sorgu Parametreleri (opsiyonel):**
+  - `reason`: `'inappropriate_nickname'` | `'cheating'` | `'profile_photo'` | `'other'`. Verilmezse hedefin **tüm** şikayet satırları silinir; verilirse yalnızca o sebebe ait satırlar silinir. Geçersiz değerde `400 Bad Request`.
+- **Davranış:** Hedef kullanıcının `photoBlocked` durumunu **değiştirmez**. Silinen şikayet satırları temizlendiği için aynı şikayetçinin ileride yeniden şikayet göndermesine izin verir.
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "deleted": 6
+  }
+  ```
+  (Kayıt yoksa `404` yerine `200 OK` ve `{ "ok": true, "deleted": 0 }` döner.)
+- **Hata Durumları:**
+  - `400 Bad Request`: `{ "error": "invalid_uid" | "bad_request", "message": "..." }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+### Yönetici Fotoğraf Şikayeti ve Moderasyon Uç Noktaları (Eski / Geriye Uyumlu)
 
 #### Yönetici Fotoğraf Şikayetleri Listesi: `GET /admin/photo-reports`
 - **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>` (`GET /admin/reports` ile aynı yönetici doğrulaması).
