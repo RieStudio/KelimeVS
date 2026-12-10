@@ -642,7 +642,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await openMoreMenu(tester);
-      expect(find.byType(Divider), findsOneWidget);
+      expect(find.byType(Divider), findsAtLeastNWidgets(1));
 
       final deleteText = tester.widget<Text>(
         find.text(AppStrings.deleteAccount),

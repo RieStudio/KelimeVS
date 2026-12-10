@@ -15,7 +15,6 @@ import 'package:app/features/auth/application/auth_notifier.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/game/data/local_match_history_repository.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
-import 'package:app/features/game/domain/models.dart';
 import 'package:app/features/home/presentation/home_screen.dart';
 import 'package:app/features/leaderboard/domain/models/leaderboard_models.dart';
 import 'package:app/features/match_request/data/match_request_messages.dart';
@@ -27,6 +26,7 @@ import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
 import 'package:app/features/profile/domain/economy_config.dart';
 import 'package:app/features/profile/domain/public_profile_model.dart';
+import 'package:app/features/profile/presentation/blocked_users_screen.dart';
 import 'package:app/features/profile/presentation/profile_screen.dart';
 import 'package:app/features/profile/presentation/public_profile_screen.dart';
 import 'package:app/features/profile/presentation/widgets/avatar_picker_bottom_sheet.dart';
@@ -508,10 +508,15 @@ void main() {
     });
   });
 
-  group('ProfileScreen switch & AvatarPickerBottomSheet', () {
-    testWidgets('switch hidden for guests and accounts without Google photo',
+  group('ProfileScreen more menu & AvatarPickerBottomSheet', () {
+    testWidgets(
+        'more menu visibility for Google photo, guest, photo-less, and photoBlocked + old switch removed',
         (tester) async {
-      Future<void> pumpProfile(ProfileState state, bool isGuest) async {
+      Future<void> pumpProfile(
+        ProfileState state,
+        bool isGuest, {
+        _PhotoProfileApiClient? api,
+      }) async {
         await tester.pumpWidget(
           ProviderScope(
             key: UniqueKey(),
@@ -521,6 +526,7 @@ void main() {
               authNotifierProvider.overrideWith(
                 () => _PhotoAuthNotifier(isGoogleLinked: !isGuest),
               ),
+              if (api != null) profileApiClientProvider.overrideWithValue(api),
               profileProvider.overrideWith(() => _FixedProfileNotifier(state)),
             ],
             child: const MaterialApp(home: ProfileScreen()),
@@ -529,7 +535,37 @@ void main() {
         await tester.pump();
       }
 
-      // Guest -> hidden
+      // 1. Account with Google photo: old switch & old blocked button not on body; menu shows both
+      final api = _PhotoProfileApiClient();
+      await pumpProfile(
+        const ProfileState(
+          nickname: 'Ali',
+          isLoaded: true,
+          isGuest: false,
+          hasGooglePhoto: true,
+          useGooglePhoto: true,
+        ),
+        false,
+        api: api,
+      );
+      expect(find.byKey(const Key('profile_google_photo_card')), findsNothing);
+      expect(find.byKey(const Key('profile_use_google_photo_switch')),
+          findsNothing);
+      expect(find.text(AppStrings.blockedUsersTitle), findsNothing);
+
+      await tester.tap(find.bySemanticsLabel(AppStrings.more));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
+      expect(
+          find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
+
+      // Tap "Google fotoğrafımı kullan" -> calls setPhotoSetting(enabled: false)
+      await tester.tap(find.byKey(const Key('profile_menu_google_photo')));
+      await tester.pumpAndSettle();
+      expect(api.photoSettingCalls.any((c) => c.enabled == false), isTrue);
+
+      // 2. Guest -> only Engellenenler in menu
       await pumpProfile(
         const ProfileState(
           nickname: 'Misafir',
@@ -539,21 +575,33 @@ void main() {
         ),
         true,
       );
-      expect(find.byKey(const Key('profile_google_photo_switch')), findsNothing);
+      await tester.tap(find.bySemanticsLabel(AppStrings.more));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsNothing);
+      expect(
+          find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-      // No Google photo -> hidden
+      // 3. Google account without photo -> only Engellenenler in menu
       await pumpProfile(
         const ProfileState(
-          nickname: 'Ali',
+          nickname: 'Veli',
           isLoaded: true,
           isGuest: false,
           hasGooglePhoto: false,
         ),
         false,
       );
-      expect(find.byKey(const Key('profile_google_photo_switch')), findsNothing);
+      await tester.tap(find.bySemanticsLabel(AppStrings.more));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsNothing);
+      expect(
+          find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-      // Has Google photo & blocked -> disabled + notice
+      // 4. photoBlocked -> disabled + notice
       await pumpProfile(
         const ProfileState(
           nickname: 'Ali',
@@ -564,11 +612,18 @@ void main() {
         ),
         false,
       );
-      final sw = tester.widget<Switch>(
-        find.byKey(const Key('profile_use_google_photo_switch')),
+      await tester.tap(find.bySemanticsLabel(AppStrings.more));
+      await tester.pumpAndSettle();
+      final item = tester.widget<PopupMenuItem<String>>(
+        find.byKey(const Key('profile_menu_google_photo')),
       );
-      expect(sw.onChanged, isNull);
+      expect(item.enabled, isFalse);
       expect(find.text(AppStrings.photoBlockedNotice), findsOneWidget);
+
+      // 5. Tapping Engellenenler navigates to BlockedUsersScreen
+      await tester.tap(find.byKey(const Key('profile_menu_blocked_users')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BlockedUsersScreen), findsOneWidget);
     });
 
     testWidgets(
