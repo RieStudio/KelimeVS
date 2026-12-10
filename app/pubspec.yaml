@@ -73,6 +73,7 @@ flutter:
     - assets/dev/
     - assets/fonts/OFL.txt
     - assets/images/
+    - assets/avatars/
     - assets/frames/
     - assets/icons/
     - assets/text_filter/

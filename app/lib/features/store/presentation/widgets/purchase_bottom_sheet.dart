@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dimens.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_icon_button.dart';
+import '../../../../core/utils/avatar_ids.dart';
 import '../../../../core/widgets/avatar_frame_registry.dart';
 import '../../../../core/widgets/coin_icon.dart';
 import '../../../../core/widgets/player_avatar.dart';
@@ -18,6 +19,7 @@ class PurchaseBottomSheet extends StatefulWidget {
   final StoreItem item;
   final int userCoins;
   final String playerName;
+  final String playerAvatarId;
   final Future<void> Function()? onBuy;
   final Future<void> Function()? onEquip;
 
@@ -26,6 +28,7 @@ class PurchaseBottomSheet extends StatefulWidget {
     required this.item,
     required this.userCoins,
     required this.playerName,
+    this.playerAvatarId = AvatarIds.defaultId,
     this.onBuy,
     this.onEquip,
   });
@@ -100,6 +103,7 @@ class _PurchaseBottomSheetState extends State<PurchaseBottomSheet> {
                 return PlayerAvatar.selfMatch(
                   name: widget.playerName,
                   frame: item.id,
+                  avatarId: widget.playerAvatarId,
                   size: targetAvatarSize,
                 );
               },

@@ -61,6 +61,10 @@ class _FakeProfileRepository implements ProfileRepository {
   @override
   Future<void> setEquippedFrame(String frameId) async {}
   @override
+  Future<String> getAvatarId({String defaultAvatarId = 'm1'}) async => defaultAvatarId;
+  @override
+  Future<void> setAvatarId(String avatarId) async {}
+  @override
   Future<UserStats> getStats({String? uid}) async => const UserStats();
   @override
   Future<void> setStats(String uid, UserStats stats) async {}

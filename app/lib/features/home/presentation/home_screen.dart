@@ -280,6 +280,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             PlayerAvatar.selfHome(
                               name: nickname,
                               frame: profile.equippedFrame,
+                              avatarId: profile.avatarId,
                               size: AppDimens.avatarHome,
                             ),
                             const SizedBox(width: AppDimens.space8),

@@ -236,10 +236,13 @@ void main() {
         ),
       );
 
+      final frameImageFinder = find.byWidgetPredicate(
+        (w) => w is Image && w.fit == BoxFit.contain,
+      );
       expect(find.byType(PlayerAvatar), findsOneWidget);
-      expect(find.byType(Image), findsOneWidget);
+      expect(frameImageFinder, findsOneWidget);
 
-      final imageWidget = tester.widget<Image>(find.byType(Image));
+      final imageWidget = tester.widget<Image>(frameImageFinder);
       final imageProvider = imageWidget.image;
       AssetImage? assetImage;
       if (imageProvider is ResizeImage) {
@@ -270,7 +273,10 @@ void main() {
       );
 
       expect(find.byType(PlayerAvatar), findsOneWidget);
-      expect(find.byType(Image), findsNothing);
+      expect(
+        find.byWidgetPredicate((w) => w is Image && w.fit == BoxFit.contain),
+        findsNothing,
+      );
       expect(find.byType(CustomPaint), findsWidgets);
     });
 
@@ -410,7 +416,9 @@ void main() {
           final avatarFinder = find.byType(PlayerAvatar);
           expect(avatarFinder, findsOneWidget);
 
-          final imageFinder = find.byType(Image);
+          final imageFinder = find.byWidgetPredicate(
+            (w) => w is Image && w.fit == BoxFit.contain,
+          );
           expect(imageFinder, findsOneWidget);
           final imageRenderBox =
               tester.renderObject(imageFinder) as RenderBox;

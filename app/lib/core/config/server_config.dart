@@ -44,6 +44,9 @@ abstract final class ServerConfig {
   /// Çerçeve kuşanma yolu.
   static const String framePath = '/me/frame';
 
+  /// Avatar seçme yolu.
+  static const String avatarPath = '/me/avatar';
+
   /// Mağaza durumu yolu.
   static const String storePath = '/store';
 
@@ -97,6 +100,9 @@ abstract final class ServerConfig {
 
   /// Tam Çerçeve Güncelleme HTTP URL'si.
   static String get frameUrl => joinUrl(serverUrl, framePath);
+
+  /// Tam Avatar Güncelleme HTTP URL'si.
+  static String get avatarUrl => joinUrl(serverUrl, avatarPath);
 
   /// Tam Mağaza HTTP URL'si.
   static String get storeUrl => joinUrl(serverUrl, storePath);

@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/widgets/player_avatar.dart';
 import 'package:app/core/widgets/primary_button.dart';
 import 'package:app/core/widgets/secondary_button.dart';
 import 'package:app/features/achievements/domain/user_achievement.dart';
@@ -77,7 +78,7 @@ void main() {
 
     expect(find.text(AppStrings.profileTitle), findsOneWidget);
     expect(find.text('Mehmet'), findsOneWidget);
-    expect(find.text('M'), findsOneWidget); // Avatar initial
+    expect(find.byType(PlayerAvatar), findsOneWidget);
     expect(find.text(AppStrings.changeNickname), findsOneWidget);
   });
 
@@ -116,7 +117,7 @@ void main() {
     // Diyalog kapanmalı ve ekranda yeni ad görünmeli
     expect(find.text(AppStrings.newNicknamePrompt), findsNothing);
     expect(find.text('Baris_34'), findsOneWidget);
-    expect(find.text('B'), findsOneWidget);
+    expect(find.byType(PlayerAvatar), findsOneWidget);
 
     // Depoyu doğrula
     const repo = LocalProfileRepository();

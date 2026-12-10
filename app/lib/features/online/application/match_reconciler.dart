@@ -143,6 +143,7 @@ class MatchReconciler {
           isFinal: true,
           isFriendly: entry.isFriendly,
           opponentFrame: entry.opponentFrame,
+          opponentAvatarId: finalMsg.opponentAvatarId,
         );
 
         await repo.add(updatedEntry);

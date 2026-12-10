@@ -1,3 +1,4 @@
+import '../../../core/utils/avatar_ids.dart';
 import '../domain/energy_breakdown.dart';
 import '../domain/history/match_history_entry.dart';
 import '../domain/match/match_events.dart';
@@ -65,6 +66,7 @@ class MatchUiState {
   final String myPlayerId;
   final String opponentName;
   final String opponentFrame;
+  final String opponentAvatarId;
   final MatchSummary? summary;
   final bool isLoading;
   final String? errorMessage;
@@ -114,6 +116,7 @@ class MatchUiState {
     this.myPlayerId = 'me',
     this.opponentName = '',
     this.opponentFrame = 'classic',
+    this.opponentAvatarId = AvatarIds.defaultId,
     this.summary,
     this.isLoading = false,
     this.errorMessage,
@@ -245,6 +248,7 @@ class MatchUiState {
     String? myPlayerId,
     String? opponentName,
     String? opponentFrame,
+    String? opponentAvatarId,
     MatchSummary? summary,
     bool? isLoading,
     String? errorMessage,
@@ -302,6 +306,7 @@ class MatchUiState {
       myPlayerId: myPlayerId ?? this.myPlayerId,
       opponentName: opponentName ?? this.opponentName,
       opponentFrame: opponentFrame ?? this.opponentFrame,
+      opponentAvatarId: opponentAvatarId ?? this.opponentAvatarId,
       summary: summary ?? this.summary,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage ?? this.errorMessage,

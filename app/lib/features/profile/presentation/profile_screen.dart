@@ -451,6 +451,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       child: PlayerAvatar.selfHome(
                         name: nickname,
                         frame: profile.equippedFrame,
+                        avatarId: profile.avatarId,
                         size: 88,
                         borderWidth: AppDimens.borderThick,
                         includeFramePadding: true,

@@ -7,6 +7,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dimens.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_pressable.dart';
+import '../../../../core/utils/avatar_ids.dart';
 import '../../../../core/widgets/avatar_frame_registry.dart';
 import '../../../../core/widgets/coin_icon.dart';
 import '../../../../core/widgets/player_avatar.dart';
@@ -26,6 +27,7 @@ class StoreFrameCard extends StatelessWidget {
   final StoreItem item;
   final int userCoins;
   final String playerName;
+  final String playerAvatarId;
   final bool isLoading;
   final VoidCallback? onEquip;
   final VoidCallback? onBuy;
@@ -36,6 +38,7 @@ class StoreFrameCard extends StatelessWidget {
     required this.item,
     required this.userCoins,
     required this.playerName,
+    this.playerAvatarId = AvatarIds.defaultId,
     this.isLoading = false,
     this.onEquip,
     this.onBuy,
@@ -166,6 +169,7 @@ class StoreFrameCard extends StatelessWidget {
                                       return PlayerAvatar.selfMatch(
                                         name: playerName,
                                         frame: item.id,
+                                        avatarId: playerAvatarId,
                                         size: baseSize,
                                       );
                                     }
@@ -191,6 +195,7 @@ class StoreFrameCard extends StatelessWidget {
                                     return PlayerAvatar.selfMatch(
                                       name: playerName,
                                       frame: item.id,
+                                      avatarId: playerAvatarId,
                                       size: effectiveAvatarSize,
                                     );
                                   },

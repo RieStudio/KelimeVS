@@ -49,6 +49,9 @@ class BlockedFakeProfileApiClient implements ProfileApiClient {
   @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
 }
 
 class FakeProfileRepository implements ProfileRepository {
@@ -97,6 +100,10 @@ class FakeProfileRepository implements ProfileRepository {
   Future<void> setEquippedFrame(String frameId) async {
     _equippedFrame = frameId;
   }
+  @override
+  Future<String> getAvatarId({String defaultAvatarId = 'm1'}) async => defaultAvatarId;
+  @override
+  Future<void> setAvatarId(String avatarId) async {}
 
   @override
   Future<bool> getAllowMatchRequests({bool defaultValue = true}) async =>

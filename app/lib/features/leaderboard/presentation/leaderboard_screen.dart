@@ -464,12 +464,14 @@ class _LeaderboardItemCard extends ConsumerWidget {
               ? PlayerAvatar.selfHome(
                   name: entryNickname,
                   frame: entry.frame,
+                  avatarId: entry.avatarId,
                   size: AppDimens.avatarMatch,
                   borderWidth: AppDimens.borderThin,
                 )
               : PlayerAvatar.opponent(
                   name: entryNickname,
                   frame: entry.frame,
+                  avatarId: entry.avatarId,
                   size: AppDimens.avatarMatch,
                   borderWidth: AppDimens.borderThin,
                 ),
@@ -772,6 +774,7 @@ class _StickyMeBar extends ConsumerWidget {
       isGuest: profile.isGuest,
     );
     final myFrame = profile.equippedFrame;
+    final myAvatarId = profile.avatarId;
 
     final barContent = Container(
       key: const Key('leaderboard_sticky_me'),
@@ -824,6 +827,7 @@ class _StickyMeBar extends ConsumerWidget {
           PlayerAvatar.selfHome(
             name: myNickname,
             frame: myFrame,
+            avatarId: myAvatarId,
             size: AppDimens.avatarMatch,
             borderWidth: AppDimens.borderThin,
           ),

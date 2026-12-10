@@ -114,6 +114,7 @@ class _GlobalMatchRequestOverlayState
           matchId: event.matchId,
           opponentName: event.opponentName,
           opponentFrame: event.opponentFrame,
+          opponentAvatarId: event.opponentAvatarId,
           opponentUid: event.opponentUid,
           isHost: true,
           isFriendly: event.isFriendly,

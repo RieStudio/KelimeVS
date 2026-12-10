@@ -1,3 +1,5 @@
+import '../../../core/utils/avatar_ids.dart';
+
 /// Maç isteği türü (dostluk vs rankli).
 enum MatchRequestType {
   friendly,
@@ -120,6 +122,7 @@ class IncomingMatchRequest {
   final String fromUid;
   final String fromNickname;
   final String fromFrame;
+  final String fromAvatarId;
   final MatchRequestType type;
   final MatchRequestOrigin origin;
   final int expiresAtMs;
@@ -133,6 +136,7 @@ class IncomingMatchRequest {
     required this.fromUid,
     required this.fromNickname,
     required this.fromFrame,
+    this.fromAvatarId = AvatarIds.defaultId,
     required this.type,
     required this.origin,
     required this.expiresAtMs,
@@ -150,6 +154,7 @@ class IncomingMatchRequest {
     required String fromUid,
     required String fromNickname,
     required String fromFrame,
+    String fromAvatarId = AvatarIds.defaultId,
     required MatchRequestType type,
     required MatchRequestOrigin origin,
     required int expiresAtMs,
@@ -161,6 +166,7 @@ class IncomingMatchRequest {
       fromUid: fromUid,
       fromNickname: fromNickname,
       fromFrame: fromFrame,
+      fromAvatarId: fromAvatarId,
       type: type,
       origin: origin,
       expiresAtMs: expiresAtMs,
@@ -179,6 +185,7 @@ class IncomingMatchRequest {
     required String fromUid,
     required String fromNickname,
     required String fromFrame,
+    String fromAvatarId = AvatarIds.defaultId,
     required MatchRequestType type,
     required MatchRequestOrigin origin,
     required int expiresAtMs,
@@ -193,6 +200,7 @@ class IncomingMatchRequest {
       fromUid: fromUid,
       fromNickname: fromNickname,
       fromFrame: fromFrame,
+      fromAvatarId: fromAvatarId,
       type: type,
       origin: origin,
       expiresAtMs: expiresAtMs,
@@ -249,6 +257,7 @@ class IncomingMatchRequest {
           fromUid == other.fromUid &&
           fromNickname == other.fromNickname &&
           fromFrame == other.fromFrame &&
+          fromAvatarId == other.fromAvatarId &&
           type == other.type &&
           origin == other.origin &&
           expiresAtMs == other.expiresAtMs &&
@@ -260,6 +269,7 @@ class IncomingMatchRequest {
       fromUid.hashCode ^
       fromNickname.hashCode ^
       fromFrame.hashCode ^
+      fromAvatarId.hashCode ^
       type.hashCode ^
       origin.hashCode ^
       expiresAtMs.hashCode ^
@@ -473,6 +483,7 @@ class MatchedEvent {
   final String matchId;
   final String opponentName;
   final String opponentFrame;
+  final String opponentAvatarId;
   final String? opponentUid;
   final bool isFriendly;
 
@@ -480,6 +491,7 @@ class MatchedEvent {
     required this.matchId,
     required this.opponentName,
     required this.opponentFrame,
+    this.opponentAvatarId = AvatarIds.defaultId,
     this.opponentUid,
     required this.isFriendly,
   });
@@ -492,6 +504,7 @@ class MatchedEvent {
           matchId == other.matchId &&
           opponentName == other.opponentName &&
           opponentFrame == other.opponentFrame &&
+          opponentAvatarId == other.opponentAvatarId &&
           opponentUid == other.opponentUid &&
           isFriendly == other.isFriendly;
 
@@ -500,6 +513,7 @@ class MatchedEvent {
       matchId.hashCode ^
       opponentName.hashCode ^
       opponentFrame.hashCode ^
+      opponentAvatarId.hashCode ^
       opponentUid.hashCode ^
       isFriendly.hashCode;
 }

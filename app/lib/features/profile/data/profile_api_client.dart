@@ -8,6 +8,7 @@ import '../../../core/ads/ad_rewards_state.dart';
 import '../../../core/config/server_config.dart';
 import '../../../core/network/auth_http_executor.dart';
 import '../../../core/strings/app_strings.dart';
+import '../../../core/utils/avatar_ids.dart';
 import '../../achievements/domain/user_achievement.dart';
 export '../../achievements/domain/user_achievement.dart';
 import '../../online/data/auth_token_provider.dart';
@@ -129,6 +130,7 @@ class UserProfileModel {
   final UserStats stats;
   final int createdAt;
   final String equippedFrame;
+  final String avatarId;
   final EnergyState? energy;
   final int? serverNowMs;
   final FrameMigrationInfo? frameMigration;
@@ -148,6 +150,7 @@ class UserProfileModel {
     this.stats = const UserStats(),
     this.createdAt = 0,
     this.equippedFrame = 'classic',
+    this.avatarId = AvatarIds.defaultId,
     this.energy,
     this.serverNowMs,
     this.frameMigration,
@@ -196,6 +199,7 @@ class UserProfileModel {
       stats: UserStats.fromJson(statsJson ?? json),
       createdAt: (json['createdAt'] ?? json['created_at'] as num?)?.toInt() ?? 0,
       equippedFrame: (json['equippedFrame'] ?? json['equipped_frame']) as String? ?? 'classic',
+      avatarId: AvatarIds.normalize((json['avatarId'] ?? json['avatar_id']) as String?),
       energy: energyJson != null
           ? EnergyState.fromJson(
               energyJson,
@@ -303,9 +307,29 @@ class DailyCalendarClaimNetworkError extends DailyCalendarClaimResult {
   ]);
 }
 
+sealed class AvatarUpdateResult {
+  const AvatarUpdateResult();
+}
+
+class AvatarUpdateSuccess extends AvatarUpdateResult {
+  final String avatarId;
+  const AvatarUpdateSuccess(this.avatarId);
+}
+
+class AvatarUpdateInvalid extends AvatarUpdateResult {
+  final String message;
+  const AvatarUpdateInvalid([this.message = 'Geçersiz avatar kimliği.']);
+}
+
+class AvatarUpdateNetworkError extends AvatarUpdateResult {
+  final String message;
+  const AvatarUpdateNetworkError([this.message = 'Avatar güncellenemedi. Tekrar dene.']);
+}
+
 abstract interface class ProfileApiClient {
   Future<UserProfileModel?> getProfile();
   Future<ProfileUpdateResult> updateNickname(String nickname);
+  Future<AvatarUpdateResult> setAvatar(String avatarId);
   Future<bool> deleteProfile();
   Future<bool> updateAllowMatchRequests(bool allow);
   Future<DailyCalendarClaimResult> claimDailyCalendar();
@@ -613,6 +637,52 @@ class HttpProfileApiClient implements ProfileApiClient {
         debugPrint('[HttpProfileApiClient] claimDailyCalendar exception: $e\n$st');
       }
       return const DailyCalendarClaimNetworkError();
+    }
+  }
+
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async {
+    if (!AvatarIds.isValid(avatarId)) {
+      return const AvatarUpdateInvalid();
+    }
+    final uri = Uri.parse(ServerConfig.avatarUrl);
+
+    try {
+      final response = await AuthHttpExecutor.execute(
+        authTokenProvider: authTokenProvider,
+        uri: uri,
+        method: 'POST',
+        clientFactory: clientFactory,
+        jsonBody: {'avatarId': avatarId},
+      );
+
+      if (response == null) {
+        return const AvatarUpdateNetworkError();
+      }
+
+      if (response.statusCode == 200) {
+        try {
+          final map = response.decodeJsonMap();
+          if (map['ok'] == true) {
+            return AvatarUpdateSuccess(AvatarIds.normalize(map['avatarId'] as String?));
+          }
+          return const AvatarUpdateNetworkError();
+        } catch (_) {
+          return const AvatarUpdateNetworkError();
+        }
+      } else if (response.statusCode == 400) {
+        return const AvatarUpdateInvalid();
+      } else if (response.statusCode == 410) {
+        onAccountDeleted?.call();
+        return const AvatarUpdateNetworkError('account_deleted');
+      }
+
+      return const AvatarUpdateNetworkError();
+    } catch (e, st) {
+      if (kDebugMode) {
+        debugPrint('[HttpProfileApiClient] setAvatar exception: $e\n$st');
+      }
+      return const AvatarUpdateNetworkError();
     }
   }
 }

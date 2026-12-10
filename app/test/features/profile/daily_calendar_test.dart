@@ -82,6 +82,10 @@ class _FakeProfileApiClient implements ProfileApiClient {
   Future<bool> updateAllowMatchRequests(bool allow) async => true;
 
   @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
+
+  @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async {
     claimCalls++;
     return claimResult;

@@ -388,6 +388,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     child: PlayerAvatar.opponent(
                       name: nickname,
                       frame: profile.equippedFrame,
+                      avatarId: profile.avatarId,
                       size: 88,
                       borderWidth: AppDimens.borderThick,
                       includeFramePadding: true,

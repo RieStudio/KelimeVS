@@ -152,6 +152,9 @@ class FakeProfileApiClient implements ProfileApiClient {
   @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
 }
 
 class FakeProfileRepository implements ProfileRepository {
@@ -175,6 +178,10 @@ class FakeProfileRepository implements ProfileRepository {
       _equippedFrame;
   @override
   Future<void> setEquippedFrame(String frame) async => _equippedFrame = frame;
+  @override
+  Future<String> getAvatarId({String defaultAvatarId = 'm1'}) async => defaultAvatarId;
+  @override
+  Future<void> setAvatarId(String avatarId) async {}
   @override
   Future<bool> isNicknameSyncPending() async => _syncPending;
   @override

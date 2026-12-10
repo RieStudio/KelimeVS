@@ -4,6 +4,7 @@ import '../strings/app_strings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
+import '../utils/avatar_ids.dart';
 import 'avatar_frame_decorator.dart';
 import 'avatar_frame_registry.dart';
 
@@ -21,6 +22,7 @@ class PlayerAvatar extends StatelessWidget {
   final PlayerAvatarVariant variant;
   final String? name;
   final String? frame;
+  final String? avatarId;
   final double size;
   final double? borderWidth;
   final bool includeFramePadding;
@@ -30,6 +32,7 @@ class PlayerAvatar extends StatelessWidget {
     required this.variant,
     this.name,
     this.frame = 'classic',
+    this.avatarId,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -39,6 +42,7 @@ class PlayerAvatar extends StatelessWidget {
     super.key,
     this.name,
     this.frame = 'classic',
+    this.avatarId,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -48,6 +52,7 @@ class PlayerAvatar extends StatelessWidget {
     super.key,
     this.name,
     this.frame = 'classic',
+    this.avatarId,
     this.size = AppDimens.avatarMatch,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -57,6 +62,7 @@ class PlayerAvatar extends StatelessWidget {
     super.key,
     this.name,
     this.frame = 'classic',
+    this.avatarId,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -69,7 +75,8 @@ class PlayerAvatar extends StatelessWidget {
     this.includeFramePadding = false,
   })  : variant = PlayerAvatarVariant.unknown,
         name = null,
-        frame = null;
+        frame = null,
+        avatarId = null;
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +119,35 @@ class PlayerAvatar extends StatelessWidget {
 
     final isUnknown = variant == PlayerAvatarVariant.unknown;
     final visualDef = isUnknown ? null : VisualFrameRegistry.getDefinition(frame);
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final effectiveAvatarId = AvatarIds.normalize(avatarId);
+
+    Widget buildAvatarInner(double diameter) {
+      final imageCacheW = (diameter * dpr).round().clamp(1, 1024);
+      return ClipOval(
+        child: Image.asset(
+          AvatarIds.assetPath(effectiveAvatarId),
+          width: diameter,
+          height: diameter,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          cacheWidth: imageCacheW,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) {
+            return Center(
+              child: Text(
+                displayChar,
+                style: AppTextStyles.avatarInitial.copyWith(
+                  fontSize: diameter * 0.46,
+                  color: textColor,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     final Widget avatarContent;
 
@@ -154,7 +190,6 @@ class PlayerAvatar extends StatelessWidget {
         innerRatio: visualDef.innerRatio,
       );
 
-      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
       final cacheW = (dims.frameSize * dpr).round().clamp(1, 1024);
 
       final layoutWidth = includeFramePadding ? dims.frameSize : size;
@@ -175,16 +210,7 @@ class PlayerAvatar extends StatelessWidget {
                 color: bgColor,
                 shape: BoxShape.circle,
               ),
-              child: Center(
-                child: Text(
-                  displayChar,
-                  style: AppTextStyles.avatarInitial.copyWith(
-                    fontSize: dims.avatarSize * 0.46,
-                    color: textColor,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
+              child: buildAvatarInner(dims.avatarSize),
             ),
 
             // 2. Dışa Büyüyen Görsel Çerçeve Katmanı (Dokunmaları engellemez)
@@ -233,22 +259,13 @@ class PlayerAvatar extends StatelessWidget {
         child: Stack(
           alignment: Alignment.center,
           children: [
+            buildAvatarInner(size),
             Positioned.fill(
               child: CustomPaint(
                 painter: AvatarFramePainter(
                   frameType: AvatarFrameType.fromId(frame),
                   borderWidth: effectiveBorderWidth,
                 ),
-              ),
-            ),
-            Center(
-              child: Text(
-                displayChar,
-                style: AppTextStyles.avatarInitial.copyWith(
-                  fontSize: size * 0.46,
-                  color: textColor,
-                ),
-                textAlign: TextAlign.center,
               ),
             ),
           ],

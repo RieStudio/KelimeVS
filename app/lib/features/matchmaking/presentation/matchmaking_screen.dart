@@ -14,6 +14,8 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/avatar_ids.dart';
+import '../../../core/utils/bot_avatar_resolver.dart';
 import '../../../core/utils/bot_frame_resolver.dart';
 import '../../../core/utils/display_name_resolver.dart';
 import '../../../core/widgets/app_icon_button.dart';
@@ -79,6 +81,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
   String _opponentName = '';
   String? _opponentUid;
   String _opponentFrame = 'classic';
+  String _opponentAvatarId = AvatarIds.defaultId;
   String? _matchedMatchId;
   String? _soloTicketId;
   String? _soloMatchId;
@@ -158,6 +161,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
           _fallbackOpponentName = refinedName;
           _opponentName = refinedName;
           _opponentFrame = BotFrameResolver.resolve(refinedName);
+          _opponentAvatarId = BotAvatarResolver.resolve(refinedName);
         });
       }).catchError((_) {});
     }
@@ -176,6 +180,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
       _isOnlineMatch = false;
       _matchedMatchId = null;
       _opponentFrame = BotFrameResolver.resolve(_opponentName);
+      _opponentAvatarId = BotAvatarResolver.resolve(_opponentName);
       _searchTimer = Timer(
         widget.searchDuration ?? Duration.zero,
         _handleOpponentFound,
@@ -239,6 +244,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
             ? event.opponentName
             : _fallbackOpponentName;
         _opponentFrame = event.opponentFrame;
+        _opponentAvatarId = event.opponentAvatarId;
         _onlineFirstQuestionText = event.firstQuestion?.text;
 
         // DESIGN.md 9b: Sunucu matched mesajıyla güncel enerjiyi bildirdiğinde anında güncelle
@@ -303,6 +309,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
         }
         _opponentName = _fallbackOpponentName;
         _opponentFrame = BotFrameResolver.resolve(_opponentName);
+        _opponentAvatarId = BotAvatarResolver.resolve(_opponentName);
         setState(() {});
         _handleOpponentFound();
       } else if (event is MatchmakingUnavailable ||
@@ -428,6 +435,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
               opponentName: oppName,
               opponentUid: _opponentUid,
               opponentFrame: _opponentFrame,
+              opponentAvatarId: _opponentAvatarId,
             ),
       );
     } else {
@@ -799,6 +807,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
                                                           .selfMatch(
                                                         name: myInitial,
                                                         frame: selfFrame,
+                                                        avatarId:
+                                                            myProfile.avatarId,
                                                         size: avatarSize,
                                                         includeFramePadding:
                                                             true,
@@ -887,6 +897,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
                                                                   _opponentName,
                                                               frame:
                                                                   _opponentFrame,
+                                                              avatarId:
+                                                                  _opponentAvatarId,
                                                               size: avatarSize,
                                                               includeFramePadding:
                                                                   true,

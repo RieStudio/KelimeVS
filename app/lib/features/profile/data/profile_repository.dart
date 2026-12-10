@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/avatar_ids.dart';
 import '../domain/economy_config.dart';
 import 'profile_api_client.dart';
 
@@ -13,6 +14,8 @@ abstract class ProfileRepository {
   Future<void> setCoins(int coins);
   Future<String> getEquippedFrame({String defaultFrame = 'classic'});
   Future<void> setEquippedFrame(String frame);
+  Future<String> getAvatarId({String defaultAvatarId = AvatarIds.defaultId});
+  Future<void> setAvatarId(String avatarId);
   Future<bool> isNicknameSyncPending();
   Future<void> setNicknameSyncPending(bool pending);
   Future<UserStats> getStats({String? uid});
@@ -26,6 +29,7 @@ class LocalProfileRepository implements ProfileRepository {
   static const String keyNickname = 'user_nickname';
   static const String keyCoins = 'user_coins';
   static const String keyEquippedFrame = 'user_equipped_frame';
+  static const String keyAvatarId = 'user_avatar_id';
   static const String keyNicknameSyncPending = 'user_nickname_sync_pending';
   static const String keyLastStatsUid = 'user_stats_last_uid';
   static const String keyEconomyConfig = 'economy_config_v1';
@@ -85,6 +89,18 @@ class LocalProfileRepository implements ProfileRepository {
   Future<void> setEquippedFrame(String frame) async {
     final p = await _getPrefs();
     await p.setString(keyEquippedFrame, frame.trim());
+  }
+
+  @override
+  Future<String> getAvatarId({String defaultAvatarId = AvatarIds.defaultId}) async {
+    final p = await _getPrefs();
+    return AvatarIds.normalize(p.getString(keyAvatarId) ?? defaultAvatarId);
+  }
+
+  @override
+  Future<void> setAvatarId(String avatarId) async {
+    final p = await _getPrefs();
+    await p.setString(keyAvatarId, AvatarIds.normalize(avatarId));
   }
 
   @override
@@ -161,6 +177,7 @@ class LocalProfileRepository implements ProfileRepository {
     await p.remove(keyNickname);
     await p.remove(keyCoins);
     await p.remove(keyEquippedFrame);
+    await p.remove(keyAvatarId);
     await p.remove(keyNicknameSyncPending);
 
     final targetUid = uid ?? p.getString(keyLastStatsUid);

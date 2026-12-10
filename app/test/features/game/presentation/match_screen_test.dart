@@ -528,8 +528,8 @@ void main() {
     expect(find.text(AppStrings.you), findsOneWidget);
     // Kendi avatarında soru işareti '?' olmamalı
     expect(find.text('?'), findsNothing);
-    // Misafir adının baş harfi 'M' kendi avatarında ve rakip avatarında görünür
-    expect(find.text('M'), findsNWidgets(2)); // Biri kendi avatarı, diğeri M-9633 rakip avatarı
+    // Kendi avatarı ve rakip avatarı WebP görseli olarak render edilir
+    expect(find.byType(ClipOval), findsNWidgets(2));
 
     // B: Özel adlı oyuncu ("Ahmet")
     await tester.pumpWidget(_buildTestApp(
@@ -541,7 +541,7 @@ void main() {
 
     expect(find.text(AppStrings.you), findsOneWidget);
     expect(find.text('?'), findsNothing);
-    expect(find.text('A'), findsOneWidget); // Kendi avatarında 'A' görünür
+    expect(find.byType(ClipOval), findsNWidgets(2));
 
     // C: Takma ad henüz yoksa / null ise fallback olarak "Sen"in baş harfi 'S' görünmeli, '?' değil
     await tester.pumpWidget(_buildTestApp(
@@ -553,7 +553,7 @@ void main() {
 
     expect(find.text(AppStrings.you), findsOneWidget);
     expect(find.text('?'), findsNothing);
-    expect(find.text('S'), findsOneWidget); // 'Sen'in 'S' harfi
+    expect(find.byType(ClipOval), findsNWidgets(2));
   });
 
   testWidgets('12. Küçük ekran (360 dp) ve textScale 1.3 altında MatchScreen rakip kartında M-9633 kırpılmaz', (tester) async {

@@ -1,3 +1,4 @@
+import '../../../../core/utils/bot_avatar_resolver.dart';
 import '../../../../core/utils/bot_frame_resolver.dart';
 import '../../../achievements/domain/user_achievement.dart';
 import '../../../profile/domain/public_profile_model.dart';
@@ -78,6 +79,7 @@ abstract final class BotProfileGenerator {
 
     final persona = personaForName(cleanName);
     final frame = BotFrameResolver.resolve(cleanName);
+    final avatarId = BotAvatarResolver.resolve(cleanName);
 
     // 1. Oynanan maç sayısı dağılımı: ~%35 yeni (5-25), ~%45 orta (25-120), ~%20 deneyimli (120-400)
     final bucket = rng.nextInt(100);
@@ -119,6 +121,7 @@ abstract final class BotProfileGenerator {
       uid: syntheticUid(cleanName),
       nickname: cleanName,
       equippedFrame: frame,
+      avatarId: avatarId,
       stats: PublicProfileStats(
         played: played,
         won: won,

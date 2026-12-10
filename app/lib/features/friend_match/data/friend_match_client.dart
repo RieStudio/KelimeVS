@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../../core/config/server_config.dart';
+import '../../../core/utils/avatar_ids.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../../online/data/websocket_connector.dart';
 import '../../online/domain/models/online_messages.dart';
@@ -55,12 +56,14 @@ class FriendMatchMatched extends FriendMatchEvent {
   final String opponentName;
   final String? opponentUid;
   final String opponentFrame;
+  final String opponentAvatarId;
 
   const FriendMatchMatched({
     required this.matchId,
     required this.opponentName,
     this.opponentUid,
     this.opponentFrame = 'classic',
+    this.opponentAvatarId = AvatarIds.defaultId,
   });
 
   @override
@@ -232,6 +235,7 @@ class FriendMatchClient {
             opponentName: message.opponentName,
             opponentUid: message.opponentUid,
             opponentFrame: message.opponentFrame,
+            opponentAvatarId: message.opponentAvatarId,
           ),
         );
       } else if (message is RoomExpiredServerMessage) {

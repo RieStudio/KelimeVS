@@ -121,6 +121,9 @@ class FakeWelcomeProfileApiClient implements ProfileApiClient {
   @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
 }
 
 class _TestNetworkNotifier extends NetworkStatusNotifier {

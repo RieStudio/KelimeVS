@@ -6,6 +6,7 @@ import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dimens.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/bot_avatar_resolver.dart';
 import '../../../../core/utils/bot_frame_resolver.dart';
 import '../../../../core/utils/display_name_resolver.dart';
 import '../../profile/application/profile_notifier.dart';
@@ -325,6 +326,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
     required bool isForfeit,
   }) {
     final myFrame = ref.watch(profileProvider).equippedFrame;
+    final myAvatarId = ref.watch(profileProvider).avatarId;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
@@ -349,6 +351,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
               PlayerAvatar.selfMatch(
                 name: AppStrings.you,
                 frame: myFrame,
+                avatarId: myAvatarId,
                 size: 54,
                 includeFramePadding: true,
               ),
@@ -463,6 +466,9 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                     frame: isBot
                         ? BotFrameResolver.resolve(oppDisplayName)
                         : widget.match.opponentFrame,
+                    avatarId: isBot
+                        ? BotAvatarResolver.resolve(oppDisplayName)
+                        : widget.match.opponentAvatarId,
                     size: 54,
                     includeFramePadding: true,
                   ),

@@ -9,6 +9,7 @@ import '../../../core/ads/ad_providers.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/network/network_status_provider.dart';
 import '../../../core/strings/app_strings.dart';
+import '../../../core/utils/avatar_ids.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -34,6 +35,7 @@ class FriendMatchRevealScreen extends ConsumerStatefulWidget {
   final String matchId;
   final String opponentName;
   final String opponentFrame;
+  final String opponentAvatarId;
   final String? opponentUid;
   final bool isHost;
   final Duration? revealDuration;
@@ -44,6 +46,7 @@ class FriendMatchRevealScreen extends ConsumerStatefulWidget {
     required this.matchId,
     required this.opponentName,
     this.opponentFrame = 'classic',
+    this.opponentAvatarId = AvatarIds.defaultId,
     this.opponentUid,
     this.isHost = true,
     this.revealDuration,
@@ -130,6 +133,7 @@ class _FriendMatchRevealScreenState
             opponentName: safeOpponent,
             opponentUid: widget.opponentUid,
             opponentFrame: widget.opponentFrame,
+            opponentAvatarId: widget.opponentAvatarId,
             isFriendly: widget.isFriendly,
           ),
     );
@@ -239,6 +243,7 @@ class _FriendMatchRevealScreenState
                                             child: PlayerAvatar.selfMatch(
                                               name: myInitial,
                                               frame: selfFrame,
+                                              avatarId: profile.avatarId,
                                               size: avatarSize,
                                               includeFramePadding: true,
                                             ),
@@ -310,6 +315,7 @@ class _FriendMatchRevealScreenState
                                             child: PlayerAvatar.opponent(
                                               name: safeOpponentName,
                                               frame: opponentFrame,
+                                              avatarId: widget.opponentAvatarId,
                                               size: avatarSize,
                                               includeFramePadding: true,
                                             ),
@@ -410,6 +416,7 @@ void openRematchReveal(
         matchId: matched.matchId,
         opponentName: matched.opponentName,
         opponentFrame: matched.opponentFrame,
+        opponentAvatarId: matched.opponentAvatarId,
         opponentUid: matched.opponentUid,
         isHost: true,
         isFriendly: matched.isFriendly,

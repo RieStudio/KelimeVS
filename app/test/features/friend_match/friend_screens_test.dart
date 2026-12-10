@@ -123,6 +123,7 @@ class MockOnlineMatchSession extends OnlineMatchSession {
     required String opponentName,
     String? opponentUid,
     String opponentFrame = 'classic',
+    String opponentAvatarId = 'm1',
     bool isFriendly = false,
     OnlineMatchClient? client,
   }) async {

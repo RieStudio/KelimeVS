@@ -37,6 +37,9 @@ class _FakeProfileApiClient implements ProfileApiClient {
   @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
 }
 
 void main() {

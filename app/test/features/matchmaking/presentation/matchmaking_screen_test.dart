@@ -120,6 +120,7 @@ class FakeOnlineMatchSession extends OnlineMatchSession {
     required String opponentName,
     String? opponentUid,
     String opponentFrame = 'classic',
+    String opponentAvatarId = 'm1',
     bool isFriendly = false,
     OnlineMatchClient? client,
   }) async {
@@ -202,7 +203,7 @@ void main() {
       expect(mmClient.startedWithName, AppStrings.defaultPlayerName);
 
       // Kendi avatarı ve bilinmeyen rakip avatarı
-      expect(find.text('S'), findsOneWidget);
+      expect(find.byType(ClipOval), findsOneWidget);
       expect(find.text(AppStrings.vs), findsOneWidget);
       expect(find.text(AppStrings.questionMark), findsOneWidget);
 

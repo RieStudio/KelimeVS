@@ -1,5 +1,6 @@
 // Saf Dart - Flutter, Riverpod veya SharedPreferences bağımlılığı yoktur.
 
+import '../../../../core/utils/avatar_ids.dart';
 import '../match/match_state.dart';
 
 enum MatchResult {
@@ -38,6 +39,7 @@ class MatchHistoryEntry {
   final bool isFinal;
   final bool isFriendly;
   final String opponentFrame;
+  final String opponentAvatarId;
 
   const MatchHistoryEntry({
     required this.id,
@@ -57,6 +59,7 @@ class MatchHistoryEntry {
     this.isFinal = true,
     this.isFriendly = false,
     this.opponentFrame = 'classic',
+    this.opponentAvatarId = AvatarIds.defaultId,
   }) : endReason = endReason ??
             (endType == MatchEndType.forfeit
                 ? (result == MatchResult.win

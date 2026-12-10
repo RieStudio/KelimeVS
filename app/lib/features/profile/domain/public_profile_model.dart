@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utils/avatar_ids.dart';
 import '../../achievements/domain/user_achievement.dart';
 
 @immutable
@@ -66,6 +67,7 @@ class PublicProfile {
   final String uid;
   final String nickname;
   final String equippedFrame;
+  final String avatarId;
   final PublicProfileStats stats;
   final bool isGuest;
   final bool isBlocked;
@@ -76,6 +78,7 @@ class PublicProfile {
     required this.uid,
     required this.nickname,
     this.equippedFrame = 'classic',
+    this.avatarId = AvatarIds.defaultId,
     this.stats = const PublicProfileStats(),
     this.isGuest = false,
     this.isBlocked = false,
@@ -106,6 +109,7 @@ class PublicProfile {
       uid: (json['uid'] as String?)?.trim() ?? '',
       nickname: (json['nickname'] as String?)?.trim() ?? '',
       equippedFrame: frame,
+      avatarId: AvatarIds.normalize(json['avatarId'] as String?),
       stats: stats,
       isGuest: json['isGuest'] == true,
       isBlocked: json['isBlocked'] == true,
@@ -118,6 +122,7 @@ class PublicProfile {
         'uid': uid,
         'nickname': nickname,
         'equippedFrame': equippedFrame,
+        'avatarId': avatarId,
         'stats': stats.toJson(),
         'isGuest': isGuest,
         'isBlocked': isBlocked,
@@ -129,6 +134,7 @@ class PublicProfile {
     String? uid,
     String? nickname,
     String? equippedFrame,
+    String? avatarId,
     PublicProfileStats? stats,
     bool? isGuest,
     bool? isBlocked,
@@ -140,6 +146,7 @@ class PublicProfile {
       uid: uid ?? this.uid,
       nickname: nickname ?? this.nickname,
       equippedFrame: equippedFrame ?? this.equippedFrame,
+      avatarId: avatarId ?? this.avatarId,
       stats: stats ?? this.stats,
       isGuest: isGuest ?? this.isGuest,
       isBlocked: isBlocked ?? this.isBlocked,
@@ -156,6 +163,7 @@ class PublicProfile {
           uid == other.uid &&
           nickname == other.nickname &&
           equippedFrame == other.equippedFrame &&
+          avatarId == other.avatarId &&
           stats == other.stats &&
           isGuest == other.isGuest &&
           isBlocked == other.isBlocked &&
@@ -167,6 +175,7 @@ class PublicProfile {
         uid,
         nickname,
         equippedFrame,
+        avatarId,
         stats,
         isGuest,
         isBlocked,
@@ -176,7 +185,7 @@ class PublicProfile {
 
   @override
   String toString() =>
-      'PublicProfile(uid: $uid, nickname: $nickname, equippedFrame: $equippedFrame, stats: $stats, isGuest: $isGuest, isBlocked: $isBlocked, blockId: $blockId, achievements: ${achievements.length})';
+      'PublicProfile(uid: $uid, nickname: $nickname, equippedFrame: $equippedFrame, avatarId: $avatarId, stats: $stats, isGuest: $isGuest, isBlocked: $isBlocked, blockId: $blockId, achievements: ${achievements.length})';
 }
 
 enum PublicProfileErrorKind {

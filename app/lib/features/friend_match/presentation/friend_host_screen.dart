@@ -130,7 +130,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
       });
       _startCountdown(event.expiresAt);
     } else if (event is FriendMatchMatched) {
-      _onMatched(event.matchId, event.opponentName, event.opponentFrame, event.opponentUid);
+      _onMatched(event.matchId, event.opponentName, event.opponentFrame, event.opponentUid, event.opponentAvatarId);
     } else if (event is FriendMatchRoomExpired) {
       _showExpiredDialog();
     } else if (event is FriendMatchFailed) {
@@ -141,7 +141,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
     }
   }
 
-  void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid]) {
+  void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid, String opponentAvatarId = 'm1']) {
     if (_isMatched) return;
     _isMatched = true;
     _countdownTimer?.cancel();
@@ -154,6 +154,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
           matchId: matchId,
           opponentName: opponentName,
           opponentFrame: opponentFrame,
+          opponentAvatarId: opponentAvatarId,
           opponentUid: opponentUid,
           isHost: true,
         ),

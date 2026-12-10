@@ -121,6 +121,9 @@ class FakeRaceProfileApiClient implements ProfileApiClient {
   @override
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
+      AvatarUpdateSuccess(avatarId);
 }
 
 Future<void> waitForPendingRequests(FakeRaceProfileApiClient client, int targetCount) async {

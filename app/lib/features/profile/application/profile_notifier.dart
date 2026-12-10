@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ads/ad_rewards_state.dart';
 import '../../../core/strings/app_strings.dart';
+import '../../../core/utils/avatar_ids.dart';
 import '../../auth/application/auth_notifier.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../online/data/auth_token_provider.dart';
@@ -21,6 +22,7 @@ class ProfileState {
   final bool isSyncing;
   final String? syncError;
   final String equippedFrame;
+  final String avatarId;
   final EnergyState? energy;
   final int? serverNowMs;
   final UserStats stats;
@@ -41,6 +43,7 @@ class ProfileState {
     this.isSyncing = false,
     this.syncError,
     this.equippedFrame = 'classic',
+    this.avatarId = AvatarIds.defaultId,
     this.energy,
     this.serverNowMs,
     this.stats = const UserStats(),
@@ -65,6 +68,7 @@ class ProfileState {
     bool? isSyncing,
     String? syncError,
     String? equippedFrame,
+    String? avatarId,
     bool clearSyncError = false,
     EnergyState? energy,
     int? serverNowMs,
@@ -88,6 +92,7 @@ class ProfileState {
       isSyncing: isSyncing ?? this.isSyncing,
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
       equippedFrame: equippedFrame ?? this.equippedFrame,
+      avatarId: avatarId ?? this.avatarId,
       energy: energy ?? this.energy,
       serverNowMs: serverNowMs ?? this.serverNowMs,
       stats: stats ?? this.stats,
@@ -362,6 +367,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
     final nick = await repo.getNickname();
     final coins = await repo.getCoins(defaultCoins: 100);
     final frame = await repo.getEquippedFrame(defaultFrame: 'classic');
+    final avatarId = await repo.getAvatarId(defaultAvatarId: AvatarIds.defaultId);
     final stats = await repo.getStats();
     final cachedEconomy = await repo.getEconomyConfig();
 
@@ -370,6 +376,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
       nickname: state.nickname ?? nick,
       coins: state.coins == 100 ? coins : state.coins,
       equippedFrame: frame,
+      avatarId: avatarId,
       stats: stats,
       economyConfig: cachedEconomy ?? state.economyConfig,
       isLoaded: true,
@@ -416,6 +423,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         // 1. Jeton bakiyesini, enerjiyi ve istatistikleri senkronla
         await repo.setCoins(remote.coins);
         await repo.setEquippedFrame(remote.equippedFrame);
+        await repo.setAvatarId(remote.avatarId);
         await repo.setStats(remote.uid, remote.stats);
         if (remote.economy != null) {
           await repo.setEconomyConfig(remote.economy!);
@@ -426,6 +434,7 @@ class ProfileNotifier extends Notifier<ProfileState> {
         state = state.copyWith(
           coins: remote.coins,
           equippedFrame: remote.equippedFrame,
+          avatarId: AvatarIds.normalize(remote.avatarId),
           energy: remote.energy,
           serverNowMs: remote.serverNowMs,
           stats: remote.stats,
@@ -804,6 +813,35 @@ class ProfileNotifier extends Notifier<ProfileState> {
     final repo = ref.read(profileRepositoryProvider);
     await repo.setEquippedFrame(frame);
     state = state.copyWith(equippedFrame: frame);
+  }
+
+  /// Oyuncu avatarını iyimser olarak günceller; sunucu hata verirse geri alır ve hatayı state'e yazar.
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async {
+    if (!AvatarIds.isValid(avatarId)) {
+      return const AvatarUpdateInvalid();
+    }
+
+    final previousAvatarId = state.avatarId;
+    final repo = ref.read(profileRepositoryProvider);
+    final apiClient = ref.read(profileApiClientProvider);
+
+    state = state.copyWith(avatarId: avatarId, clearSyncError: true);
+
+    final res = await apiClient.setAvatar(avatarId);
+    if (!ref.mounted) return res;
+
+    if (res is AvatarUpdateSuccess) {
+      final confirmedId = AvatarIds.normalize(res.avatarId);
+      await repo.setAvatarId(confirmedId);
+      if (ref.mounted) {
+        state = state.copyWith(avatarId: confirmedId, clearSyncError: true);
+      }
+    } else if (res is AvatarUpdateInvalid) {
+      state = state.copyWith(avatarId: previousAvatarId, syncError: res.message);
+    } else if (res is AvatarUpdateNetworkError) {
+      state = state.copyWith(avatarId: previousAvatarId, syncError: res.message);
+    }
+    return res;
   }
 
   Future<void> clearNickname() async {

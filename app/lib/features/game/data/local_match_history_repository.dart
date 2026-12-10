@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/avatar_ids.dart';
 import '../domain/history/match_history_entry.dart';
 import '../domain/history/match_history_repository.dart';
 import '../domain/match/match_events.dart';
@@ -202,6 +203,7 @@ abstract final class _MatchHistoryMapper {
       'isFinal': entry.isFinal,
       'isFriendly': entry.isFriendly,
       'opponentFrame': entry.opponentFrame,
+      'opponentAvatarId': entry.opponentAvatarId,
     };
   }
 
@@ -242,6 +244,7 @@ abstract final class _MatchHistoryMapper {
       isFinal: json['isFinal'] as bool? ?? true,
       isFriendly: json['isFriendly'] as bool? ?? false,
       opponentFrame: json['opponentFrame'] as String? ?? 'classic',
+      opponentAvatarId: AvatarIds.normalize(json['opponentAvatarId'] as String?),
     );
   }
 

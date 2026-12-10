@@ -201,6 +201,7 @@ class _IncomingMatchRequestBannerState
                     PlayerAvatar.opponent(
                       name: widget.request.fromNickname,
                       frame: widget.request.fromFrame,
+                      avatarId: widget.request.fromAvatarId,
                       size: 40,
                     ),
                     Positioned(

@@ -485,6 +485,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                                 ? myNickname
                                 : AppStrings.you,
                             frame: profile.equippedFrame,
+                            avatarId: profile.avatarId,
                           ),
                           isActive: isMyTurn,
                           remainingSeconds: isMyTurn ? remainingSec : null,
@@ -503,6 +504,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                           avatar: PlayerAvatar.opponent(
                             name: uiState.opponentName,
                             frame: uiState.opponentFrame,
+                            avatarId: uiState.opponentAvatarId,
                             size: AppDimens.avatarMatch,
                           ),
                           isActive: isBotTurn,

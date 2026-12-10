@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../core/config/server_config.dart';
+import '../../../core/utils/avatar_ids.dart';
 import '../../game/domain/models.dart';
 import '../domain/models/online_messages.dart';
 import 'auth_token_provider.dart';
@@ -33,6 +34,7 @@ class MatchmakingMatched extends MatchmakingEvent {
   final String opponentName;
   final String? opponentUid;
   final String opponentFrame;
+  final String opponentAvatarId;
   final MatchedEnergyInfo? energy;
   final int? serverNowMs;
   final FirstQuestionPreview? firstQuestion;
@@ -42,6 +44,7 @@ class MatchmakingMatched extends MatchmakingEvent {
     required this.opponentName,
     this.opponentUid,
     this.opponentFrame = 'classic',
+    this.opponentAvatarId = AvatarIds.defaultId,
     this.energy,
     this.serverNowMs,
     this.firstQuestion,
@@ -260,6 +263,7 @@ class MatchmakingClient {
           opponentName: msg.opponentName,
           opponentUid: msg.opponentUid,
           opponentFrame: msg.opponentFrame,
+          opponentAvatarId: msg.opponentAvatarId,
           energy: msg.energy,
           serverNowMs: msg.serverNowMs,
           firstQuestion: msg.firstQuestion,

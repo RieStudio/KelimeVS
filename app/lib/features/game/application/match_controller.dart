@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_dimens.dart';
+import '../../../core/utils/bot_avatar_resolver.dart';
 import '../../../core/utils/bot_frame_resolver.dart';
 
 import '../data/powerup_api_client.dart';
@@ -1094,6 +1095,9 @@ class MatchController extends Notifier<MatchUiState>
           opponentFrame: opponentName != null
               ? BotFrameResolver.resolve(opponentName)
               : state.opponentFrame,
+          opponentAvatarId: opponentName != null
+              ? BotAvatarResolver.resolve(opponentName)
+              : state.opponentAvatarId,
           summary: summary,
           isLoading: false,
           acceptedAnswers: updatedAcceptedAnswers,
@@ -1155,6 +1159,9 @@ class MatchController extends Notifier<MatchUiState>
       opponentFrame: opponentName != null
           ? BotFrameResolver.resolve(opponentName)
           : state.opponentFrame,
+      opponentAvatarId: opponentName != null
+          ? BotAvatarResolver.resolve(opponentName)
+          : state.opponentAvatarId,
       summary: summary,
       isLoading: false,
       acceptedAnswers: updatedAcceptedAnswers,
@@ -1448,6 +1455,7 @@ class MatchController extends Notifier<MatchUiState>
         roundQuestionTexts: questionTexts,
         botlaOynandi: true,
         opponentFrame: BotFrameResolver.resolve(opponentName),
+        opponentAvatarId: BotAvatarResolver.resolve(opponentName),
       );
 
       state = state.copyWith(lastSavedMatch: entry);

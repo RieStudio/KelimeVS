@@ -81,6 +81,7 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
     int userCoins,
     String playerName,
   ) {
+    final playerAvatarId = ref.read(profileProvider).avatarId;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -89,6 +90,7 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
         item: item,
         userCoins: userCoins,
         playerName: playerName,
+        playerAvatarId: playerAvatarId,
         onBuy: () async {
           if (!ensureNetworkConnected(context, ref)) return;
           final res = await ref
@@ -296,11 +298,15 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                         final isItemLoading =
                             storeState.actionInProgressItemId == item.id;
 
+                        final playerAvatarId = ref.watch(
+                          profileProvider.select((s) => s.avatarId),
+                        );
                         return StoreFrameCard(
                           key: ValueKey('store_frame_${item.id}'),
                           item: item,
                           userCoins: storeState.coins,
                           playerName: playerName,
+                          playerAvatarId: playerAvatarId,
                           isLoading: isItemLoading,
                           onPreview: () => _openPurchaseSheet(
                             context,

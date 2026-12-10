@@ -5,6 +5,7 @@ import '../strings/app_strings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
+import '../utils/bot_avatar_resolver.dart';
 import '../utils/bot_frame_resolver.dart';
 import '../utils/display_name_resolver.dart';
 import '../../features/game/domain/history/match_history_entry.dart';
@@ -69,6 +70,9 @@ class MatchCard extends StatelessWidget {
                 frame: entry.botlaOynandi
                     ? BotFrameResolver.resolve(entry.opponentName)
                     : entry.opponentFrame,
+                avatarId: entry.botlaOynandi
+                    ? BotAvatarResolver.resolve(entry.opponentName)
+                    : entry.opponentAvatarId,
                 size: AppDimens.avatarList,
                 borderWidth: AppDimens.borderThin,
               ),
