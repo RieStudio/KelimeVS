@@ -13,11 +13,13 @@ import '../../../../core/widgets/app_icon_button.dart';
 /// Profil ekranından açılan 4x2 gömülü avatar seçici alt paneli.
 class AvatarPickerBottomSheet extends StatefulWidget {
   final String selectedAvatarId;
+  final bool isPhotoActive;
   final ValueChanged<String> onSelect;
 
   const AvatarPickerBottomSheet({
     super.key,
     required this.selectedAvatarId,
+    this.isPhotoActive = false,
     required this.onSelect,
   });
 
@@ -27,14 +29,16 @@ class AvatarPickerBottomSheet extends StatefulWidget {
 }
 
 class _AvatarPickerBottomSheetState extends State<AvatarPickerBottomSheet> {
-  late String _activeSelection;
+  String? _activeSelection;
   bool _isClosing = false;
   Timer? _closeTimer;
 
   @override
   void initState() {
     super.initState();
-    _activeSelection = AvatarIds.normalize(widget.selectedAvatarId);
+    _activeSelection = widget.isPhotoActive
+        ? null
+        : AvatarIds.normalize(widget.selectedAvatarId);
   }
 
   @override
@@ -46,7 +50,7 @@ class _AvatarPickerBottomSheetState extends State<AvatarPickerBottomSheet> {
   void _handleTap(String avatarId) {
     if (_isClosing) return;
 
-    if (avatarId == _activeSelection) {
+    if (!widget.isPhotoActive && avatarId == _activeSelection) {
       _isClosing = true;
       Navigator.of(context).pop();
       return;

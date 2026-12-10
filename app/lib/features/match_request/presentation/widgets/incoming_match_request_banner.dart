@@ -202,6 +202,7 @@ class _IncomingMatchRequestBannerState
                       name: widget.request.fromNickname,
                       frame: widget.request.fromFrame,
                       avatarId: widget.request.fromAvatarId,
+                      photoUrl: widget.request.fromPhotoUrl,
                       size: 40,
                     ),
                     Positioned(

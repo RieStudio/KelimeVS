@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/utils/avatar_ids.dart';
+import '../../../../core/utils/photo_url_helper.dart';
 
 @immutable
 class LeaderboardEntry {
@@ -10,6 +11,7 @@ class LeaderboardEntry {
   final bool isMe;
   final String frame;
   final String avatarId;
+  final String? photoUrl;
   final String? uid;
 
   const LeaderboardEntry({
@@ -19,6 +21,7 @@ class LeaderboardEntry {
     required this.isMe,
     this.frame = 'classic',
     this.avatarId = AvatarIds.defaultId,
+    this.photoUrl,
     this.uid,
   });
 
@@ -30,6 +33,7 @@ class LeaderboardEntry {
       isMe: json['isMe'] == true,
       frame: json['frame'] as String? ?? 'classic',
       avatarId: AvatarIds.normalize(json['avatarId'] as String?),
+      photoUrl: PhotoUrlHelper.sanitize(json['photoUrl'] as String?),
       uid: (json['uid'] as String?)?.trim(),
     );
   }
@@ -45,11 +49,12 @@ class LeaderboardEntry {
           isMe == other.isMe &&
           frame == other.frame &&
           avatarId == other.avatarId &&
+          photoUrl == other.photoUrl &&
           uid == other.uid;
 
   @override
   int get hashCode =>
-      Object.hash(rank, nickname, wins, isMe, frame, avatarId, uid);
+      Object.hash(rank, nickname, wins, isMe, frame, avatarId, photoUrl, uid);
 }
 
 @immutable

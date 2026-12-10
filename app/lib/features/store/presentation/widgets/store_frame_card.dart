@@ -28,6 +28,7 @@ class StoreFrameCard extends StatelessWidget {
   final int userCoins;
   final String playerName;
   final String playerAvatarId;
+  final String? playerPhotoUrl;
   final bool isLoading;
   final VoidCallback? onEquip;
   final VoidCallback? onBuy;
@@ -39,6 +40,7 @@ class StoreFrameCard extends StatelessWidget {
     required this.userCoins,
     required this.playerName,
     this.playerAvatarId = AvatarIds.defaultId,
+    this.playerPhotoUrl,
     this.isLoading = false,
     this.onEquip,
     this.onBuy,
@@ -170,6 +172,7 @@ class StoreFrameCard extends StatelessWidget {
                                         name: playerName,
                                         frame: item.id,
                                         avatarId: playerAvatarId,
+                                        photoUrl: playerPhotoUrl,
                                         size: baseSize,
                                       );
                                     }
@@ -196,6 +199,7 @@ class StoreFrameCard extends StatelessWidget {
                                       name: playerName,
                                       frame: item.id,
                                       avatarId: playerAvatarId,
+                                      photoUrl: playerPhotoUrl,
                                       size: effectiveAvatarSize,
                                     );
                                   },

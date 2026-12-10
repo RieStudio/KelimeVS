@@ -62,7 +62,7 @@ class _FriendJoinScreenState extends ConsumerState<FriendJoinScreen> {
     if (!mounted) return;
 
     if (event is FriendMatchMatched) {
-      _onMatched(event.matchId, event.opponentName, event.opponentFrame, event.opponentUid, event.opponentAvatarId);
+      _onMatched(event.matchId, event.opponentName, event.opponentFrame, event.opponentUid, event.opponentAvatarId, event.opponentPhotoUrl);
     } else if (event is FriendMatchFailed) {
       setState(() {
         _isLoading = false;
@@ -90,7 +90,7 @@ class _FriendJoinScreenState extends ConsumerState<FriendJoinScreen> {
     }
   }
 
-  void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid, String opponentAvatarId = 'm1']) {
+  void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid, String opponentAvatarId = 'm1', String? opponentPhotoUrl]) {
     if (_isMatched) return;
     _isMatched = true;
     _subscription?.cancel();
@@ -102,6 +102,7 @@ class _FriendJoinScreenState extends ConsumerState<FriendJoinScreen> {
           opponentName: opponentName,
           opponentFrame: opponentFrame,
           opponentAvatarId: opponentAvatarId,
+          opponentPhotoUrl: opponentPhotoUrl,
           opponentUid: opponentUid,
           isHost: false,
         ),

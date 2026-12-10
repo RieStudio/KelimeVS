@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/avatar_ids.dart';
+import '../../../core/utils/photo_url_helper.dart';
 import '../../achievements/domain/user_achievement.dart';
 
 @immutable
@@ -68,6 +69,7 @@ class PublicProfile {
   final String nickname;
   final String equippedFrame;
   final String avatarId;
+  final String? photoUrl;
   final PublicProfileStats stats;
   final bool isGuest;
   final bool isBlocked;
@@ -79,6 +81,7 @@ class PublicProfile {
     required this.nickname,
     this.equippedFrame = 'classic',
     this.avatarId = AvatarIds.defaultId,
+    this.photoUrl,
     this.stats = const PublicProfileStats(),
     this.isGuest = false,
     this.isBlocked = false,
@@ -110,6 +113,7 @@ class PublicProfile {
       nickname: (json['nickname'] as String?)?.trim() ?? '',
       equippedFrame: frame,
       avatarId: AvatarIds.normalize(json['avatarId'] as String?),
+      photoUrl: PhotoUrlHelper.sanitize(json['photoUrl'] as String?),
       stats: stats,
       isGuest: json['isGuest'] == true,
       isBlocked: json['isBlocked'] == true,
@@ -123,6 +127,7 @@ class PublicProfile {
         'nickname': nickname,
         'equippedFrame': equippedFrame,
         'avatarId': avatarId,
+        if (photoUrl != null) 'photoUrl': photoUrl,
         'stats': stats.toJson(),
         'isGuest': isGuest,
         'isBlocked': isBlocked,
@@ -135,6 +140,8 @@ class PublicProfile {
     String? nickname,
     String? equippedFrame,
     String? avatarId,
+    String? photoUrl,
+    bool clearPhotoUrl = false,
     PublicProfileStats? stats,
     bool? isGuest,
     bool? isBlocked,
@@ -147,6 +154,7 @@ class PublicProfile {
       nickname: nickname ?? this.nickname,
       equippedFrame: equippedFrame ?? this.equippedFrame,
       avatarId: avatarId ?? this.avatarId,
+      photoUrl: clearPhotoUrl ? null : (photoUrl ?? this.photoUrl),
       stats: stats ?? this.stats,
       isGuest: isGuest ?? this.isGuest,
       isBlocked: isBlocked ?? this.isBlocked,
@@ -164,6 +172,7 @@ class PublicProfile {
           nickname == other.nickname &&
           equippedFrame == other.equippedFrame &&
           avatarId == other.avatarId &&
+          photoUrl == other.photoUrl &&
           stats == other.stats &&
           isGuest == other.isGuest &&
           isBlocked == other.isBlocked &&
@@ -176,6 +185,7 @@ class PublicProfile {
         nickname,
         equippedFrame,
         avatarId,
+        photoUrl,
         stats,
         isGuest,
         isBlocked,

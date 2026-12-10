@@ -9,6 +9,7 @@ import '../../../core/config/server_config.dart';
 import '../../../core/network/auth_http_executor.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/utils/avatar_ids.dart';
+import '../../../core/utils/photo_url_helper.dart';
 import '../../achievements/domain/user_achievement.dart';
 export '../../achievements/domain/user_achievement.dart';
 import '../../online/data/auth_token_provider.dart';
@@ -131,6 +132,11 @@ class UserProfileModel {
   final int createdAt;
   final String equippedFrame;
   final String avatarId;
+  final String? photoUrl;
+  final bool useGooglePhoto;
+  final bool photoBlocked;
+  final bool photoNoticeSeen;
+  final bool hasGooglePhoto;
   final EnergyState? energy;
   final int? serverNowMs;
   final FrameMigrationInfo? frameMigration;
@@ -151,6 +157,11 @@ class UserProfileModel {
     this.createdAt = 0,
     this.equippedFrame = 'classic',
     this.avatarId = AvatarIds.defaultId,
+    this.photoUrl,
+    this.useGooglePhoto = true,
+    this.photoBlocked = false,
+    this.photoNoticeSeen = false,
+    this.hasGooglePhoto = false,
     this.energy,
     this.serverNowMs,
     this.frameMigration,
@@ -200,6 +211,22 @@ class UserProfileModel {
       createdAt: (json['createdAt'] ?? json['created_at'] as num?)?.toInt() ?? 0,
       equippedFrame: (json['equippedFrame'] ?? json['equipped_frame']) as String? ?? 'classic',
       avatarId: AvatarIds.normalize((json['avatarId'] ?? json['avatar_id']) as String?),
+      photoUrl: PhotoUrlHelper.sanitize(
+        (json['photoUrl'] ?? json['photo_url']) as String?,
+      ),
+      useGooglePhoto: _parseBool(
+        json['useGooglePhoto'] ?? json['use_google_photo'],
+        defaultValue: true,
+      ),
+      photoBlocked: _parseBool(
+        json['photoBlocked'] ?? json['photo_blocked'],
+      ),
+      photoNoticeSeen: _parseBool(
+        json['photoNoticeSeen'] ?? json['photo_notice_seen'],
+      ),
+      hasGooglePhoto: _parseBool(
+        json['hasGooglePhoto'] ?? json['has_google_photo'],
+      ),
       energy: energyJson != null
           ? EnergyState.fromJson(
               energyJson,
@@ -313,7 +340,13 @@ sealed class AvatarUpdateResult {
 
 class AvatarUpdateSuccess extends AvatarUpdateResult {
   final String avatarId;
-  const AvatarUpdateSuccess(this.avatarId);
+  final bool useGooglePhoto;
+  final String? photoUrl;
+  const AvatarUpdateSuccess(
+    this.avatarId, {
+    this.useGooglePhoto = false,
+    this.photoUrl,
+  });
 }
 
 class AvatarUpdateInvalid extends AvatarUpdateResult {
@@ -326,10 +359,36 @@ class AvatarUpdateNetworkError extends AvatarUpdateResult {
   const AvatarUpdateNetworkError([this.message = 'Avatar güncellenemedi. Tekrar dene.']);
 }
 
+sealed class PhotoSettingResult {
+  const PhotoSettingResult();
+}
+
+class PhotoSettingSuccess extends PhotoSettingResult {
+  final bool useGooglePhoto;
+  final bool photoNoticeSeen;
+  final String? photoUrl;
+
+  const PhotoSettingSuccess({
+    required this.useGooglePhoto,
+    required this.photoNoticeSeen,
+    this.photoUrl,
+  });
+}
+
+class PhotoSettingGuestUnavailable extends PhotoSettingResult {
+  const PhotoSettingGuestUnavailable();
+}
+
+class PhotoSettingError extends PhotoSettingResult {
+  final String message;
+  const PhotoSettingError([this.message = AppStrings.photoSettingError]);
+}
+
 abstract interface class ProfileApiClient {
   Future<UserProfileModel?> getProfile();
   Future<ProfileUpdateResult> updateNickname(String nickname);
   Future<AvatarUpdateResult> setAvatar(String avatarId);
+  Future<PhotoSettingResult> setPhotoSetting({bool? enabled, bool? noticeSeen});
   Future<bool> deleteProfile();
   Future<bool> updateAllowMatchRequests(bool allow);
   Future<DailyCalendarClaimResult> claimDailyCalendar();
@@ -664,7 +723,16 @@ class HttpProfileApiClient implements ProfileApiClient {
         try {
           final map = response.decodeJsonMap();
           if (map['ok'] == true) {
-            return AvatarUpdateSuccess(AvatarIds.normalize(map['avatarId'] as String?));
+            return AvatarUpdateSuccess(
+              AvatarIds.normalize(map['avatarId'] as String?),
+              useGooglePhoto: _parseBool(
+                map['useGooglePhoto'] ?? map['use_google_photo'],
+                defaultValue: false,
+              ),
+              photoUrl: PhotoUrlHelper.sanitize(
+                (map['photoUrl'] ?? map['photo_url']) as String?,
+              ),
+            );
           }
           return const AvatarUpdateNetworkError();
         } catch (_) {
@@ -683,6 +751,70 @@ class HttpProfileApiClient implements ProfileApiClient {
         debugPrint('[HttpProfileApiClient] setAvatar exception: $e\n$st');
       }
       return const AvatarUpdateNetworkError();
+    }
+  }
+
+  @override
+  Future<PhotoSettingResult> setPhotoSetting({
+    bool? enabled,
+    bool? noticeSeen,
+  }) async {
+    if (enabled == null && noticeSeen == null) {
+      return const PhotoSettingError();
+    }
+    final uri = Uri.parse(ServerConfig.photoSettingUrl);
+    final body = <String, dynamic>{};
+    if (enabled != null) body['enabled'] = enabled;
+    if (noticeSeen != null) body['noticeSeen'] = noticeSeen;
+
+    try {
+      final response = await AuthHttpExecutor.execute(
+        authTokenProvider: authTokenProvider,
+        uri: uri,
+        method: 'POST',
+        clientFactory: clientFactory,
+        jsonBody: body,
+      );
+
+      if (response == null) {
+        return const PhotoSettingError();
+      }
+
+      if (response.statusCode == 200) {
+        try {
+          final map = response.decodeJsonMap();
+          if (map['ok'] == true) {
+            return PhotoSettingSuccess(
+              useGooglePhoto: _parseBool(
+                map['useGooglePhoto'] ?? map['use_google_photo'],
+                defaultValue: enabled ?? true,
+              ),
+              photoNoticeSeen: _parseBool(
+                map['photoNoticeSeen'] ?? map['photo_notice_seen'],
+                defaultValue: noticeSeen ?? false,
+              ),
+              photoUrl: PhotoUrlHelper.sanitize(
+                (map['photoUrl'] ?? map['photo_url']) as String?,
+              ),
+            );
+          }
+          return const PhotoSettingError();
+        } catch (_) {
+          return const PhotoSettingError();
+        }
+      } else if (response.statusCode == 403) {
+        return const PhotoSettingGuestUnavailable();
+      } else if (response.statusCode == 410) {
+        onAccountDeleted?.call();
+        return const PhotoSettingError('account_deleted');
+      }
+
+      return const PhotoSettingError();
+    } catch (e, st) {
+      if (kDebugMode) {
+        debugPrint('[HttpProfileApiClient] setPhotoSetting exception: $e\n$st');
+      }
+      return const PhotoSettingError();
     }
   }
 }

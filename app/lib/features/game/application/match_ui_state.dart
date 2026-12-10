@@ -67,6 +67,7 @@ class MatchUiState {
   final String opponentName;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final MatchSummary? summary;
   final bool isLoading;
   final String? errorMessage;
@@ -117,6 +118,7 @@ class MatchUiState {
     this.opponentName = '',
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.summary,
     this.isLoading = false,
     this.errorMessage,
@@ -249,6 +251,8 @@ class MatchUiState {
     String? opponentName,
     String? opponentFrame,
     String? opponentAvatarId,
+    String? opponentPhotoUrl,
+    bool clearOpponentPhotoUrl = false,
     MatchSummary? summary,
     bool? isLoading,
     String? errorMessage,
@@ -307,6 +311,9 @@ class MatchUiState {
       opponentName: opponentName ?? this.opponentName,
       opponentFrame: opponentFrame ?? this.opponentFrame,
       opponentAvatarId: opponentAvatarId ?? this.opponentAvatarId,
+      opponentPhotoUrl: clearOpponentPhotoUrl
+          ? null
+          : (opponentPhotoUrl ?? this.opponentPhotoUrl),
       summary: summary ?? this.summary,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage ?? this.errorMessage,

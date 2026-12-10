@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/utils/avatar_ids.dart';
 import '../../../core/utils/display_name_resolver.dart';
+import '../../../core/utils/photo_url_helper.dart';
 import '../domain/match_request_models.dart';
 
 /// İstemciden /ws/user kanalına gönderilen temel mesaj sınıfı.
@@ -118,7 +119,9 @@ class UserInboxRequestReceivedMessage extends UserInboxServerMessage {
   final String fromNickname;
   final String fromFrame;
   final String fromAvatarId;
+  final String? fromPhotoUrl;
   final MatchRequestType type;
+
   final MatchRequestOrigin origin;
   final int expiresAtMs;
   final bool isSnapshot;
@@ -129,6 +132,7 @@ class UserInboxRequestReceivedMessage extends UserInboxServerMessage {
     required this.fromNickname,
     required this.fromFrame,
     this.fromAvatarId = AvatarIds.defaultId,
+    this.fromPhotoUrl,
     required this.type,
     required this.origin,
     required this.expiresAtMs,
@@ -197,6 +201,7 @@ class UserInboxMatchedMessage extends UserInboxServerMessage {
   final String opponentName;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final String? opponentUid;
   final bool isFriendly;
 
@@ -205,6 +210,7 @@ class UserInboxMatchedMessage extends UserInboxServerMessage {
     required this.opponentName,
     required this.opponentFrame,
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.opponentUid,
     required this.isFriendly,
   });
@@ -258,6 +264,7 @@ UserInboxServerMessage? parseUserInboxServerMessage(
       final fromNickname = data['fromNickname'];
       final fromFrame = data['fromFrame'];
       final fromAvatarId = data['fromAvatarId'];
+      final fromPhotoUrl = data['fromPhotoUrl'];
       final typeRaw = data['type'];
       final originRaw = data['origin'];
       final expiresAt = data['expiresAtMs'];
@@ -277,6 +284,7 @@ UserInboxServerMessage? parseUserInboxServerMessage(
         fromNickname: resolvedFrom,
         fromFrame: fromFrame is String ? fromFrame : 'classic',
         fromAvatarId: AvatarIds.normalize(fromAvatarId is String ? fromAvatarId : null),
+        fromPhotoUrl: PhotoUrlHelper.sanitize(fromPhotoUrl is String ? fromPhotoUrl : null),
         type: MatchRequestType.fromString(typeRaw?.toString() ?? 'friendly'),
         origin: MatchRequestOrigin.fromString(originRaw?.toString() ?? 'profile'),
         expiresAtMs: expiresAt.toInt(),
@@ -335,6 +343,7 @@ UserInboxServerMessage? parseUserInboxServerMessage(
       final opponentName = data['opponentName'];
       final opponentFrame = data['opponentFrame'];
       final opponentAvatarId = data['opponentAvatarId'];
+      final opponentPhotoUrl = data['opponentPhotoUrl'];
       final opponentUid = data['opponentUid'];
       final isFriendly = data['isFriendly'];
 
@@ -345,6 +354,7 @@ UserInboxServerMessage? parseUserInboxServerMessage(
         opponentName: opponentName,
         opponentFrame: opponentFrame is String ? opponentFrame : 'classic',
         opponentAvatarId: AvatarIds.normalize(opponentAvatarId is String ? opponentAvatarId : null),
+        opponentPhotoUrl: PhotoUrlHelper.sanitize(opponentPhotoUrl is String ? opponentPhotoUrl : null),
         opponentUid: opponentUid is String ? opponentUid : null,
         isFriendly: isFriendly is bool ? isFriendly : false,
       );

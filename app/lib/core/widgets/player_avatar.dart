@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
 import '../utils/avatar_ids.dart';
+import '../utils/photo_url_helper.dart';
 import 'avatar_frame_decorator.dart';
 import 'avatar_frame_registry.dart';
 
@@ -23,6 +24,7 @@ class PlayerAvatar extends StatelessWidget {
   final String? name;
   final String? frame;
   final String? avatarId;
+  final String? photoUrl;
   final double size;
   final double? borderWidth;
   final bool includeFramePadding;
@@ -33,6 +35,7 @@ class PlayerAvatar extends StatelessWidget {
     this.name,
     this.frame = 'classic',
     this.avatarId,
+    this.photoUrl,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -43,6 +46,7 @@ class PlayerAvatar extends StatelessWidget {
     this.name,
     this.frame = 'classic',
     this.avatarId,
+    this.photoUrl,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -53,6 +57,7 @@ class PlayerAvatar extends StatelessWidget {
     this.name,
     this.frame = 'classic',
     this.avatarId,
+    this.photoUrl,
     this.size = AppDimens.avatarMatch,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -63,6 +68,7 @@ class PlayerAvatar extends StatelessWidget {
     this.name,
     this.frame = 'classic',
     this.avatarId,
+    this.photoUrl,
     this.size = AppDimens.avatarHome,
     this.borderWidth,
     this.includeFramePadding = false,
@@ -76,7 +82,8 @@ class PlayerAvatar extends StatelessWidget {
   })  : variant = PlayerAvatarVariant.unknown,
         name = null,
         frame = null,
-        avatarId = null;
+        avatarId = null,
+        photoUrl = null;
 
   @override
   Widget build(BuildContext context) {
@@ -123,12 +130,13 @@ class PlayerAvatar extends StatelessWidget {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final effectiveAvatarId = AvatarIds.normalize(avatarId);
+    final validPhotoUrl = isUnknown ? null : PhotoUrlHelper.sanitize(photoUrl);
 
     Widget buildAvatarInner(double diameter) {
       final imageCacheW = (diameter * dpr).round().clamp(1, 1024);
-      final imageWidget = ClipOval(
-        key: ValueKey<String>(effectiveAvatarId),
-        child: Image.asset(
+
+      Widget buildAssetAvatar() {
+        return Image.asset(
           AvatarIds.assetPath(effectiveAvatarId),
           width: diameter,
           height: diameter,
@@ -148,8 +156,35 @@ class PlayerAvatar extends StatelessWidget {
               ),
             );
           },
-        ),
-      );
+        );
+      }
+
+      final Widget imageWidget = validPhotoUrl != null
+          ? ClipOval(
+              key: ValueKey<String>(validPhotoUrl),
+              child: Image.network(
+                validPhotoUrl,
+                width: diameter,
+                height: diameter,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                cacheWidth: imageCacheW,
+                cacheHeight: imageCacheW,
+                gaplessPlayback: true,
+                frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded || frame != null) {
+                    return child;
+                  }
+                  return buildAssetAvatar();
+                },
+                errorBuilder: (context, error, stackTrace) =>
+                    buildAssetAvatar(),
+              ),
+            )
+          : ClipOval(
+              key: ValueKey<String>(effectiveAvatarId),
+              child: buildAssetAvatar(),
+            );
       if (disableAnimations) {
         return imageWidget;
       }

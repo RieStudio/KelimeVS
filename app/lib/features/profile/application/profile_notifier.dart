@@ -23,6 +23,11 @@ class ProfileState {
   final String? syncError;
   final String equippedFrame;
   final String avatarId;
+  final String? photoUrl;
+  final bool useGooglePhoto;
+  final bool photoBlocked;
+  final bool photoNoticeSeen;
+  final bool hasGooglePhoto;
   final EnergyState? energy;
   final int? serverNowMs;
   final UserStats stats;
@@ -44,6 +49,11 @@ class ProfileState {
     this.syncError,
     this.equippedFrame = 'classic',
     this.avatarId = AvatarIds.defaultId,
+    this.photoUrl,
+    this.useGooglePhoto = true,
+    this.photoBlocked = false,
+    this.photoNoticeSeen = false,
+    this.hasGooglePhoto = false,
     this.energy,
     this.serverNowMs,
     this.stats = const UserStats(),
@@ -59,6 +69,12 @@ class ProfileState {
   });
 
   bool get hasNickname => nickname != null && nickname!.trim().isNotEmpty;
+  bool get isGooglePhotoActive =>
+      !isGuest &&
+      hasGooglePhoto &&
+      useGooglePhoto &&
+      !photoBlocked &&
+      photoUrl != null;
 
   ProfileState copyWith({
     String? nickname,
@@ -69,6 +85,12 @@ class ProfileState {
     String? syncError,
     String? equippedFrame,
     String? avatarId,
+    String? photoUrl,
+    bool clearPhotoUrl = false,
+    bool? useGooglePhoto,
+    bool? photoBlocked,
+    bool? photoNoticeSeen,
+    bool? hasGooglePhoto,
     bool clearSyncError = false,
     EnergyState? energy,
     int? serverNowMs,
@@ -93,6 +115,11 @@ class ProfileState {
       syncError: clearSyncError ? null : (syncError ?? this.syncError),
       equippedFrame: equippedFrame ?? this.equippedFrame,
       avatarId: avatarId ?? this.avatarId,
+      photoUrl: clearPhotoUrl ? null : (photoUrl ?? this.photoUrl),
+      useGooglePhoto: useGooglePhoto ?? this.useGooglePhoto,
+      photoBlocked: photoBlocked ?? this.photoBlocked,
+      photoNoticeSeen: photoNoticeSeen ?? this.photoNoticeSeen,
+      hasGooglePhoto: hasGooglePhoto ?? this.hasGooglePhoto,
       energy: energy ?? this.energy,
       serverNowMs: serverNowMs ?? this.serverNowMs,
       stats: stats ?? this.stats,
@@ -329,6 +356,13 @@ class ProfileNotifier extends Notifier<ProfileState> {
   int _avatarRequestSeq = 0;
   Future<void>? _avatarInFlight;
   String? _avatarRollbackId;
+  bool? _avatarRollbackUseGooglePhoto;
+  String? _avatarRollbackPhotoUrl;
+
+  int _photoSettingRequestSeq = 0;
+  Future<void>? _photoSettingInFlight;
+  bool? _photoSettingRollbackUseGooglePhoto;
+  String? _photoSettingRollbackPhotoUrl;
 
   @visibleForTesting
   void simulateSyncStateForTesting({
@@ -438,6 +472,12 @@ class ProfileNotifier extends Notifier<ProfileState> {
           coins: remote.coins,
           equippedFrame: remote.equippedFrame,
           avatarId: AvatarIds.normalize(remote.avatarId),
+          photoUrl: remote.photoUrl,
+          clearPhotoUrl: remote.photoUrl == null,
+          useGooglePhoto: remote.useGooglePhoto,
+          photoBlocked: remote.photoBlocked,
+          photoNoticeSeen: remote.photoNoticeSeen,
+          hasGooglePhoto: remote.hasGooglePhoto,
           energy: remote.energy,
           serverNowMs: remote.serverNowMs,
           stats: remote.stats,
@@ -827,12 +867,19 @@ class ProfileNotifier extends Notifier<ProfileState> {
 
     if (_avatarInFlight == null) {
       _avatarRollbackId = state.avatarId;
+      _avatarRollbackUseGooglePhoto = state.useGooglePhoto;
+      _avatarRollbackPhotoUrl = state.photoUrl;
     }
     final int reqSeq = ++_avatarRequestSeq;
     final repo = ref.read(profileRepositoryProvider);
     final apiClient = ref.read(profileApiClientProvider);
 
-    state = state.copyWith(avatarId: avatarId, clearSyncError: true);
+    state = state.copyWith(
+      avatarId: avatarId,
+      useGooglePhoto: false,
+      clearPhotoUrl: true,
+      clearSyncError: true,
+    );
 
     while (_avatarInFlight != null) {
       await _avatarInFlight;
@@ -840,7 +887,11 @@ class ProfileNotifier extends Notifier<ProfileState> {
     }
 
     if (reqSeq != _avatarRequestSeq) {
-      return AvatarUpdateSuccess(state.avatarId);
+      return AvatarUpdateSuccess(
+        state.avatarId,
+        useGooglePhoto: state.useGooglePhoto,
+        photoUrl: state.photoUrl,
+      );
     }
 
     final completer = Completer<void>();
@@ -850,21 +901,45 @@ class ProfileNotifier extends Notifier<ProfileState> {
       if (!ref.mounted) return res;
 
       if (reqSeq != _avatarRequestSeq) {
-        return AvatarUpdateSuccess(state.avatarId);
+        return AvatarUpdateSuccess(
+          state.avatarId,
+          useGooglePhoto: state.useGooglePhoto,
+          photoUrl: state.photoUrl,
+        );
       }
 
       if (res is AvatarUpdateSuccess) {
         final confirmedId = AvatarIds.normalize(res.avatarId);
         await repo.setAvatarId(confirmedId);
         if (ref.mounted && reqSeq == _avatarRequestSeq) {
-          state = state.copyWith(avatarId: confirmedId, clearSyncError: true);
+          state = state.copyWith(
+            avatarId: confirmedId,
+            useGooglePhoto: res.useGooglePhoto,
+            photoUrl: res.photoUrl,
+            clearPhotoUrl: res.photoUrl == null,
+            clearSyncError: true,
+          );
         }
       } else if (res is AvatarUpdateInvalid) {
         final rollback = _avatarRollbackId ?? AvatarIds.defaultId;
-        state = state.copyWith(avatarId: rollback, syncError: res.message);
+        final rollbackPhoto = _avatarRollbackPhotoUrl;
+        state = state.copyWith(
+          avatarId: rollback,
+          useGooglePhoto: _avatarRollbackUseGooglePhoto ?? state.useGooglePhoto,
+          photoUrl: rollbackPhoto,
+          clearPhotoUrl: rollbackPhoto == null,
+          syncError: res.message,
+        );
       } else if (res is AvatarUpdateNetworkError) {
         final rollback = _avatarRollbackId ?? AvatarIds.defaultId;
-        state = state.copyWith(avatarId: rollback, syncError: res.message);
+        final rollbackPhoto = _avatarRollbackPhotoUrl;
+        state = state.copyWith(
+          avatarId: rollback,
+          useGooglePhoto: _avatarRollbackUseGooglePhoto ?? state.useGooglePhoto,
+          photoUrl: rollbackPhoto,
+          clearPhotoUrl: rollbackPhoto == null,
+          syncError: res.message,
+        );
       }
       return res;
     } finally {
@@ -873,6 +948,134 @@ class ProfileNotifier extends Notifier<ProfileState> {
       }
       completer.complete();
     }
+  }
+
+  /// "Google fotoğrafımı kullan" ayarını iyimser günceller; hızlı ardışık
+  /// dokunmalarda son seçim kazanır, hata olursa ilk değere geri döner.
+  Future<PhotoSettingResult> setUseGooglePhoto(bool enabled) async {
+    if (state.isGuest) {
+      return const PhotoSettingGuestUnavailable();
+    }
+    if (state.photoBlocked) {
+      return const PhotoSettingError();
+    }
+
+    if (_photoSettingInFlight == null) {
+      _photoSettingRollbackUseGooglePhoto = state.useGooglePhoto;
+      _photoSettingRollbackPhotoUrl = state.photoUrl;
+    }
+    final int reqSeq = ++_photoSettingRequestSeq;
+    final apiClient = ref.read(profileApiClientProvider);
+
+    state = state.copyWith(
+      useGooglePhoto: enabled,
+      clearPhotoUrl: !enabled,
+      clearSyncError: true,
+    );
+
+    while (_photoSettingInFlight != null) {
+      await _photoSettingInFlight;
+      if (!ref.mounted) return const PhotoSettingError();
+    }
+
+    if (reqSeq != _photoSettingRequestSeq) {
+      return PhotoSettingSuccess(
+        useGooglePhoto: state.useGooglePhoto,
+        photoNoticeSeen: state.photoNoticeSeen,
+        photoUrl: state.photoUrl,
+      );
+    }
+
+    final completer = Completer<void>();
+    _photoSettingInFlight = completer.future;
+    try {
+      final res = await apiClient.setPhotoSetting(enabled: enabled);
+      if (!ref.mounted) return res;
+
+      if (reqSeq != _photoSettingRequestSeq) {
+        return PhotoSettingSuccess(
+          useGooglePhoto: state.useGooglePhoto,
+          photoNoticeSeen: state.photoNoticeSeen,
+          photoUrl: state.photoUrl,
+        );
+      }
+
+      if (res is PhotoSettingSuccess) {
+        state = state.copyWith(
+          useGooglePhoto: res.useGooglePhoto,
+          photoNoticeSeen: res.photoNoticeSeen,
+          photoUrl: res.photoUrl,
+          clearPhotoUrl: res.photoUrl == null,
+          clearSyncError: true,
+        );
+      } else {
+        final rollbackPhoto = _photoSettingRollbackPhotoUrl;
+        final errMsg =
+            res is PhotoSettingError ? res.message : AppStrings.photoSettingError;
+        state = state.copyWith(
+          useGooglePhoto:
+              _photoSettingRollbackUseGooglePhoto ?? state.useGooglePhoto,
+          photoUrl: rollbackPhoto,
+          clearPhotoUrl: rollbackPhoto == null,
+          syncError: errMsg,
+        );
+      }
+      return res;
+    } finally {
+      if (identical(_photoSettingInFlight, completer.future)) {
+        _photoSettingInFlight = null;
+      }
+      completer.complete();
+    }
+  }
+
+  /// İlk kullanım fotoğraf bilgilendirmesinin görüldüğünü sunucuya bildirir.
+  /// Başarısız olursa kullanıcıyı rahatsız etmeden sessizce yok sayar.
+  Future<void> markPhotoNoticeSeen() async {
+    final apiClient = ref.read(profileApiClientProvider);
+    final res = await apiClient.setPhotoSetting(noticeSeen: true);
+    if (!ref.mounted) return;
+    if (res is PhotoSettingSuccess) {
+      state = state.copyWith(
+        photoNoticeSeen: res.photoNoticeSeen,
+        useGooglePhoto: res.useGooglePhoto,
+        photoUrl: res.photoUrl,
+        clearPhotoUrl: res.photoUrl == null,
+      );
+    }
+  }
+
+  /// Bilgilendirme diyaloğundan "Kapat" seçildiğinde Google fotoğrafını kapatır
+  /// ve bilgilendirmeyi görüldü olarak işaretler.
+  Future<PhotoSettingResult> disableGooglePhotoFromNotice() async {
+    final prevUse = state.useGooglePhoto;
+    final prevUrl = state.photoUrl;
+    state = state.copyWith(
+      useGooglePhoto: false,
+      clearPhotoUrl: true,
+      clearSyncError: true,
+    );
+    final apiClient = ref.read(profileApiClientProvider);
+    final res = await apiClient.setPhotoSetting(
+      enabled: false,
+      noticeSeen: true,
+    );
+    if (!ref.mounted) return res;
+    if (res is PhotoSettingSuccess) {
+      state = state.copyWith(
+        useGooglePhoto: res.useGooglePhoto,
+        photoNoticeSeen: res.photoNoticeSeen,
+        photoUrl: res.photoUrl,
+        clearPhotoUrl: res.photoUrl == null,
+      );
+    } else {
+      state = state.copyWith(
+        useGooglePhoto: prevUse,
+        photoUrl: prevUrl,
+        clearPhotoUrl: prevUrl == null,
+      );
+    }
+    return res;
   }
 
   Future<void> clearNickname() async {

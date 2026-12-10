@@ -47,6 +47,9 @@ abstract final class ServerConfig {
   /// Avatar seçme yolu.
   static const String avatarPath = '/me/avatar';
 
+  /// Google fotoğrafı tercihi ve bilgilendirme yolu.
+  static const String photoSettingPath = '/me/photo-setting';
+
   /// Mağaza durumu yolu.
   static const String storePath = '/store';
 
@@ -103,6 +106,9 @@ abstract final class ServerConfig {
 
   /// Tam Avatar Güncelleme HTTP URL'si.
   static String get avatarUrl => joinUrl(serverUrl, avatarPath);
+
+  /// Tam Google Fotoğrafı Ayarı HTTP URL'si.
+  static String get photoSettingUrl => joinUrl(serverUrl, photoSettingPath);
 
   /// Tam Mağaza HTTP URL'si.
   static String get storeUrl => joinUrl(serverUrl, storePath);

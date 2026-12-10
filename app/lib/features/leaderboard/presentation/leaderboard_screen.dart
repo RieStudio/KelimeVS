@@ -465,6 +465,7 @@ class _LeaderboardItemCard extends ConsumerWidget {
                   name: entryNickname,
                   frame: entry.frame,
                   avatarId: entry.avatarId,
+                  photoUrl: entry.photoUrl,
                   size: AppDimens.avatarMatch,
                   borderWidth: AppDimens.borderThin,
                 )
@@ -472,6 +473,7 @@ class _LeaderboardItemCard extends ConsumerWidget {
                   name: entryNickname,
                   frame: entry.frame,
                   avatarId: entry.avatarId,
+                  photoUrl: entry.photoUrl,
                   size: AppDimens.avatarMatch,
                   borderWidth: AppDimens.borderThin,
                 ),
@@ -775,6 +777,7 @@ class _StickyMeBar extends ConsumerWidget {
     );
     final myFrame = profile.equippedFrame;
     final myAvatarId = profile.avatarId;
+    final myPhotoUrl = profile.photoUrl;
 
     final barContent = Container(
       key: const Key('leaderboard_sticky_me'),
@@ -828,6 +831,7 @@ class _StickyMeBar extends ConsumerWidget {
             name: myNickname,
             frame: myFrame,
             avatarId: myAvatarId,
+            photoUrl: myPhotoUrl,
             size: AppDimens.avatarMatch,
             borderWidth: AppDimens.borderThin,
           ),

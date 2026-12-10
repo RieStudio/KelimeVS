@@ -95,6 +95,7 @@ class MatchRequestsNotifier extends Notifier<MatchRequestsState> {
           opponentName: message.opponentName,
           opponentFrame: message.opponentFrame,
           opponentAvatarId: message.opponentAvatarId,
+          opponentPhotoUrl: message.opponentPhotoUrl,
           opponentUid: message.opponentUid,
           isFriendly: message.isFriendly,
         ),

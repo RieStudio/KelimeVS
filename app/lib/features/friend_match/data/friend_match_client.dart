@@ -57,6 +57,7 @@ class FriendMatchMatched extends FriendMatchEvent {
   final String? opponentUid;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
 
   const FriendMatchMatched({
     required this.matchId,
@@ -64,6 +65,7 @@ class FriendMatchMatched extends FriendMatchEvent {
     this.opponentUid,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
   });
 
   @override
@@ -236,6 +238,7 @@ class FriendMatchClient {
             opponentUid: message.opponentUid,
             opponentFrame: message.opponentFrame,
             opponentAvatarId: message.opponentAvatarId,
+            opponentPhotoUrl: message.opponentPhotoUrl,
           ),
         );
       } else if (message is RoomExpiredServerMessage) {

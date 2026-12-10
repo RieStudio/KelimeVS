@@ -737,11 +737,29 @@ abstract final class AppStrings {
     return '$frameName çerçeveli avatar';
   }
 
-  // Avatar Seçici
+  // Avatar Seçici & Google Profil Fotoğrafı
   static const String avatarPickerTitle = 'Avatarını seç';
   static const String changeAvatarSemantics = 'Avatarını değiştir';
   static const String avatarUpdateError = 'Avatar değiştirilemedi, tekrar dene';
   static String avatarOptionSemantics(String avatarId) => 'Avatar $avatarId';
+
+  static const String useGooglePhotoLabel = 'Google fotoğrafımı kullan';
+  static const String photoBlockedNotice = 'Profil fotoğrafın şu an gizli.';
+  static const String photoSettingError =
+      'Fotoğraf ayarı güncellenemedi, tekrar dene';
+  static const String photoNoticeTitle = 'Profil fotoğrafın';
+  static const String photoNoticeBody =
+      'Google profil fotoğrafın diğer oyunculara görünür. İstersen buradan kapatıp hazır bir avatar kullanabilirsin.';
+  static const String photoNoticeGotIt = 'Anladım';
+  static const String photoNoticeDisable = 'Kapat';
+
+  static const String reportUserAction = 'Oyuncuyu bildir';
+  static const String reportDialogTitle = 'Oyuncuyu Bildir';
+  static const String reportReasonInappropriateNickname = 'Uygunsuz takma ad';
+  static const String reportReasonCheating = 'Hile / kural ihlali';
+  static const String reportReasonProfilePhoto = 'Uygunsuz profil fotoğrafı';
+  static const String reportReasonOther = 'Diğer';
+  static const String reportSuccess = 'Bildirimin alındı.';
 
   // Mağaza Sekmeleri & Enerji Sistemi (DESIGN.md 9a & 9b)
   static const String tabCoins = 'Jeton';

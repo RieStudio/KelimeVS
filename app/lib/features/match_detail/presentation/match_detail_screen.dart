@@ -327,6 +327,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
   }) {
     final myFrame = ref.watch(profileProvider).equippedFrame;
     final myAvatarId = ref.watch(profileProvider).avatarId;
+    final myPhotoUrl = ref.watch(profileProvider).photoUrl;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(
@@ -352,6 +353,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                 name: AppStrings.you,
                 frame: myFrame,
                 avatarId: myAvatarId,
+                photoUrl: myPhotoUrl,
                 size: 54,
                 includeFramePadding: true,
               ),

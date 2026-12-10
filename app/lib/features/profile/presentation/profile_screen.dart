@@ -57,7 +57,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  void _showAvatarPicker(BuildContext context, String currentAvatarId) {
+  void _showAvatarPicker(
+    BuildContext context,
+    String currentAvatarId, {
+    required bool isPhotoActive,
+  }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     showModalBottomSheet<void>(
       context: context,
@@ -65,11 +69,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => AvatarPickerBottomSheet(
         selectedAvatarId: currentAvatarId,
+        isPhotoActive: isPhotoActive,
         onSelect: (selectedId) {
           unawaited(_applySelectedAvatar(selectedId, messenger));
         },
       ),
     );
+  }
+
+  Future<void> _toggleUseGooglePhoto(
+    bool enabled,
+    ScaffoldMessengerState? messenger,
+  ) async {
+    final res =
+        await ref.read(profileProvider.notifier).setUseGooglePhoto(enabled);
+    if (res is PhotoSettingError || res is PhotoSettingGuestUnavailable) {
+      final msg = res is PhotoSettingError
+          ? res.message
+          : AppStrings.photoSettingError;
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            msg,
+            style: AppTextStyles.secondaryText.copyWith(color: AppColors.card),
+          ),
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _applySelectedAvatar(
@@ -492,8 +521,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         child: GestureDetector(
                           key: const Key('profile_avatar_edit_button'),
                           behavior: HitTestBehavior.opaque,
-                          onTap: () =>
-                              _showAvatarPicker(context, profile.avatarId),
+                          onTap: () => _showAvatarPicker(
+                            context,
+                            profile.avatarId,
+                            isPhotoActive: profile.isGooglePhotoActive,
+                          ),
                           child: Stack(
                             clipBehavior: Clip.none,
                             alignment: Alignment.center,
@@ -502,6 +534,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 name: nickname,
                                 frame: profile.equippedFrame,
                                 avatarId: profile.avatarId,
+                                photoUrl: profile.photoUrl,
                                 size: 88,
                                 borderWidth: AppDimens.borderThick,
                                 includeFramePadding: true,
@@ -554,6 +587,73 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: AppDimens.space24),
+
+                    if (!profile.isGuest && profile.hasGooglePhoto) ...[
+                      Container(
+                        key: const Key('profile_google_photo_card'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppDimens.space16,
+                          vertical: AppDimens.space8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.card,
+                          borderRadius: AppDimens.borderRadiusListCard,
+                          border: Border.all(
+                            color: AppColors.ink,
+                            width: AppDimens.borderThin,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    AppStrings.useGooglePhotoLabel,
+                                    style: AppTextStyles.bodyText.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Switch.adaptive(
+                                  key: const Key('profile_use_google_photo_switch'),
+                                  value: profile.photoBlocked
+                                      ? false
+                                      : profile.useGooglePhoto,
+                                  activeTrackColor: AppColors.primary,
+                                  onChanged: profile.photoBlocked
+                                      ? null
+                                      : (val) => unawaited(
+                                            _toggleUseGooglePhoto(
+                                              val,
+                                              ScaffoldMessenger.maybeOf(context),
+                                            ),
+                                          ),
+                                ),
+                              ],
+                            ),
+                            if (profile.photoBlocked)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppDimens.space4,
+                                ),
+                                child: Text(
+                                  AppStrings.photoBlockedNotice,
+                                  key: const Key('profile_photo_blocked_notice'),
+                                  style: AppTextStyles.secondaryText.copyWith(
+                                    color: AppColors.dangerText,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppDimens.space16),
+                    ],
 
                     // Adı Değiştir Butonu VEYA Misafir Bilgi & Giriş Yönlendirmesi
                     if (authState.isGoogleLinked) ...[

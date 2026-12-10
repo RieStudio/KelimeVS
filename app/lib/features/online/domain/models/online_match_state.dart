@@ -1,6 +1,7 @@
 // Saf Dart - Flutter veya harici paket bağımlılığı yoktur.
 
 import '../../../../core/utils/avatar_ids.dart';
+import '../../../../core/utils/photo_url_helper.dart';
 
 /// Canlı maç fazı.
 enum OnlineMatchPhase {
@@ -162,6 +163,7 @@ class OnlineMatchState {
   final String opponentName;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final bool opponentConnected;
   final String? endedBy;
   final bool? winnerIsMe;
@@ -187,6 +189,7 @@ class OnlineMatchState {
     required this.opponentName,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     required this.opponentConnected,
     this.endedBy,
     this.winnerIsMe,
@@ -276,6 +279,8 @@ class OnlineMatchState {
       opponentName: json['opponentName'] as String? ?? '',
       opponentFrame: json['opponentFrame'] as String? ?? 'classic',
       opponentAvatarId: AvatarIds.normalize(json['opponentAvatarId'] as String?),
+      opponentPhotoUrl:
+          PhotoUrlHelper.sanitize(json['opponentPhotoUrl'] as String?),
       opponentConnected: json['opponentConnected'] as bool? ?? false,
       endedBy: json['endedBy'] as String?,
       winnerIsMe: json['winnerIsMe'] as bool?,

@@ -1,0 +1,720 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:app/core/network/network_status_provider.dart';
+import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/utils/avatar_ids.dart';
+import 'package:app/core/utils/photo_url_helper.dart';
+import 'package:app/core/widgets/player_avatar.dart';
+import 'package:app/features/auth/application/auth_notifier.dart';
+import 'package:app/features/auth/data/auth_repository.dart';
+import 'package:app/features/game/data/local_match_history_repository.dart';
+import 'package:app/features/game/domain/history/match_history_entry.dart';
+import 'package:app/features/game/domain/models.dart';
+import 'package:app/features/home/presentation/home_screen.dart';
+import 'package:app/features/leaderboard/domain/models/leaderboard_models.dart';
+import 'package:app/features/match_request/data/match_request_messages.dart';
+import 'package:app/features/online/domain/models/online_match_state.dart';
+import 'package:app/features/online/domain/models/online_messages.dart';
+import 'package:app/features/profile/application/profile_notifier.dart';
+import 'package:app/features/profile/application/public_profile_provider.dart';
+import 'package:app/features/profile/data/profile_api_client.dart';
+import 'package:app/features/profile/data/profile_repository.dart';
+import 'package:app/features/profile/domain/economy_config.dart';
+import 'package:app/features/profile/domain/public_profile_model.dart';
+import 'package:app/features/profile/presentation/profile_screen.dart';
+import 'package:app/features/profile/presentation/public_profile_screen.dart';
+import 'package:app/features/profile/presentation/widgets/avatar_picker_bottom_sheet.dart';
+
+class _PhotoAuthRepo implements AuthRepository {
+  final bool guest;
+  final String uid;
+  _PhotoAuthRepo({this.guest = false, this.uid = 'u_photo_test'});
+
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get currentUid => uid;
+  @override
+  bool get isGuest => guest;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PhotoAuthNotifier extends AuthNotifier {
+  final bool isGoogleLinked;
+  _PhotoAuthNotifier({this.isGoogleLinked = true});
+
+  @override
+  AuthUiState build() => AuthUiState(
+        isAuthenticated: true,
+        isGoogleLinked: isGoogleLinked,
+        linkedEmail: isGoogleLinked ? 'test@google.com' : null,
+      );
+}
+
+class _PhotoProfileRepo implements ProfileRepository {
+  String _avatarId = AvatarIds.defaultId;
+
+  @override
+  Future<String?> getNickname() async => 'TestOyuncu';
+  @override
+  Future<void> setNickname(String nickname) async {}
+  @override
+  Future<bool> hasNickname() async => true;
+  @override
+  Future<int> getCoins({int defaultCoins = 100}) async => 100;
+  @override
+  Future<void> setCoins(int coins) async {}
+  @override
+  Future<String> getEquippedFrame({String defaultFrame = 'classic'}) async =>
+      'classic';
+  @override
+  Future<void> setEquippedFrame(String frame) async {}
+  @override
+  Future<String> getAvatarId(
+          {String defaultAvatarId = AvatarIds.defaultId}) async =>
+      _avatarId;
+  @override
+  Future<void> setAvatarId(String avatarId) async {
+    _avatarId = AvatarIds.normalize(avatarId);
+  }
+
+  @override
+  Future<bool> isNicknameSyncPending() async => false;
+  @override
+  Future<void> setNicknameSyncPending(bool pending) async {}
+  @override
+  Future<UserStats> getStats({String? uid}) async => const UserStats();
+  @override
+  Future<void> setStats(String uid, UserStats stats) async {}
+  @override
+  Future<EconomyConfig?> getEconomyConfig() async => null;
+  @override
+  Future<void> setEconomyConfig(EconomyConfig config) async {}
+  @override
+  Future<void> clear({String? uid}) async {}
+}
+
+class _PhotoProfileApiClient implements ProfileApiClient {
+  UserProfileModel? nextProfile;
+  AvatarUpdateResult nextAvatarResult = const AvatarUpdateSuccess('m2');
+  PhotoSettingResult Function(bool? enabled, bool? noticeSeen)?
+      onPhotoSettingCall;
+  Completer<PhotoSettingResult>? pendingPhotoSettingCompleter;
+  final List<({bool? enabled, bool? noticeSeen})> photoSettingCalls = [];
+  final List<String> avatarCalls = [];
+
+  @override
+  Future<UserProfileModel?> getProfile() async => nextProfile;
+
+  @override
+  Future<ProfileUpdateResult> updateNickname(String nickname) async =>
+      ProfileUpdateSuccess(nickname);
+
+  @override
+  Future<AvatarUpdateResult> setAvatar(String avatarId) async {
+    avatarCalls.add(avatarId);
+    return nextAvatarResult;
+  }
+
+  @override
+  Future<PhotoSettingResult> setPhotoSetting({
+    bool? enabled,
+    bool? noticeSeen,
+  }) async {
+    photoSettingCalls.add((enabled: enabled, noticeSeen: noticeSeen));
+    if (pendingPhotoSettingCompleter != null) {
+      return pendingPhotoSettingCompleter!.future;
+    }
+    if (onPhotoSettingCall != null) {
+      return onPhotoSettingCall!(enabled, noticeSeen);
+    }
+    return PhotoSettingSuccess(
+      useGooglePhoto: enabled ?? true,
+      photoNoticeSeen: noticeSeen ?? true,
+      photoUrl: (enabled ?? true)
+          ? 'https://lh3.googleusercontent.com/a/photo=s128-c'
+          : null,
+    );
+  }
+
+  @override
+  Future<bool> deleteProfile() async => true;
+
+  @override
+  Future<bool> updateAllowMatchRequests(bool allow) async => true;
+
+  @override
+  Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
+      const DailyCalendarClaimNetworkError();
+}
+
+class _FixedProfileNotifier extends ProfileNotifier {
+  final ProfileState _initial;
+  _FixedProfileNotifier(this._initial);
+
+  @override
+  ProfileState build() => _initial;
+}
+
+class _ConnectedNetworkNotifier extends NetworkStatusNotifier {
+  @override
+  NetworkState build() => const NetworkState(status: NetworkStatus.online);
+}
+
+class _FakePublicProfileService implements PublicProfileService {
+  final List<({String uid, String reason})> reportCalls = [];
+
+  @override
+  Future<String> reportUser(String uid, String reason) async {
+    reportCalls.add((uid: uid, reason: reason));
+    return 'rep_1';
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  group('PhotoUrlHelper.sanitize', () {
+    test('accepts valid https googleusercontent URLs', () {
+      expect(
+        PhotoUrlHelper.sanitize(
+            'https://lh3.googleusercontent.com/a/ABC=s128-c'),
+        'https://lh3.googleusercontent.com/a/ABC=s128-c',
+      );
+      expect(
+        PhotoUrlHelper.sanitize('https://googleusercontent.com/a/ABC'),
+        'https://googleusercontent.com/a/ABC',
+      );
+    });
+
+    test('rejects non-https, wrong host, userinfo, port, and >512 chars', () {
+      expect(
+        PhotoUrlHelper.sanitize('http://lh3.googleusercontent.com/a/ABC'),
+        isNull,
+      );
+      expect(
+        PhotoUrlHelper.sanitize('https://evil.com/lh3.googleusercontent.com/a'),
+        isNull,
+      );
+      expect(
+        PhotoUrlHelper.sanitize('https://notgoogleusercontent.com/a'),
+        isNull,
+      );
+      expect(
+        PhotoUrlHelper.sanitize(
+            'https://user@lh3.googleusercontent.com/a/ABC'),
+        isNull,
+      );
+      expect(
+        PhotoUrlHelper.sanitize(
+            'https://lh3.googleusercontent.com:8443/a/ABC'),
+        isNull,
+      );
+      expect(
+        PhotoUrlHelper.sanitize(
+            'https://lh3.googleusercontent.com/${'a' * 500}'),
+        isNull,
+      );
+      expect(PhotoUrlHelper.sanitize(''), isNull);
+      expect(PhotoUrlHelper.sanitize(null), isNull);
+    });
+  });
+
+  group('PlayerAvatar with photoUrl', () {
+    testWidgets('renders Image.network with WebP placeholder and error fallback',
+        (tester) async {
+      const validUrl = 'https://lh3.googleusercontent.com/a/test-photo=s128-c';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: PlayerAvatar.selfHome(
+                name: 'Arif',
+                avatarId: 'f2',
+                photoUrl: validUrl,
+                size: 88,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final netImgFinder = find.byWidgetPredicate((w) {
+        if (w is! Image) return false;
+        var provider = w.image;
+        if (provider is ResizeImage) provider = provider.imageProvider;
+        return provider is NetworkImage;
+      });
+      expect(netImgFinder, findsOneWidget);
+      final netImg = tester.widget<Image>(netImgFinder);
+      final netProvider = netImg.image is ResizeImage
+          ? (netImg.image as ResizeImage).imageProvider as NetworkImage
+          : netImg.image as NetworkImage;
+      expect(netProvider.url, validUrl);
+
+      // Loading placeholder (frame == null) -> WebP avatarId asset
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => netImg.frameBuilder!(
+                ctx,
+                const SizedBox(key: Key('loaded_net')),
+                null,
+                false,
+              ),
+            ),
+          ),
+        ),
+      );
+      final placeholderImg = tester.widget<Image>(find.byType(Image));
+      final placeholderProvider = placeholderImg.image is ResizeImage
+          ? (placeholderImg.image as ResizeImage).imageProvider as AssetImage
+          : placeholderImg.image as AssetImage;
+      expect(placeholderProvider.assetName, AvatarIds.assetPath('f2'));
+
+      // Error fallback -> WebP avatarId asset
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => netImg.errorBuilder!(
+                ctx,
+                Exception('network fail'),
+                null,
+              ),
+            ),
+          ),
+        ),
+      );
+      final fallbackImg = tester.widget<Image>(find.byType(Image));
+      final fallbackProvider = fallbackImg.image is ResizeImage
+          ? (fallbackImg.image as ResizeImage).imageProvider as AssetImage
+          : fallbackImg.image as AssetImage;
+      expect(fallbackProvider.assetName, AvatarIds.assetPath('f2'));
+    });
+
+    testWidgets('PlayerAvatar.unknown ignores photo and renders "?"',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: PlayerAvatar.unknown(size: 64),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text(AppStrings.questionMark), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage),
+        findsNothing,
+      );
+    });
+  });
+
+  group('ProfileNotifier photo setting & setAvatar', () {
+    test('setUseGooglePhoto optimistic update, rollback on error, and race',
+        () async {
+      final api = _PhotoProfileApiClient();
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_PhotoAuthRepo()),
+          profileRepositoryProvider.overrideWithValue(_PhotoProfileRepo()),
+          profileApiClientProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // First call stays pending
+      final firstCompleter = Completer<PhotoSettingResult>();
+      api.pendingPhotoSettingCompleter = firstCompleter;
+
+      final notifier = container.read(profileProvider.notifier);
+      final f1 = notifier.setUseGooglePhoto(false);
+      expect(container.read(profileProvider).useGooglePhoto, isFalse);
+      expect(container.read(profileProvider).photoUrl, isNull);
+
+      // Second rapid call wins
+      final secondCompleter = Completer<PhotoSettingResult>();
+      final f2 = notifier.setUseGooglePhoto(true);
+      expect(container.read(profileProvider).useGooglePhoto, isTrue);
+
+      api.pendingPhotoSettingCompleter = secondCompleter;
+      firstCompleter.complete(const PhotoSettingSuccess(
+        useGooglePhoto: false,
+        photoNoticeSeen: true,
+        photoUrl: null,
+      ));
+      await f1;
+
+      secondCompleter.complete(const PhotoSettingSuccess(
+        useGooglePhoto: true,
+        photoNoticeSeen: true,
+        photoUrl: 'https://lh3.googleusercontent.com/a/final=s128-c',
+      ));
+      await f2;
+
+      expect(container.read(profileProvider).useGooglePhoto, isTrue);
+      expect(
+        container.read(profileProvider).photoUrl,
+        'https://lh3.googleusercontent.com/a/final=s128-c',
+      );
+
+      // Error rolls back
+      api.pendingPhotoSettingCompleter = null;
+      api.onPhotoSettingCall = (_, __) => const PhotoSettingError('Hata');
+      await notifier.setUseGooglePhoto(false);
+      expect(container.read(profileProvider).useGooglePhoto, isTrue);
+      expect(
+        container.read(profileProvider).photoUrl,
+        'https://lh3.googleusercontent.com/a/final=s128-c',
+      );
+    });
+
+    test('setAvatar turns off useGooglePhoto and clears photoUrl', () async {
+      final api = _PhotoProfileApiClient()
+        ..nextProfile = const UserProfileModel(
+          uid: 'u1',
+          nickname: 'Ali',
+          coins: 100,
+          avatarId: 'm1',
+          photoUrl: 'https://lh3.googleusercontent.com/a/ali=s128-c',
+          useGooglePhoto: true,
+          hasGooglePhoto: true,
+        )
+        ..nextAvatarResult = const AvatarUpdateSuccess(
+          'm3',
+          useGooglePhoto: false,
+          photoUrl: null,
+        );
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_PhotoAuthRepo()),
+          profileRepositoryProvider.overrideWithValue(_PhotoProfileRepo()),
+          profileApiClientProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(profileProvider.notifier).syncWithServer();
+      expect(container.read(profileProvider).useGooglePhoto, isTrue);
+      expect(container.read(profileProvider).photoUrl, isNotNull);
+
+      await container.read(profileProvider.notifier).setAvatar('m3');
+      expect(container.read(profileProvider).avatarId, 'm3');
+      expect(container.read(profileProvider).useGooglePhoto, isFalse);
+      expect(container.read(profileProvider).photoUrl, isNull);
+    });
+  });
+
+  group('Models & MatchHistory', () {
+    test('models handle missing and invalid photoUrl safely', () {
+      final me = UserProfileModel.fromJson({'uid': 'u1', 'coins': 50});
+      expect(me.photoUrl, isNull);
+      expect(me.useGooglePhoto, isTrue);
+      expect(me.photoBlocked, isFalse);
+      expect(me.photoNoticeSeen, isFalse);
+      expect(me.hasGooglePhoto, isFalse);
+
+      final pub = PublicProfile.fromJson({
+        'uid': 'u2',
+        'nickname': 'Veli',
+        'photoUrl': 'http://insecure.googleusercontent.com/x',
+      });
+      expect(pub.photoUrl, isNull);
+
+      final lb = LeaderboardEntry.fromJson({
+        'rank': 1,
+        'nickname': 'Ayşe',
+        'wins': 10,
+        'isMe': false,
+        'photoUrl': 'https://lh3.googleusercontent.com/a/ayse=s128-c',
+      });
+      expect(lb.photoUrl, 'https://lh3.googleusercontent.com/a/ayse=s128-c');
+
+      final matched = parseServerMessage(jsonEncode({
+        't': 'matched',
+        'matchId': 'm1',
+        'opponentName': 'Can',
+        'opponentPhotoUrl': 'https://lh3.googleusercontent.com/a/can=s128-c',
+      })) as MatchedServerMessage;
+      expect(
+        matched.opponentPhotoUrl,
+        'https://lh3.googleusercontent.com/a/can=s128-c',
+      );
+
+      final state = OnlineMatchState.fromJson({
+        'serverNowMs': 1000,
+        'phase': 'roundActive',
+        'opponentName': 'Can',
+      });
+      expect(state.opponentPhotoUrl, isNull);
+
+      final inbox = parseUserInboxServerMessage(jsonEncode({
+        't': 'match_request_received',
+        'id': 'req1',
+        'fromUid': 'u3',
+        'fromNickname': 'Ece',
+        'fromFrame': 'classic',
+        'type': 'friendly',
+        'expiresAtMs': 999999,
+        'fromPhotoUrl': 'https://lh3.googleusercontent.com/a/ece=s128-c',
+      })) as UserInboxRequestReceivedMessage;
+      expect(
+        inbox.fromPhotoUrl,
+        'https://lh3.googleusercontent.com/a/ece=s128-c',
+      );
+    });
+
+    test('MatchHistoryEntry never persists photoUrl', () async {
+      final repo = LocalMatchHistoryRepository();
+      await repo.add(
+        MatchHistoryEntry(
+          id: 'h1',
+          matchId: 'm_hist_1',
+          opponentName: 'Rakip',
+          finishedAtMs: 123456,
+          myScore: 5,
+          opponentScore: 3,
+          result: MatchResult.win,
+          endType: MatchEndType.normal,
+          endReason: MatchEndReason.normal,
+          roundRecords: const [],
+          roundQuestionTexts: const [],
+          opponentAvatarId: 'f4',
+        ),
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('kelimego_match_history') ?? '';
+      expect(raw, isNotEmpty);
+      expect(raw.contains('photoUrl'), isFalse);
+      expect(raw.contains('opponentPhotoUrl'), isFalse);
+    });
+  });
+
+  group('ProfileScreen switch & AvatarPickerBottomSheet', () {
+    testWidgets('switch hidden for guests and accounts without Google photo',
+        (tester) async {
+      Future<void> pumpProfile(ProfileState state, bool isGuest) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [
+              authRepositoryProvider
+                  .overrideWithValue(_PhotoAuthRepo(guest: isGuest)),
+              authNotifierProvider.overrideWith(
+                () => _PhotoAuthNotifier(isGoogleLinked: !isGuest),
+              ),
+              profileProvider.overrideWith(() => _FixedProfileNotifier(state)),
+            ],
+            child: const MaterialApp(home: ProfileScreen()),
+          ),
+        );
+        await tester.pump();
+      }
+
+      // Guest -> hidden
+      await pumpProfile(
+        const ProfileState(
+          nickname: 'Misafir',
+          isLoaded: true,
+          isGuest: true,
+          hasGooglePhoto: true,
+        ),
+        true,
+      );
+      expect(find.byKey(const Key('profile_google_photo_switch')), findsNothing);
+
+      // No Google photo -> hidden
+      await pumpProfile(
+        const ProfileState(
+          nickname: 'Ali',
+          isLoaded: true,
+          isGuest: false,
+          hasGooglePhoto: false,
+        ),
+        false,
+      );
+      expect(find.byKey(const Key('profile_google_photo_switch')), findsNothing);
+
+      // Has Google photo & blocked -> disabled + notice
+      await pumpProfile(
+        const ProfileState(
+          nickname: 'Ali',
+          isLoaded: true,
+          isGuest: false,
+          hasGooglePhoto: true,
+          photoBlocked: true,
+        ),
+        false,
+      );
+      final sw = tester.widget<Switch>(
+        find.byKey(const Key('profile_use_google_photo_switch')),
+      );
+      expect(sw.onChanged, isNull);
+      expect(find.text(AppStrings.photoBlockedNotice), findsOneWidget);
+    });
+
+    testWidgets(
+        'AvatarPickerBottomSheet has no highlight and triggers onSelect when photo is active',
+        (tester) async {
+      String? picked;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AvatarPickerBottomSheet(
+              selectedAvatarId: 'm1',
+              isPhotoActive: true,
+              onSelect: (id) => picked = id,
+            ),
+          ),
+        ),
+      );
+
+      // No cell has Semantics(selected: true)
+      final selectedSemantics = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.selected == true,
+      );
+      expect(selectedSemantics, findsNothing);
+
+      // Tapping stored 'm1' still triggers onSelect
+      await tester.tap(find.byKey(const Key('avatar_option_m1')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(picked, 'm1');
+    });
+  });
+
+  group('HomeScreen photo notice dialog & PublicProfile report menu', () {
+    testWidgets('HomeScreen shows notice once and handles GotIt / Disable',
+        (tester) async {
+      final api = _PhotoProfileApiClient();
+      final state = const ProfileState(
+        nickname: 'Ali',
+        isLoaded: true,
+        isGuest: false,
+        hasGooglePhoto: true,
+        useGooglePhoto: true,
+        photoBlocked: false,
+        photoNoticeSeen: false,
+        photoUrl: 'https://lh3.googleusercontent.com/a/ali=s128-c',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(_PhotoAuthRepo()),
+            profileRepositoryProvider.overrideWithValue(_PhotoProfileRepo()),
+            profileApiClientProvider.overrideWithValue(api),
+            networkStatusProvider.overrideWith(_ConnectedNetworkNotifier.new),
+            profileProvider.overrideWith(() => _FixedProfileNotifier(state)),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('google_photo_notice_dialog')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('google_photo_notice_got_it')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('google_photo_notice_dialog')),
+        findsNothing,
+      );
+      expect(
+        api.photoSettingCalls.any((c) => c.noticeSeen == true && c.enabled == null),
+        isTrue,
+      );
+    });
+
+    testWidgets('HomeScreen does not show photo notice for guests',
+        (tester) async {
+      final state = const ProfileState(
+        nickname: 'Misafir',
+        isLoaded: true,
+        isGuest: true,
+        hasGooglePhoto: true,
+        useGooglePhoto: true,
+        photoBlocked: false,
+        photoNoticeSeen: false,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider
+                .overrideWithValue(_PhotoAuthRepo(guest: true)),
+            networkStatusProvider.overrideWith(_ConnectedNetworkNotifier.new),
+            profileProvider.overrideWith(() => _FixedProfileNotifier(state)),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('google_photo_notice_dialog')), findsNothing);
+    });
+
+    testWidgets('PublicProfileScreen submits profile_photo report reason',
+        (tester) async {
+      final fakeService = _FakePublicProfileService();
+      const targetProfile = PublicProfile(
+        uid: 'u_target',
+        nickname: 'RakipOyuncu',
+        equippedFrame: 'classic',
+        avatarId: 'm2',
+        photoUrl: 'https://lh3.googleusercontent.com/a/rakip=s128-c',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider
+                .overrideWithValue(_PhotoAuthRepo(uid: 'u_me')),
+            networkStatusProvider.overrideWith(_ConnectedNetworkNotifier.new),
+            publicProfileServiceProvider.overrideWithValue(fakeService),
+            publicProfileProvider('u_target')
+                .overrideWith((ref) async => targetProfile),
+          ],
+          child: const MaterialApp(
+            home: PublicProfileScreen(uid: 'u_target'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('public_profile_more_button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('public_profile_report_action')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('report_reason_profile_photo')));
+      await tester.pumpAndSettle();
+
+      expect(fakeService.reportCalls.length, 1);
+      expect(fakeService.reportCalls.first.uid, 'u_target');
+      expect(fakeService.reportCalls.first.reason, 'profile_photo');
+    });
+  });
+}

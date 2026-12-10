@@ -36,6 +36,7 @@ class FriendMatchRevealScreen extends ConsumerStatefulWidget {
   final String opponentName;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final String? opponentUid;
   final bool isHost;
   final Duration? revealDuration;
@@ -47,6 +48,7 @@ class FriendMatchRevealScreen extends ConsumerStatefulWidget {
     required this.opponentName,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.opponentUid,
     this.isHost = true,
     this.revealDuration,
@@ -134,6 +136,7 @@ class _FriendMatchRevealScreenState
             opponentUid: widget.opponentUid,
             opponentFrame: widget.opponentFrame,
             opponentAvatarId: widget.opponentAvatarId,
+            opponentPhotoUrl: widget.opponentPhotoUrl,
             isFriendly: widget.isFriendly,
           ),
     );
@@ -244,6 +247,7 @@ class _FriendMatchRevealScreenState
                                               name: myInitial,
                                               frame: selfFrame,
                                               avatarId: profile.avatarId,
+                                              photoUrl: profile.photoUrl,
                                               size: avatarSize,
                                               includeFramePadding: true,
                                             ),
@@ -316,6 +320,7 @@ class _FriendMatchRevealScreenState
                                               name: safeOpponentName,
                                               frame: opponentFrame,
                                               avatarId: widget.opponentAvatarId,
+                                              photoUrl: widget.opponentPhotoUrl,
                                               size: avatarSize,
                                               includeFramePadding: true,
                                             ),
@@ -417,6 +422,7 @@ void openRematchReveal(
         opponentName: matched.opponentName,
         opponentFrame: matched.opponentFrame,
         opponentAvatarId: matched.opponentAvatarId,
+        opponentPhotoUrl: matched.opponentPhotoUrl,
         opponentUid: matched.opponentUid,
         isHost: true,
         isFriendly: matched.isFriendly,

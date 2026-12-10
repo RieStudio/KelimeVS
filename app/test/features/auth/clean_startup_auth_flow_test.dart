@@ -136,6 +136,10 @@ class _TrackingProfileApiClient implements ProfileApiClient {
   Future<DailyCalendarClaimResult> claimDailyCalendar() async =>
       const DailyCalendarClaimNetworkError();
   @override
+  Future<PhotoSettingResult> setPhotoSetting({bool? enabled, bool? noticeSeen}) async => const PhotoSettingSuccess(useGooglePhoto: true, photoNoticeSeen: true);
+
+
+  @override
   Future<AvatarUpdateResult> setAvatar(String avatarId) async =>
       AvatarUpdateSuccess(avatarId);
 }

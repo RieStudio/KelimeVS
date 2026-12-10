@@ -121,6 +121,7 @@ class FakeOnlineMatchSession extends OnlineMatchSession {
     String? opponentUid,
     String opponentFrame = 'classic',
     String opponentAvatarId = 'm1',
+    String? opponentPhotoUrl,
     bool isFriendly = false,
     OnlineMatchClient? client,
   }) async {

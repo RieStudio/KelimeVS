@@ -20,6 +20,7 @@ class PurchaseBottomSheet extends StatefulWidget {
   final int userCoins;
   final String playerName;
   final String playerAvatarId;
+  final String? playerPhotoUrl;
   final Future<void> Function()? onBuy;
   final Future<void> Function()? onEquip;
 
@@ -29,6 +30,7 @@ class PurchaseBottomSheet extends StatefulWidget {
     required this.userCoins,
     required this.playerName,
     this.playerAvatarId = AvatarIds.defaultId,
+    this.playerPhotoUrl,
     this.onBuy,
     this.onEquip,
   });
@@ -104,6 +106,7 @@ class _PurchaseBottomSheetState extends State<PurchaseBottomSheet> {
                   name: widget.playerName,
                   frame: item.id,
                   avatarId: widget.playerAvatarId,
+                  photoUrl: widget.playerPhotoUrl,
                   size: targetAvatarSize,
                 );
               },

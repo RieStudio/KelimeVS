@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
 import '../../../core/utils/avatar_ids.dart';
+import '../../../core/utils/photo_url_helper.dart';
 import '../../auth/application/auth_notifier.dart';
 import '../../game/application/match_controller.dart';
 import '../../game/application/match_history_provider.dart';
@@ -241,6 +242,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     String? opponentUid,
     String opponentFrame = 'classic',
     String opponentAvatarId = AvatarIds.defaultId,
+    String? opponentPhotoUrl,
     bool isFriendly = false,
     OnlineMatchClient? client,
   }) async {
@@ -282,6 +284,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       isFriendly: isFriendly,
       opponentFrame: opponentFrame,
       opponentAvatarId: AvatarIds.normalize(opponentAvatarId),
+      opponentPhotoUrl: PhotoUrlHelper.sanitize(opponentPhotoUrl),
     );
 
     final activeClient = client ?? ref.read(onlineMatchClientFactoryProvider)();
@@ -499,6 +502,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
         : state.opponentName;
     final updatedOpponentFrame = onlineState.opponentFrame;
     final updatedOpponentAvatarId = onlineState.opponentAvatarId;
+    final updatedOpponentPhotoUrl = onlineState.opponentPhotoUrl;
 
     final String? nextQText;
     final String? nextQId;
@@ -551,6 +555,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       opponentName: updatedOpponentName,
       opponentFrame: updatedOpponentFrame,
       opponentAvatarId: updatedOpponentAvatarId,
+      opponentPhotoUrl: updatedOpponentPhotoUrl,
+      clearOpponentPhotoUrl: updatedOpponentPhotoUrl == null,
       connectionStatus: ConnectionStatus.connected,
       opponentConnected: onlineState.opponentConnected,
       isLoading: false,
@@ -675,6 +681,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
               : AppStrings.opponent);
     final resolvedOpponentFrame = finalMsg.opponentFrame;
     final resolvedOpponentAvatarId = finalMsg.opponentAvatarId;
+    final resolvedOpponentPhotoUrl = finalMsg.opponentPhotoUrl;
     final entry = OnlineMatchHistoryMapper.toHistoryEntry(
       finalMessage: finalMsg,
       matchId: matchId,
@@ -743,6 +750,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       unlockedAchievements: finalMsg.unlockedAchievements ?? const [],
       opponentFrame: resolvedOpponentFrame,
       opponentAvatarId: resolvedOpponentAvatarId,
+      opponentPhotoUrl: resolvedOpponentPhotoUrl,
+      clearOpponentPhotoUrl: resolvedOpponentPhotoUrl == null,
       rematchAvailable: canRematch,
     );
 

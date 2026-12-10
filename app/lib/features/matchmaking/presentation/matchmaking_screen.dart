@@ -82,6 +82,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
   String? _opponentUid;
   String _opponentFrame = 'classic';
   String _opponentAvatarId = AvatarIds.defaultId;
+  String? _opponentPhotoUrl;
   String? _matchedMatchId;
   String? _soloTicketId;
   String? _soloMatchId;
@@ -245,6 +246,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
             : _fallbackOpponentName;
         _opponentFrame = event.opponentFrame;
         _opponentAvatarId = event.opponentAvatarId;
+        _opponentPhotoUrl = event.opponentPhotoUrl;
         _onlineFirstQuestionText = event.firstQuestion?.text;
 
         // DESIGN.md 9b: Sunucu matched mesajıyla güncel enerjiyi bildirdiğinde anında güncelle
@@ -436,6 +438,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
               opponentUid: _opponentUid,
               opponentFrame: _opponentFrame,
               opponentAvatarId: _opponentAvatarId,
+              opponentPhotoUrl: _opponentPhotoUrl,
             ),
       );
     } else {
@@ -809,6 +812,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
                                                         frame: selfFrame,
                                                         avatarId:
                                                             myProfile.avatarId,
+                                                        photoUrl:
+                                                            myProfile.photoUrl,
                                                         size: avatarSize,
                                                         includeFramePadding:
                                                             true,
@@ -899,6 +904,8 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
                                                                   _opponentFrame,
                                                               avatarId:
                                                                   _opponentAvatarId,
+                                                              photoUrl:
+                                                                  _opponentPhotoUrl,
                                                               size: avatarSize,
                                                               includeFramePadding:
                                                                   true,

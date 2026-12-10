@@ -35,6 +35,7 @@ class MatchmakingMatched extends MatchmakingEvent {
   final String? opponentUid;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final MatchedEnergyInfo? energy;
   final int? serverNowMs;
   final FirstQuestionPreview? firstQuestion;
@@ -45,6 +46,7 @@ class MatchmakingMatched extends MatchmakingEvent {
     this.opponentUid,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.energy,
     this.serverNowMs,
     this.firstQuestion,
@@ -264,6 +266,7 @@ class MatchmakingClient {
           opponentUid: msg.opponentUid,
           opponentFrame: msg.opponentFrame,
           opponentAvatarId: msg.opponentAvatarId,
+          opponentPhotoUrl: msg.opponentPhotoUrl,
           energy: msg.energy,
           serverNowMs: msg.serverNowMs,
           firstQuestion: msg.firstQuestion,

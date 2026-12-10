@@ -104,6 +104,10 @@ class _PickerProfileApiClient implements ProfileApiClient {
   @override
   Future<ProfileUpdateResult> updateNickname(String nickname) async =>
       ProfileUpdateSuccess(nickname);
+  @override
+  Future<PhotoSettingResult> setPhotoSetting({bool? enabled, bool? noticeSeen}) async => const PhotoSettingSuccess(useGooglePhoto: true, photoNoticeSeen: true);
+
+
 
   @override
   Future<AvatarUpdateResult> setAvatar(String avatarId) async {

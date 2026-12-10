@@ -90,6 +90,10 @@ class _FakeProfileApiClient implements ProfileApiClient {
   Future<ProfileUpdateResult> updateNickname(String nickname) async =>
       ProfileUpdateSuccess(nickname);
   @override
+  Future<PhotoSettingResult> setPhotoSetting({bool? enabled, bool? noticeSeen}) async => const PhotoSettingSuccess(useGooglePhoto: true, photoNoticeSeen: true);
+
+
+  @override
   Future<AvatarUpdateResult> setAvatar(String avatarId) async => nextAvatarResult;
   @override
   Future<bool> deleteProfile() async => true;

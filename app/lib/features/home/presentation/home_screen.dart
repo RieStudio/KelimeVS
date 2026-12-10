@@ -56,6 +56,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Timer? _calendarAutoOpenTimer;
   bool _calendarDismissedThisSession = false;
   bool _isCalendarDialogOpen = false;
+  bool _photoNoticeDismissedThisSession = false;
+  bool _isPhotoNoticeDialogOpen = false;
   int? _lastSyncedResetAtMs;
 
   @override
@@ -130,16 +132,110 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return true;
   }
 
+  bool _canAutoOpenPhotoNotice() {
+    if (!mounted ||
+        _photoNoticeDismissedThisSession ||
+        _isPhotoNoticeDialogOpen ||
+        _isCalendarDialogOpen ||
+        _calendarAutoOpenTimer?.isActive == true) {
+      return false;
+    }
+    final profile = ref.read(profileProvider);
+    if (!profile.isLoaded || !profile.hasNickname || profile.isGuest) {
+      return false;
+    }
+    if (!profile.hasGooglePhoto ||
+        !profile.useGooglePhoto ||
+        profile.photoBlocked ||
+        profile.photoNoticeSeen) {
+      return false;
+    }
+    if (ref.read(bottomNavIndexProvider) != 0) return false;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return false;
+    return true;
+  }
+
+  Future<void> _showPhotoNoticeIfEligible() async {
+    if (!_canAutoOpenPhotoNotice()) return;
+    _isPhotoNoticeDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) {
+          return AlertDialog(
+            key: const Key('google_photo_notice_dialog'),
+            backgroundColor: AppColors.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppDimens.borderRadiusDialog,
+              side: const BorderSide(
+                color: AppColors.ink,
+                width: AppDimens.borderThick,
+              ),
+            ),
+            title: const Text(
+              AppStrings.photoNoticeTitle,
+              style: AppTextStyles.cardTitle,
+            ),
+            content: const Text(
+              AppStrings.photoNoticeBody,
+              style: AppTextStyles.bodyText,
+            ),
+            actions: [
+              PrimaryButton(
+                key: const Key('google_photo_notice_got_it'),
+                text: AppStrings.photoNoticeGotIt,
+                onPressed: () {
+                  _photoNoticeDismissedThisSession = true;
+                  Navigator.of(dialogContext).pop();
+                  unawaited(
+                    ref.read(profileProvider.notifier).markPhotoNoticeSeen(),
+                  );
+                },
+              ),
+              const SizedBox(height: AppDimens.space8),
+              SecondaryButton(
+                key: const Key('google_photo_notice_disable'),
+                text: AppStrings.photoNoticeDisable,
+                onPressed: () {
+                  _photoNoticeDismissedThisSession = true;
+                  Navigator.of(dialogContext).pop();
+                  unawaited(
+                    ref
+                        .read(profileProvider.notifier)
+                        .disableGooglePhotoFromNotice(),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _photoNoticeDismissedThisSession = true;
+      _isPhotoNoticeDialogOpen = false;
+    }
+  }
+
   void _scheduleDailyCalendarIfEligible() {
     if (!_canAutoOpenDailyCalendar()) {
       _calendarAutoOpenTimer?.cancel();
       _calendarAutoOpenTimer = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_showPhotoNoticeIfEligible());
+        }
+      });
       return;
     }
     if (_calendarAutoOpenTimer?.isActive == true) return;
     _calendarAutoOpenTimer = Timer(const Duration(milliseconds: 1500), () async {
       _calendarAutoOpenTimer = null;
-      if (!_canAutoOpenDailyCalendar()) return;
+      if (!_canAutoOpenDailyCalendar()) {
+        unawaited(_showPhotoNoticeIfEligible());
+        return;
+      }
       _isCalendarDialogOpen = true;
       try {
         await DailyCalendarDialog.show(
@@ -159,6 +255,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               !afterCal.claimedToday) {
             _calendarDismissedThisSession = true;
           }
+          unawaited(_showPhotoNoticeIfEligible());
         }
       }
     });
@@ -281,6 +378,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                               name: nickname,
                               frame: profile.equippedFrame,
                               avatarId: profile.avatarId,
+                              photoUrl: profile.photoUrl,
                               size: AppDimens.avatarHome,
                             ),
                             const SizedBox(width: AppDimens.space8),

@@ -3,6 +3,7 @@
 import 'dart:convert';
 
 import '../../../../core/utils/avatar_ids.dart';
+import '../../../../core/utils/photo_url_helper.dart';
 import '../../../game/domain/energy_breakdown.dart';
 import '../../../game/domain/models.dart';
 import '../../../game/domain/reward_breakdown.dart';
@@ -147,6 +148,7 @@ class MatchedServerMessage extends ServerMessage {
   final bool isFriendly;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final MatchedEnergyInfo? energy;
   final int? serverNowMs;
   final FirstQuestionPreview? firstQuestion;
@@ -158,6 +160,7 @@ class MatchedServerMessage extends ServerMessage {
     this.isFriendly = false,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.energy,
     this.serverNowMs,
     this.firstQuestion,
@@ -248,6 +251,7 @@ class FinalServerMessage extends ServerMessage {
   final String? opponentUid;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final int? coinsAwarded;
   final int? coins;
   final RewardBreakdown? rewardBreakdown;
@@ -265,6 +269,7 @@ class FinalServerMessage extends ServerMessage {
     this.opponentUid,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.coinsAwarded,
     this.coins,
     this.rewardBreakdown,
@@ -378,6 +383,8 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         final opponentFrame = json['opponentFrame'] as String? ?? 'classic';
         final opponentAvatarId =
             AvatarIds.normalize(json['opponentAvatarId'] as String?);
+        final opponentPhotoUrl =
+            PhotoUrlHelper.sanitize(json['opponentPhotoUrl'] as String?);
         final opponentUid = json['opponentUid'] as String?;
         if (matchId is! String || opponentName is! String) {
           return UnknownServerMessage(raw);
@@ -398,6 +405,7 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
           isFriendly: isFriendly,
           opponentFrame: opponentFrame,
           opponentAvatarId: opponentAvatarId,
+          opponentPhotoUrl: opponentPhotoUrl,
           energy: energy,
           serverNowMs: serverNowMs,
           firstQuestion: firstQuestion,
@@ -450,6 +458,8 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
         final opponentFrame = json['opponentFrame'] as String? ?? 'classic';
         final opponentAvatarId =
             AvatarIds.normalize(json['opponentAvatarId'] as String?);
+        final opponentPhotoUrl =
+            PhotoUrlHelper.sanitize(json['opponentPhotoUrl'] as String?);
         final coinsAwarded = (json['coinsAwarded'] as num?)?.toInt();
         final coins = (json['coins'] as num?)?.toInt();
         final rewardBreakdown =
@@ -469,6 +479,7 @@ ServerMessage parseServerMessage(dynamic raw, {int? receivedLocalMs}) {
           opponentUid: opponentUid,
           opponentFrame: opponentFrame,
           opponentAvatarId: opponentAvatarId,
+          opponentPhotoUrl: opponentPhotoUrl,
           coinsAwarded: coinsAwarded,
           coins: coins,
           rewardBreakdown: rewardBreakdown,

@@ -23,6 +23,7 @@ import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
 import '../../match_request/presentation/widgets/match_request_toast.dart';
 import '../application/public_profile_provider.dart';
+import '../data/public_profile_api_client.dart';
 import '../domain/public_profile_model.dart';
 
 /// Başka bir oyuncunun herkese açık profilini açan evrensel rota yardımcısı.
@@ -251,8 +252,146 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
               textAlign: TextAlign.center,
             ),
           ),
-          const SizedBox(width: 44, height: 44),
+          if (!_isBotProfile)
+            Semantics(
+              button: true,
+              label: AppStrings.more,
+              child: AppIconButton(
+                key: const Key('public_profile_more_button'),
+                icon: AppIcons.more,
+                semanticLabel: AppStrings.more,
+                onTap: () => _showMoreMenu(context),
+              ),
+            )
+          else
+            const SizedBox(width: 44, height: 44),
         ],
+      ),
+    );
+  }
+
+  void _showMoreMenu(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.screenPaddingHorizontal,
+              vertical: AppDimens.space16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  key: const Key('public_profile_report_action'),
+                  leading: const Icon(
+                    Icons.flag_outlined,
+                    color: AppColors.dangerText,
+                  ),
+                  title: Text(
+                    AppStrings.reportUserAction,
+                    style: AppTextStyles.bodyText.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.dangerText,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _showReportReasonDialog(context);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showReportReasonDialog(BuildContext context) {
+    const reasons = [
+      ('inappropriate_nickname', AppStrings.reportReasonInappropriateNickname),
+      ('cheating', AppStrings.reportReasonCheating),
+      ('profile_photo', AppStrings.reportReasonProfilePhoto),
+      ('other', AppStrings.reportReasonOther),
+    ];
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('public_profile_report_dialog'),
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppDimens.borderRadiusDialog,
+            side: const BorderSide(
+              color: AppColors.ink,
+              width: AppDimens.borderThick,
+            ),
+          ),
+          title: const Text(
+            AppStrings.reportDialogTitle,
+            style: AppTextStyles.cardTitle,
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (code, label) in reasons)
+                ListTile(
+                  key: Key('report_reason_$code'),
+                  title: Text(
+                    label,
+                    style: AppTextStyles.bodyText.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(dialogContext).pop();
+                    _submitReport(context, code);
+                  },
+                ),
+            ],
+          ),
+          actions: [
+            SecondaryButton(
+              text: AppStrings.cancel,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _submitReport(BuildContext context, String reason) async {
+    if (!ensureNetworkConnected(context, ref)) return;
+    String message;
+    try {
+      await ref.read(publicProfileServiceProvider).reportUser(widget.uid, reason);
+      message = AppStrings.reportSuccess;
+    } on PublicProfileException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = AppStrings.networkError;
+    }
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: const TextStyle(
+            fontFamily: AppTextStyles.fontNunito,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        backgroundColor: AppColors.ink,
       ),
     );
   }
@@ -389,6 +528,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                       name: nickname,
                       frame: profile.equippedFrame,
                       avatarId: profile.avatarId,
+                      photoUrl: profile.photoUrl,
                       size: 88,
                       borderWidth: AppDimens.borderThick,
                       includeFramePadding: true,

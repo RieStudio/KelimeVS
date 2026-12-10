@@ -123,6 +123,7 @@ class IncomingMatchRequest {
   final String fromNickname;
   final String fromFrame;
   final String fromAvatarId;
+  final String? fromPhotoUrl;
   final MatchRequestType type;
   final MatchRequestOrigin origin;
   final int expiresAtMs;
@@ -137,6 +138,7 @@ class IncomingMatchRequest {
     required this.fromNickname,
     required this.fromFrame,
     this.fromAvatarId = AvatarIds.defaultId,
+    this.fromPhotoUrl,
     required this.type,
     required this.origin,
     required this.expiresAtMs,
@@ -155,6 +157,7 @@ class IncomingMatchRequest {
     required String fromNickname,
     required String fromFrame,
     String fromAvatarId = AvatarIds.defaultId,
+    String? fromPhotoUrl,
     required MatchRequestType type,
     required MatchRequestOrigin origin,
     required int expiresAtMs,
@@ -167,6 +170,7 @@ class IncomingMatchRequest {
       fromNickname: fromNickname,
       fromFrame: fromFrame,
       fromAvatarId: fromAvatarId,
+      fromPhotoUrl: fromPhotoUrl,
       type: type,
       origin: origin,
       expiresAtMs: expiresAtMs,
@@ -186,6 +190,7 @@ class IncomingMatchRequest {
     required String fromNickname,
     required String fromFrame,
     String fromAvatarId = AvatarIds.defaultId,
+    String? fromPhotoUrl,
     required MatchRequestType type,
     required MatchRequestOrigin origin,
     required int expiresAtMs,
@@ -201,6 +206,7 @@ class IncomingMatchRequest {
       fromNickname: fromNickname,
       fromFrame: fromFrame,
       fromAvatarId: fromAvatarId,
+      fromPhotoUrl: fromPhotoUrl,
       type: type,
       origin: origin,
       expiresAtMs: expiresAtMs,
@@ -484,6 +490,7 @@ class MatchedEvent {
   final String opponentName;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
   final String? opponentUid;
   final bool isFriendly;
 
@@ -492,6 +499,7 @@ class MatchedEvent {
     required this.opponentName,
     required this.opponentFrame,
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
     this.opponentUid,
     required this.isFriendly,
   });
@@ -505,6 +513,7 @@ class MatchedEvent {
           opponentName == other.opponentName &&
           opponentFrame == other.opponentFrame &&
           opponentAvatarId == other.opponentAvatarId &&
+          opponentPhotoUrl == other.opponentPhotoUrl &&
           opponentUid == other.opponentUid &&
           isFriendly == other.isFriendly;
 
@@ -514,6 +523,7 @@ class MatchedEvent {
       opponentName.hashCode ^
       opponentFrame.hashCode ^
       opponentAvatarId.hashCode ^
+      opponentPhotoUrl.hashCode ^
       opponentUid.hashCode ^
       isFriendly.hashCode;
 }
