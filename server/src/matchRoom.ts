@@ -36,6 +36,7 @@ import { resolveDisplayName } from './displayName';
 import type { Env } from './index';
 import { getEconomyConfig } from './economyConfig';
 import { normalizeAvatarId } from './avatars';
+import { normalizeGooglePhotoUrl } from './photoUrl';
 import {
   getExtraTimeConfig,
   getGiveAnswerConfig,
@@ -48,6 +49,7 @@ interface PlayerInfo {
   readonly name: string;
   readonly frame?: string;
   readonly avatarId?: string;
+  readonly photoUrl?: string | null;
 }
 
 export interface MatchRoomInitParams {
@@ -1324,6 +1326,11 @@ export class MatchRoom extends DurableObject<Env> {
           ? this.data.p1.avatarId
           : this.data.p2.avatarId
       );
+      const winnerPhotoUrl = normalizeGooglePhotoUrl(
+        this.data.leaderboardWinnerUid === this.data.p1.uid
+          ? this.data.p1.photoUrl
+          : this.data.p2.photoUrl
+      );
 
       await leaderboardStub.recordMatchResult({
         matchId: this.data.matchId,
@@ -1331,6 +1338,7 @@ export class MatchRoom extends DurableObject<Env> {
         winnerNickname: winnerNick ?? null,
         winnerFrame,
         winnerAvatarId,
+        winnerPhotoUrl,
         loserUid: this.data.leaderboardLoserUid,
         loserNickname: loserNick ?? null,
         finishedAtMs: this.data.finishedAtMs,
@@ -2083,6 +2091,7 @@ export class MatchRoom extends DurableObject<Env> {
       opponentName: opponent.name,
       opponentFrame: opponent.frame || 'classic',
       opponentAvatarId: normalizeAvatarId(opponent.avatarId),
+      opponentPhotoUrl: normalizeGooglePhotoUrl(opponent.photoUrl),
       opponentConnected,
       serverNowMs: Date.now(),
       nextRoundAtMs: this.data.schedule.nextRoundAtMs,
@@ -2128,6 +2137,7 @@ export class MatchRoom extends DurableObject<Env> {
       opponentName: opponent.name,
       opponentFrame: opponent.frame || 'classic',
       opponentAvatarId: normalizeAvatarId(opponent.avatarId),
+      opponentPhotoUrl: normalizeGooglePhotoUrl(opponent.photoUrl),
       rematchAvailable,
       ...(isFriendly
         ? { coinsAwarded: 0 }

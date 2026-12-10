@@ -71,6 +71,7 @@ export interface Env extends AuthEnv, EnergyEnv, PowerupEnv, AdRewardsEnv, Objec
   readonly RETIRED_FRAMES_BUILD?: string;
   readonly GUEST_NICKNAME_LOCK_MIN_BUILD?: string;
   readonly LEADERBOARD_PAIR_WIN_CAP?: string;
+  readonly PHOTO_AUTO_BLOCK_REPORTS?: string;
 }
 
 function parseClientBuild(request: Request): number {
@@ -142,7 +143,14 @@ export default {
 
       try {
         const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
-        const profile = await profileStub.getProfile(uid, clientBuild, auth.isGuest);
+        const profile = await profileStub.getProfile(
+          uid,
+          clientBuild,
+          auth.isGuest,
+          Date.now(),
+          auth.pictureUrl,
+          true
+        );
         const serverNowMs = Date.now();
         const energyState = await profileStub.getEnergyState(uid, serverNowMs);
         return new Response(
@@ -520,6 +528,85 @@ export default {
           } catch (lbErr) {
             console.error('Leaderboard updateAvatar failed:', lbErr);
           }
+        }
+
+        return new Response(JSON.stringify(res), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Google fotoğrafı tercihi ve bilgilendirme rotası: POST /me/photo-setting
+    if (request.method === 'POST' && pathname === '/me/photo-setting') {
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      let body: { enabled?: unknown; noticeSeen?: unknown };
+      try {
+        body = (await request.json()) as { enabled?: unknown; noticeSeen?: unknown };
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const hasEnabled = body?.enabled !== undefined;
+      const hasNoticeSeen = body?.noticeSeen !== undefined;
+      if (
+        (!hasEnabled && !hasNoticeSeen) ||
+        (hasEnabled && typeof body.enabled !== 'boolean') ||
+        (hasNoticeSeen && typeof body.noticeSeen !== 'boolean')
+      ) {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'enabled veya noticeSeen boolean olmalıdır' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.setPhotoSetting({
+          enabled: hasEnabled ? (body.enabled as boolean) : undefined,
+          noticeSeen: hasNoticeSeen ? (body.noticeSeen as boolean) : undefined,
+          uid: auth.uid,
+          isGuest: auth.isGuest,
+          tokenPictureUrl: auth.pictureUrl,
+        });
+
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({
+              error: 'guest_photo_unavailable',
+              message: 'Misafir hesaplarda Google fotoğrafı kullanılamaz',
+            }),
+            { status: 403, headers: jsonHeaders }
+          );
         }
 
         return new Response(JSON.stringify(res), {
@@ -1963,6 +2050,7 @@ export default {
             nickname: pubResult.profile.nickname,
             equippedFrame: pubResult.profile.equippedFrame,
             avatarId: pubResult.profile.avatarId,
+            photoUrl: pubResult.profile.photoUrl,
             stats: pubResult.profile.stats,
             isBlocked,
             blockId,
@@ -2188,7 +2276,7 @@ export default {
         );
       }
 
-      const validReasons = ['inappropriate_nickname', 'cheating', 'other'];
+      const validReasons = ['inappropriate_nickname', 'cheating', 'profile_photo', 'other'];
       if (typeof body?.reason !== 'string' || !validReasons.includes(body.reason)) {
         return new Response(
           JSON.stringify({ error: 'invalid_reason', message: 'Geçersiz bildirim sebebi' }),
@@ -2229,11 +2317,12 @@ export default {
           );
         }
 
+        const isPhotoReport = body.reason === 'profile_photo';
         const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
         const addRes = await reportStore.addReport({
           reporterUid: callerUid,
           reportedUid: targetUid,
-          matchId: `profile_${targetUid}`,
+          matchId: isPhotoReport ? `photo_${targetUid}` : `profile_${targetUid}`,
           reason: body.reason,
           reportedNickname: resolveDisplayName({
             nickname: pubResult.profile.nickname,
@@ -2261,6 +2350,17 @@ export default {
               }),
               { status: 429, headers: jsonHeaders }
             );
+          }
+        }
+
+        if (addRes.ok && isPhotoReport) {
+          const parsedThreshold = parseInt(env.PHOTO_AUTO_BLOCK_REPORTS ?? '3', 10);
+          const threshold =
+            Number.isFinite(parsedThreshold) && parsedThreshold > 0
+              ? parsedThreshold
+              : 3;
+          if ((addRes.distinctPhotoReporters ?? 0) >= threshold) {
+            await targetProfileStub.setPhotoBlocked(true);
           }
         }
 
@@ -2313,7 +2413,87 @@ export default {
       const reportedUid = url.searchParams.get('reportedUid') ?? undefined;
 
       const data = await reportStore.getReports({ limit, offset, reportedUid });
-      return new Response(JSON.stringify(data), {
+      let photoBlocked: boolean | undefined;
+      if (reportedUid && isValidUid(reportedUid) && env.USER_PROFILE) {
+        try {
+          const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(reportedUid));
+          const targetProfile = await targetStub.getProfile(reportedUid);
+          photoBlocked = targetProfile.photoBlocked;
+        } catch {}
+      }
+      return new Response(
+        JSON.stringify({
+          ...data,
+          ...(photoBlocked !== undefined ? { photoBlocked } : {}),
+        }),
+        {
+          status: 200,
+          headers: jsonHeaders,
+        }
+      );
+    }
+
+    // Yönetici Profil Fotoğrafı Gizleme: POST /admin/users/:uid/photo-block
+    const adminPhotoBlockMatch = pathname.match(/^\/admin\/users\/([^/]+)\/photo-block$/);
+    if (request.method === 'POST' && adminPhotoBlockMatch) {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      const targetUid = adminPhotoBlockMatch[1];
+      if (!isValidUid(targetUid)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_uid', message: 'Geçersiz kullanıcı kimliği' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      let body: { blocked?: unknown };
+      try {
+        body = (await request.json()) as { blocked?: unknown };
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (typeof body?.blocked !== 'boolean') {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'blocked alanı boolean olmalıdır' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (!env.USER_PROFILE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
+      const res = await targetStub.setPhotoBlocked(body.blocked);
+      if (!res.ok) {
+        if (res.error === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(
+          JSON.stringify({ error: 'not_found', message: 'Kullanıcı bulunamadı' }),
+          { status: 404, headers: jsonHeaders }
+        );
+      }
+
+      return new Response(JSON.stringify({ ok: true, photoBlocked: res.photoBlocked }), {
         status: 200,
         headers: jsonHeaders,
       });

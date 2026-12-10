@@ -840,13 +840,14 @@ describe('Leaderboard - ME Optimizasyonu, DO Top Önbelleği ve Eşdeğerlik', (
             reached_at,
             frame,
             avatar_id,
+            photo_url,
             ROW_NUMBER() OVER (
               ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
             ) as rank
           FROM week_wins
           WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
         )
-        SELECT rank, uid, nickname, wins, frame, avatar_id FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
+        SELECT rank, uid, nickname, wins, frame, avatar_id, photo_url FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
         weekKey
       )
       .toArray() as Array<{
@@ -856,6 +857,7 @@ describe('Leaderboard - ME Optimizasyonu, DO Top Önbelleği ve Eşdeğerlik', (
       wins: number;
       frame: string | null;
       avatar_id: string | null;
+      photo_url: string | null;
     }>;
 
     const top = topRows.map((r) => ({
@@ -866,6 +868,7 @@ describe('Leaderboard - ME Optimizasyonu, DO Top Önbelleği ve Eşdeğerlik', (
       isMe: callerUid ? r.uid === callerUid : false,
       frame: r.frame || 'classic',
       avatarId: r.avatar_id || 'm1',
+      photoUrl: r.photo_url || null,
     }));
 
     let me: { rank: number; wins: number } | null = null;

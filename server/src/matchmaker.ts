@@ -16,6 +16,7 @@ import {
 } from './protocol';
 import { resolveDisplayName } from './displayName';
 import { DEFAULT_AVATAR_ID, normalizeAvatarId } from './avatars';
+import { normalizeGooglePhotoUrl } from './photoUrl';
 import { isEnergyEnabledForUser, getEnergyCostPerMatch, getEnergyMax } from './energy';
 import type { Env } from './index';
 
@@ -32,6 +33,7 @@ export interface QueueEntry {
   readonly name: string;
   readonly frame?: string;
   readonly avatarId?: string;
+  readonly photoUrl?: string | null;
   readonly joinedAt: number;
   readonly blockedUids?: readonly string[];
   readonly supportsSoloTicket?: boolean;
@@ -39,8 +41,8 @@ export interface QueueEntry {
 }
 
 export interface CreateDirectMatchParams {
-  readonly p1: { uid: string; name: string; frame?: string; avatarId?: string };
-  readonly p2: { uid: string; name: string; frame?: string; avatarId?: string };
+  readonly p1: { uid: string; name: string; frame?: string; avatarId?: string; photoUrl?: string | null };
+  readonly p2: { uid: string; name: string; frame?: string; avatarId?: string; photoUrl?: string | null };
   readonly matchType: 'ranked' | 'friendly';
   readonly prevMatchId: string;
   readonly proposerUid: string;
@@ -50,8 +52,8 @@ export type CreateDirectMatchResult =
   | {
       readonly ok: true;
       readonly matchId: string;
-      readonly p1: { uid: string; name: string; frame?: string; avatarId?: string };
-      readonly p2: { uid: string; name: string; frame?: string; avatarId?: string };
+      readonly p1: { uid: string; name: string; frame?: string; avatarId?: string; photoUrl?: string | null };
+      readonly p2: { uid: string; name: string; frame?: string; avatarId?: string; photoUrl?: string | null };
       readonly matchType: 'ranked' | 'friendly';
       readonly isFriendly: boolean;
     }
@@ -134,6 +136,7 @@ export interface StoredFriendRoom {
   readonly hostName: string;
   readonly hostFrame?: string;
   readonly hostAvatarId?: string;
+  readonly hostPhotoUrl?: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
   status: 'waiting_for_guest' | 'matched' | 'expired';
@@ -141,6 +144,7 @@ export interface StoredFriendRoom {
   matchedOpponentName?: string;
   matchedOpponentFrame?: string;
   matchedOpponentAvatarId?: string;
+  matchedOpponentPhotoUrl?: string | null;
   matchedOpponentUid?: string;
 }
 
@@ -166,7 +170,7 @@ export class Matchmaker extends DurableObject<Env> {
   private friendRooms = new Map<string, StoredFriendRoom>();
   private matchedPendingByHostUid = new Map<
     string,
-    { matchId: string; opponentName: string; opponentFrame?: string; opponentAvatarId?: string; opponentUid?: string; expiresAt: number }
+    { matchId: string; opponentName: string; opponentFrame?: string; opponentAvatarId?: string; opponentPhotoUrl?: string | null; opponentUid?: string; expiresAt: number }
   >();
   private failedAttemptsByUid = new Map<string, RateLimitEntry>();
   private failedAttemptsByIp = new Map<string, IpRateLimitEntry>();
@@ -250,7 +254,12 @@ export class Matchmaker extends DurableObject<Env> {
       // Kullanıcının profil bilgilerini, enerji durumunu ve engel listesini çek
       // NOT: Kuyruktayken eklenen engelin o kuyruk oturumunda geçerli olmayabileceği kabul edilen bir sınırlamadır.
       let blockedUids: string[] = [];
-      let playerInfo = { name: parsed.name, frame: 'classic', avatarId: DEFAULT_AVATAR_ID as string };
+      let playerInfo: { name: string; frame: string; avatarId: string; photoUrl: string | null } = {
+        name: parsed.name,
+        frame: 'classic',
+        avatarId: DEFAULT_AVATAR_ID,
+        photoUrl: null,
+      };
       try {
         if (this.env.USER_PROFILE) {
           const profileStub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(uid));
@@ -289,6 +298,7 @@ export class Matchmaker extends DurableObject<Env> {
         name: playerInfo.name,
         frame: playerInfo.frame,
         avatarId: normalizeAvatarId(playerInfo.avatarId),
+        photoUrl: normalizeGooglePhotoUrl(playerInfo.photoUrl),
         joinedAt: now,
         blockedUids,
         ...(supportsSoloTicket ? { supportsSoloTicket: true, soloTicketDeadline } : {}),
@@ -420,6 +430,7 @@ export class Matchmaker extends DurableObject<Env> {
       hostName: hostInfo.name,
       hostFrame: hostInfo.frame,
       hostAvatarId: normalizeAvatarId(hostInfo.avatarId),
+      hostPhotoUrl: normalizeGooglePhotoUrl(hostInfo.photoUrl),
       createdAt: now,
       expiresAt,
       status: 'waiting_for_guest',
@@ -465,6 +476,9 @@ export class Matchmaker extends DurableObject<Env> {
             opponentName: pendingMatched.opponentName,
             opponentFrame: pendingMatched.opponentFrame || 'classic',
             opponentAvatarId: normalizeAvatarId(pendingMatched.opponentAvatarId),
+            ...(normalizeGooglePhotoUrl(pendingMatched.opponentPhotoUrl)
+              ? { opponentPhotoUrl: normalizeGooglePhotoUrl(pendingMatched.opponentPhotoUrl) }
+              : {}),
             ...(pendingMatched.opponentUid ? { opponentUid: pendingMatched.opponentUid } : {}),
             isFriendly: true,
           })
@@ -512,6 +526,9 @@ export class Matchmaker extends DurableObject<Env> {
             opponentName: room.matchedOpponentName,
             opponentFrame: room.matchedOpponentFrame || 'classic',
             opponentAvatarId: normalizeAvatarId(room.matchedOpponentAvatarId),
+            ...(normalizeGooglePhotoUrl(room.matchedOpponentPhotoUrl)
+              ? { opponentPhotoUrl: normalizeGooglePhotoUrl(room.matchedOpponentPhotoUrl) }
+              : {}),
             ...(room.matchedOpponentUid ? { opponentUid: room.matchedOpponentUid } : {}),
             isFriendly: true,
           })
@@ -659,8 +676,8 @@ export class Matchmaker extends DurableObject<Env> {
     const roomStub = this.env.MATCH_ROOM.get(this.env.MATCH_ROOM.idFromName(matchId));
     await roomStub.initMatch({
       matchId,
-      p1: { uid: room.hostUid, name: room.hostName, frame: room.hostFrame || 'classic', avatarId: normalizeAvatarId(room.hostAvatarId) },
-      p2: { uid, name: guestInfo.name, frame: guestInfo.frame || 'classic', avatarId: normalizeAvatarId(guestInfo.avatarId) },
+      p1: { uid: room.hostUid, name: room.hostName, frame: room.hostFrame || 'classic', avatarId: normalizeAvatarId(room.hostAvatarId), photoUrl: normalizeGooglePhotoUrl(room.hostPhotoUrl) },
+      p2: { uid, name: guestInfo.name, frame: guestInfo.frame || 'classic', avatarId: normalizeAvatarId(guestInfo.avatarId), photoUrl: normalizeGooglePhotoUrl(guestInfo.photoUrl) },
       questions: selectedQuestions,
       questionOrder,
       matchType: 'friendly',
@@ -671,6 +688,7 @@ export class Matchmaker extends DurableObject<Env> {
     room.matchedOpponentName = guestInfo.name;
     room.matchedOpponentFrame = guestInfo.frame;
     room.matchedOpponentAvatarId = normalizeAvatarId(guestInfo.avatarId);
+    room.matchedOpponentPhotoUrl = normalizeGooglePhotoUrl(guestInfo.photoUrl);
     room.matchedOpponentUid = uid;
 
     // Katılana matched mesajı gönder
@@ -682,6 +700,9 @@ export class Matchmaker extends DurableObject<Env> {
           opponentName: room.hostName,
           opponentFrame: room.hostFrame || 'classic',
           opponentAvatarId: normalizeAvatarId(room.hostAvatarId),
+          ...(normalizeGooglePhotoUrl(room.hostPhotoUrl)
+            ? { opponentPhotoUrl: normalizeGooglePhotoUrl(room.hostPhotoUrl) }
+            : {}),
           opponentUid: room.hostUid,
           isFriendly: true,
         })
@@ -700,6 +721,9 @@ export class Matchmaker extends DurableObject<Env> {
             opponentName: guestInfo.name,
             opponentFrame: guestInfo.frame || 'classic',
             opponentAvatarId: normalizeAvatarId(guestInfo.avatarId),
+            ...(normalizeGooglePhotoUrl(guestInfo.photoUrl)
+              ? { opponentPhotoUrl: normalizeGooglePhotoUrl(guestInfo.photoUrl) }
+              : {}),
             opponentUid: uid,
             isFriendly: true,
           })
@@ -715,6 +739,7 @@ export class Matchmaker extends DurableObject<Env> {
         opponentName: guestInfo.name,
         opponentFrame: guestInfo.frame || 'classic',
         opponentAvatarId: normalizeAvatarId(guestInfo.avatarId),
+        opponentPhotoUrl: normalizeGooglePhotoUrl(guestInfo.photoUrl),
         opponentUid: uid,
         expiresAt: Date.now() + 2 * 60 * 1000,
       });
@@ -856,8 +881,8 @@ export class Matchmaker extends DurableObject<Env> {
     try {
       await roomStub.initMatch({
         matchId,
-        p1: { uid: p1.uid, name: resolveDisplayName({ nickname: p1.name, uid: p1.uid }), frame: p1.frame || 'classic', avatarId: normalizeAvatarId(p1.avatarId) },
-        p2: { uid: p2.uid, name: resolveDisplayName({ nickname: p2.name, uid: p2.uid }), frame: p2.frame || 'classic', avatarId: normalizeAvatarId(p2.avatarId) },
+        p1: { uid: p1.uid, name: resolveDisplayName({ nickname: p1.name, uid: p1.uid }), frame: p1.frame || 'classic', avatarId: normalizeAvatarId(p1.avatarId), photoUrl: normalizeGooglePhotoUrl(p1.photoUrl) },
+        p2: { uid: p2.uid, name: resolveDisplayName({ nickname: p2.name, uid: p2.uid }), frame: p2.frame || 'classic', avatarId: normalizeAvatarId(p2.avatarId), photoUrl: normalizeGooglePhotoUrl(p2.photoUrl) },
         questions: selectedQuestions,
         questionOrder,
         matchType,
@@ -1225,7 +1250,7 @@ export class Matchmaker extends DurableObject<Env> {
   private async getPlayerInfo(
     uid: string,
     fallbackName?: string
-  ): Promise<{ name: string; frame: string; avatarId: string }> {
+  ): Promise<{ name: string; frame: string; avatarId: string; photoUrl: string | null }> {
     try {
       if (this.env.USER_PROFILE) {
         const profileStub = this.env.USER_PROFILE.get(
@@ -1240,7 +1265,8 @@ export class Matchmaker extends DurableObject<Env> {
           });
           const frame = profile.equippedFrame || 'classic';
           const avatarId = normalizeAvatarId(profile.avatarId);
-          return { name, frame, avatarId };
+          const photoUrl = normalizeGooglePhotoUrl(profile.photoUrl);
+          return { name, frame, avatarId, photoUrl };
         }
       }
     } catch {}
@@ -1251,6 +1277,7 @@ export class Matchmaker extends DurableObject<Env> {
       }),
       frame: 'classic',
       avatarId: DEFAULT_AVATAR_ID,
+      photoUrl: null,
     };
   }
 
@@ -1479,8 +1506,8 @@ export class Matchmaker extends DurableObject<Env> {
       try {
         await roomStub.initMatch({
           matchId,
-          p1: { uid: p1.uid, name: p1.name, frame: p1.frame || 'classic', avatarId: normalizeAvatarId(p1.avatarId) },
-          p2: { uid: p2.uid, name: p2.name, frame: p2.frame || 'classic', avatarId: normalizeAvatarId(p2.avatarId) },
+          p1: { uid: p1.uid, name: p1.name, frame: p1.frame || 'classic', avatarId: normalizeAvatarId(p1.avatarId), photoUrl: normalizeGooglePhotoUrl(p1.photoUrl) },
+          p2: { uid: p2.uid, name: p2.name, frame: p2.frame || 'classic', avatarId: normalizeAvatarId(p2.avatarId), photoUrl: normalizeGooglePhotoUrl(p2.photoUrl) },
           questions: selectedQuestions,
           questionOrder,
           energyChargedUids,
@@ -1522,6 +1549,9 @@ export class Matchmaker extends DurableObject<Env> {
         opponentName: p2.name,
         opponentFrame: p2.frame || 'classic',
         opponentAvatarId: normalizeAvatarId(p2.avatarId),
+        ...(normalizeGooglePhotoUrl(p2.photoUrl)
+          ? { opponentPhotoUrl: normalizeGooglePhotoUrl(p2.photoUrl) }
+          : {}),
         opponentUid: p2.uid,
         ...(firstQuestionData ? { firstQuestion: firstQuestionData } : {}),
         ...(p1EnergyData ? { energy: p1EnergyData, serverNowMs: nowMs } : {}),
@@ -1532,6 +1562,9 @@ export class Matchmaker extends DurableObject<Env> {
         opponentName: p1.name,
         opponentFrame: p1.frame || 'classic',
         opponentAvatarId: normalizeAvatarId(p1.avatarId),
+        ...(normalizeGooglePhotoUrl(p1.photoUrl)
+          ? { opponentPhotoUrl: normalizeGooglePhotoUrl(p1.photoUrl) }
+          : {}),
         opponentUid: p1.uid,
         ...(firstQuestionData ? { firstQuestion: firstQuestionData } : {}),
         ...(p2EnergyData ? { energy: p2EnergyData, serverNowMs: nowMs } : {}),

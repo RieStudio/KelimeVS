@@ -191,6 +191,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
         nickname: 'BobTheBuilder',
         equippedFrame: 'classic',
         avatarId: 'm1',
+        photoUrl: null,
         stats: {
           played: 1,
           won: 1,
@@ -215,6 +216,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
         'isBlocked',
         'isGuest',
         'nickname',
+        'photoUrl',
         'stats',
         'uid',
       ]);

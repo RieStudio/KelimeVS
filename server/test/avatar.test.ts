@@ -181,7 +181,12 @@ describe('Avatar Özelliği (Sunucu)', () => {
       );
       expect(res.status).toBe(200);
       const data = (await res.json()) as any;
-      expect(data).toEqual({ ok: true, avatarId: id });
+      expect(data).toEqual({
+        ok: true,
+        avatarId: id,
+        useGooglePhoto: false,
+        photoUrl: null,
+      });
     }
 
     const meRes = await worker.fetch(
@@ -243,7 +248,12 @@ describe('Avatar Özelliği (Sunucu)', () => {
     expect(profile.avatarId).toBe('m1');
 
     const setRes = await guestStub.setAvatar('f3', 'guest_1', 20, true);
-    expect(setRes).toEqual({ ok: true, avatarId: 'f3' });
+    expect(setRes).toEqual({
+      ok: true,
+      avatarId: 'f3',
+      useGooglePhoto: true,
+      photoUrl: null,
+    });
 
     const updated = await guestStub.getProfile('guest_1', 20, true);
     expect(updated.avatarId).toBe('f3');

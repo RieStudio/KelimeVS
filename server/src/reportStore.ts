@@ -152,9 +152,10 @@ export class ReportStore extends DurableObject<Env> {
   /**
    * Yeni bir oyuncu bildirimi kaydeder.
    *
-   * ÖNEMLİ KURAL: Bildirimler yalnızca inceleme içindir.
-   * Çok bildirim alan oyunculara burada veya sistemin başka bir yerinde
-   * otomatik yaptırım / otomatik engel UYGULANMAZ. İnceleme yönetici tarafından yapılır.
+   * ÖNEMLİ KURAL: Genel bildirimler (takma ad, hile vb.) yalnızca inceleme içindir;
+   * otomatik yaptırım uygulanmaz. Tek istisna `profile_photo` sebebidir: farklı
+   * kullanıcılardan gelen fotoğraf şikayeti sayısı eşiği aştığında çağrı yapan
+   * katman tarafından `photo_blocked = 1` otomatik uygulanabilir.
    */
   async addReport(params: {
     readonly reporterUid: string;
@@ -163,7 +164,10 @@ export class ReportStore extends DurableObject<Env> {
     readonly reason: string;
     readonly reportedNickname: string;
     readonly answers: readonly string[];
-  }): Promise<{ ok: true } | { ok: false; error: 'already_reported' | 'daily_limit_exceeded' }> {
+  }): Promise<
+    | { ok: true; distinctPhotoReporters?: number }
+    | { ok: false; error: 'already_reported' | 'daily_limit_exceeded' }
+  > {
     this.ensureSchema();
 
     // 1. Mükerrer bildirim kontrolü (aynı maç için tek bildirim)
@@ -215,6 +219,18 @@ export class ReportStore extends DurableObject<Env> {
     // 4. 90 günlük saklama temizliğini planla / fırsatçı temizle
     await this.pruneExpiredReports(nowMs);
     await this.schedulePruneAlarm(nowMs);
+
+    if (params.reason === 'profile_photo') {
+      const distinctRow = this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(DISTINCT reporter_uid) as cnt FROM reports WHERE reported_uid = ? AND reason = 'profile_photo'",
+          params.reportedUid
+        )
+        .toArray();
+      const distinctPhotoReporters =
+        distinctRow.length > 0 ? Number(distinctRow[0].cnt) : 0;
+      return { ok: true, distinctPhotoReporters };
+    }
 
     return { ok: true };
   }

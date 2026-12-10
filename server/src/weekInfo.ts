@@ -66,6 +66,7 @@ export interface LeaderboardSeedEntry {
   readonly reachedAt: number;
   readonly frame: string;
   readonly avatarId?: string;
+  readonly photoUrl?: string | null;
 }
 
 /**

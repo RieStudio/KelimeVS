@@ -130,7 +130,7 @@ describe('UserProfile.getPublicProfile & Block Info Methods', () => {
 
     // Anahtarları tam liste olarak doğrula (white-list)
     const profileKeys = Object.keys(res.profile).sort();
-    expect(profileKeys).toEqual(['achievements', 'avatarId', 'equippedFrame', 'isGuest', 'nickname', 'stats']);
+    expect(profileKeys).toEqual(['achievements', 'avatarId', 'equippedFrame', 'isGuest', 'nickname', 'photoUrl', 'stats']);
 
     const statsKeys = Object.keys(res.profile.stats).sort();
     expect(statsKeys).toEqual(['lost', 'played', 'winRate', 'won']);

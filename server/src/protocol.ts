@@ -65,6 +65,7 @@ export type MatchmakerServerMessage =
       readonly opponentName: string;
       readonly opponentFrame?: string;
       readonly opponentAvatarId?: string;
+      readonly opponentPhotoUrl?: string | null;
       readonly opponentUid?: string;
       readonly isFriendly?: boolean;
       readonly serverNowMs?: number;
@@ -121,6 +122,7 @@ export interface ClientStateMessage {
   readonly opponentName: string;
   readonly opponentFrame?: string;
   readonly opponentAvatarId?: string;
+  readonly opponentPhotoUrl?: string | null;
   readonly opponentConnected: boolean;
   readonly endedBy?: string;
   readonly winnerIsMe?: boolean;
@@ -161,6 +163,7 @@ export interface ClientFinalMessage {
   readonly opponentName?: string;
   readonly opponentFrame?: string;
   readonly opponentAvatarId?: string;
+  readonly opponentPhotoUrl?: string | null;
   readonly opponentUid?: string;
   readonly coinsAwarded?: number;
   readonly coins?: number;
@@ -205,6 +208,7 @@ export interface ClientMatchedMessage {
   readonly opponentName: string;
   readonly opponentFrame?: string;
   readonly opponentAvatarId?: string;
+  readonly opponentPhotoUrl?: string | null;
   readonly opponentUid?: string;
   readonly isFriendly?: boolean;
   readonly serverNowMs?: number;
@@ -244,6 +248,7 @@ export type UserServerMessage =
       readonly fromNickname: string;
       readonly fromFrame: string;
       readonly fromAvatarId?: string;
+      readonly fromPhotoUrl?: string | null;
       readonly type: 'friendly' | 'ranked';
       readonly origin: 'rematch' | 'profile';
       readonly expiresAtMs: number;

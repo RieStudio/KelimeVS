@@ -884,6 +884,10 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
   - `404 Not Found`: `{"error": "not_found", "message": "Kullanıcı bulunamadı"}` (UID hiç var olmamışsa veya `bot` / `bot_*` bot kimliğiyse)
   - `410 Gone`: `{"error": "deleted", "message": "Hesap silinmiş"}` (Hesap silinmişse / tombstone)
 
+#### Profil Üzerinden Oyuncu Bildirimi ve Fotoğraf Moderasyonu
+- `POST /users/:uid/report`: Profil üzerinden oyuncu bildirimi (`{ "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other" }`). `profile_photo` sebebinde `match_id` anahtarı `photo_<targetUid>` olarak saklanır (diğer sebeplerle çakışmaz) ve farklı kullanıcılardan gelen bildirim sayısı `PHOTO_AUTO_BLOCK_REPORTS` (varsayılan 3) eşiğine ulaştığında hedefin `photoBlocked` bayrağı otomatik `true` olur.
+- `POST /admin/users/:uid/photo-block` (Admin Token): Kullanıcının Google profil fotoğrafını yönetici kararıyla gizler veya açar (`{ "blocked": boolean }` -> `200 OK { "ok": true, "photoBlocked": boolean }`).
+
 #### Profil Üzerinden Oyuncu Engelleme: `POST /users/:uid/block`
 Hedef oyuncuyu istek yapan kullanıcının engellenenler listesine ekler.
 - **İdempotentlik:** Zaten engelliyse mevcut `blockId` ile `200 OK` döner.

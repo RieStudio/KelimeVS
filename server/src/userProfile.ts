@@ -18,6 +18,7 @@ import {
   normalizeAvatarId,
   type AvatarId,
 } from './avatars';
+import { normalizeGooglePhotoUrl } from './photoUrl';
 export { VALID_AVATAR_IDS, DEFAULT_AVATAR_ID, isValidAvatarId, normalizeAvatarId, type AvatarId };
 import {
   FRAME_CATALOG,
@@ -191,6 +192,7 @@ export interface PublicProfileData {
   readonly nickname: string;
   readonly equippedFrame: string;
   readonly avatarId: string;
+  readonly photoUrl: string | null;
   readonly stats: PublicProfileStats;
   readonly isGuest: boolean;
   readonly achievements: readonly UserAchievementItem[];
@@ -212,6 +214,11 @@ export interface UserProfileData {
   readonly createdAt: number;
   readonly equippedFrame: string;
   readonly avatarId: string;
+  readonly photoUrl: string | null;
+  readonly useGooglePhoto: boolean;
+  readonly photoBlocked: boolean;
+  readonly photoNoticeSeen: boolean;
+  readonly hasGooglePhoto: boolean;
   readonly isGuest?: boolean;
   readonly isSystemNickname?: boolean;
   readonly frameMigration?: FrameMigrationResult;
@@ -477,6 +484,10 @@ interface ProfileRow extends Record<string, string | number | null> {
   created_at: number;
   equipped_frame: string | null;
   avatar_id: string | null;
+  use_google_photo: number | null;
+  google_photo_url: string | null;
+  photo_blocked: number | null;
+  photo_notice_seen: number | null;
   energy: number | null;
   energy_updated_at: number | null;
   allow_match_requests: number | null;
@@ -690,6 +701,37 @@ export class UserProfile extends DurableObject<Env> {
         const msg = err instanceof Error ? err.message : String(err);
         if (!msg.includes('duplicate column name')) {
           throw err;
+        }
+      }
+    }
+
+    const profilePhotoCols: readonly { name: string; sql: string }[] = [
+      {
+        name: 'use_google_photo',
+        sql: 'ALTER TABLE profiles ADD COLUMN use_google_photo INTEGER NOT NULL DEFAULT 1',
+      },
+      {
+        name: 'google_photo_url',
+        sql: 'ALTER TABLE profiles ADD COLUMN google_photo_url TEXT',
+      },
+      {
+        name: 'photo_blocked',
+        sql: 'ALTER TABLE profiles ADD COLUMN photo_blocked INTEGER NOT NULL DEFAULT 0',
+      },
+      {
+        name: 'photo_notice_seen',
+        sql: 'ALTER TABLE profiles ADD COLUMN photo_notice_seen INTEGER NOT NULL DEFAULT 0',
+      },
+    ];
+    for (const col of profilePhotoCols) {
+      if (!profileCols.some((c) => c.name === col.name)) {
+        try {
+          this.ctx.storage.sql.exec(col.sql);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.includes('duplicate column name')) {
+            throw err;
+          }
         }
       }
     }
@@ -934,6 +976,7 @@ export class UserProfile extends DurableObject<Env> {
         from_nickname TEXT NOT NULL,
         from_frame TEXT NOT NULL,
         from_avatar_id TEXT NOT NULL DEFAULT 'm1',
+        from_photo_url TEXT,
         type TEXT NOT NULL,
         origin TEXT NOT NULL,
         match_id TEXT,
@@ -1023,6 +1066,18 @@ export class UserProfile extends DurableObject<Env> {
       try {
         this.ctx.storage.sql.exec(
           "ALTER TABLE incoming_requests ADD COLUMN from_avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+    if (!incomingReqCols.some((c) => c.name === 'from_photo_url')) {
+      try {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE incoming_requests ADD COLUMN from_photo_url TEXT'
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -1387,9 +1442,12 @@ export class UserProfile extends DurableObject<Env> {
       lost: number;
       equipped_frame: string | null;
       avatar_id: string | null;
+      use_google_photo: number | null;
+      google_photo_url: string | null;
+      photo_blocked: number | null;
       is_guest: number | null;
     }>(
-      'SELECT uid, nickname, played, won, lost, equipped_frame, avatar_id, is_guest FROM profiles LIMIT 1'
+      'SELECT uid, nickname, played, won, lost, equipped_frame, avatar_id, use_google_photo, google_photo_url, photo_blocked, is_guest FROM profiles LIMIT 1'
     );
     const rows = cursor.toArray();
 
@@ -1421,12 +1479,19 @@ export class UserProfile extends DurableObject<Env> {
       count: Number(r.count ?? 1),
     }));
 
+    const useGooglePhoto = (row.use_google_photo as number | undefined) !== 0;
+    const photoBlocked = (row.photo_blocked as number | undefined) === 1;
+    const normalizedGooglePhoto = normalizeGooglePhotoUrl(row.google_photo_url);
+    const photoUrl =
+      !isGuest && useGooglePhoto && !photoBlocked ? normalizedGooglePhoto : null;
+
     return {
       kind: 'ok',
       profile: {
         nickname,
         equippedFrame: (row.equipped_frame as string) || 'classic',
         avatarId: normalizeAvatarId(row.avatar_id),
+        photoUrl,
         stats: {
           played,
           won,
@@ -1446,7 +1511,9 @@ export class UserProfile extends DurableObject<Env> {
     uid?: string,
     clientBuild = 0,
     isGuest?: boolean,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    tokenPictureUrl?: string,
+    syncTokenPicture = false
   ): Promise<UserProfileData> {
     this.ensureSchema(nowMs);
 
@@ -1466,14 +1533,14 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     const cursor = this.ctx.storage.sql.exec<ProfileRow>(
-      'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
+      'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, use_google_photo, google_photo_url, photo_blocked, photo_notice_seen, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
     );
     let rows = cursor.toArray();
 
     if (rows.length > 0) {
       if (this.expireAbandonedTickets(nowMs, rows[0].uid)) {
         rows = this.ctx.storage.sql.exec<ProfileRow>(
-          'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
+          'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, use_google_photo, google_photo_url, photo_blocked, photo_notice_seen, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
         ).toArray();
       }
       const row = rows[0];
@@ -1521,6 +1588,43 @@ export class UserProfile extends DurableObject<Env> {
         }
       }
 
+      const useGooglePhoto = (row.use_google_photo as number | undefined) !== 0;
+      const photoBlocked = (row.photo_blocked as number | undefined) === 1;
+      const photoNoticeSeen = (row.photo_notice_seen as number | undefined) === 1;
+      let storedGooglePhotoUrl = normalizeGooglePhotoUrl(row.google_photo_url);
+      const prevEffectivePhotoUrl =
+        currentIsGuest === 0 && useGooglePhoto && !photoBlocked
+          ? storedGooglePhotoUrl
+          : null;
+
+      if (syncTokenPicture && currentIsGuest === 0) {
+        const normalizedTokenUrl = normalizeGooglePhotoUrl(tokenPictureUrl);
+        if (normalizedTokenUrl !== storedGooglePhotoUrl) {
+          this.ctx.storage.sql.exec(
+            'UPDATE profiles SET google_photo_url = ? WHERE uid = ?',
+            normalizedTokenUrl,
+            row.uid
+          );
+          storedGooglePhotoUrl = normalizedTokenUrl;
+        }
+      }
+
+      const effectivePhotoUrl =
+        currentIsGuest === 0 && useGooglePhoto && !photoBlocked
+          ? storedGooglePhotoUrl
+          : null;
+
+      if (effectivePhotoUrl !== prevEffectivePhotoUrl && this.env.LEADERBOARD) {
+        try {
+          const leaderboardStub = this.env.LEADERBOARD.get(
+            this.env.LEADERBOARD.idFromName('global')
+          );
+          await leaderboardStub.updatePhotoUrl(row.uid, effectivePhotoUrl);
+        } catch (lbErr) {
+          console.error('Leaderboard updatePhotoUrl failed during sync:', lbErr);
+        }
+      }
+
       const allowMatchRequests = (row.allow_match_requests as number | undefined) !== 0;
 
       const achRows = this.ctx.storage.sql
@@ -1547,6 +1651,11 @@ export class UserProfile extends DurableObject<Env> {
         createdAt: row.created_at,
         equippedFrame: (row.equipped_frame as string) || 'classic',
         avatarId: normalizeAvatarId(row.avatar_id),
+        photoUrl: effectivePhotoUrl,
+        useGooglePhoto,
+        photoBlocked,
+        photoNoticeSeen,
+        hasGooglePhoto: storedGooglePhotoUrl !== null,
         isGuest: currentIsGuest === 1,
         isSystemNickname: currentIsSystem === 1,
         allowMatchRequests,
@@ -1566,16 +1675,21 @@ export class UserProfile extends DurableObject<Env> {
     const initialIsGuest = isGuest === true ? 1 : 0;
     const initialNickname = isGuest === true ? generateGuestNickname(effectiveUid) : null;
     const initialIsSystem = isGuest === true ? 1 : 0;
+    const initialGooglePhotoUrl =
+      syncTokenPicture && initialIsGuest === 0
+        ? normalizeGooglePhotoUrl(tokenPictureUrl)
+        : null;
 
     this.runInTransaction(() => {
       this.ctx.storage.sql.exec(
-        `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
-         VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, ?, 0, ?, ?, 1, 0, 0, 1)`,
+        `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, use_google_photo, google_photo_url, photo_blocked, photo_notice_seen, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
+         VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, 1, ?, 0, 0, ?, 0, ?, ?, 1, 0, 0, 1)`,
         effectiveUid,
         initialNickname,
         initialCoins,
         nowMs,
         DEFAULT_AVATAR_ID,
+        initialGooglePhotoUrl,
         maxEnergy,
         initialIsGuest,
         initialIsSystem
@@ -1598,6 +1712,11 @@ export class UserProfile extends DurableObject<Env> {
       createdAt: nowMs,
       equippedFrame: 'classic',
       avatarId: DEFAULT_AVATAR_ID,
+      photoUrl: initialIsGuest === 0 ? initialGooglePhotoUrl : null,
+      useGooglePhoto: true,
+      photoBlocked: false,
+      photoNoticeSeen: false,
+      hasGooglePhoto: initialGooglePhotoUrl !== null,
       isGuest: initialIsGuest === 1,
       isSystemNickname: initialIsSystem === 1,
       allowMatchRequests: true,
@@ -3469,13 +3588,17 @@ export class UserProfile extends DurableObject<Env> {
 
   /**
    * Kullanıcının gömülü avatar kimliğini günceller (misafirler dahil tüm kullanıcılar).
+   * Misafir olmayan kullanıcı hazır avatar seçtiğinde Google fotoğrafı kullanımı kapanır (use_google_photo = 0).
    */
   async setAvatar(
     avatarId: unknown,
     uid?: string,
     clientBuild = 0,
     isGuest?: boolean
-  ): Promise<{ ok: true; avatarId: AvatarId } | { ok: false; error: 'invalid_avatar' }> {
+  ): Promise<
+    | { ok: true; avatarId: AvatarId; useGooglePhoto: boolean; photoUrl: null }
+    | { ok: false; error: 'invalid_avatar' }
+  > {
     this.ensureSchema();
 
     if (this.isDeleted()) {
@@ -3486,16 +3609,185 @@ export class UserProfile extends DurableObject<Env> {
       return { ok: false, error: 'invalid_avatar' };
     }
 
-    await this.getProfile(uid, clientBuild, isGuest);
+    const profile = await this.getProfile(uid, clientBuild, isGuest);
+    const isGuestUser = profile.isGuest === true;
 
-    this.ctx.storage.sql.exec(
-      'UPDATE profiles SET avatar_id = ?',
-      avatarId
-    );
+    if (isGuestUser) {
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET avatar_id = ?',
+        avatarId
+      );
+    } else {
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET avatar_id = ?, use_google_photo = 0',
+        avatarId
+      );
+      if (profile.photoUrl !== null && this.env.LEADERBOARD) {
+        try {
+          const leaderboardStub = this.env.LEADERBOARD.get(
+            this.env.LEADERBOARD.idFromName('global')
+          );
+          await leaderboardStub.updatePhotoUrl(profile.uid, null);
+        } catch (lbErr) {
+          console.error('Leaderboard updatePhotoUrl failed on setAvatar:', lbErr);
+        }
+      }
+    }
 
     return {
       ok: true,
       avatarId,
+      useGooglePhoto: isGuestUser ? profile.useGooglePhoto : false,
+      photoUrl: null,
+    };
+  }
+
+  /**
+   * Google fotoğrafı kullanım tercihini ve bilgilendirme durumunu günceller.
+   */
+  async setPhotoSetting(params: {
+    enabled?: boolean;
+    noticeSeen?: boolean;
+    uid?: string;
+    isGuest?: boolean;
+    tokenPictureUrl?: string;
+  }): Promise<
+    | {
+        ok: true;
+        useGooglePhoto: boolean;
+        photoNoticeSeen: boolean;
+        photoUrl: string | null;
+      }
+    | { ok: false; error: 'guest_photo_unavailable' }
+  > {
+    this.ensureSchema();
+
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    if (params.isGuest === true && params.enabled !== undefined) {
+      return { ok: false, error: 'guest_photo_unavailable' };
+    }
+
+    const profile = await this.getProfile(
+      params.uid,
+      0,
+      params.isGuest,
+      Date.now(),
+      params.tokenPictureUrl,
+      Boolean(params.tokenPictureUrl)
+    );
+
+    if (profile.isGuest && params.enabled !== undefined) {
+      return { ok: false, error: 'guest_photo_unavailable' };
+    }
+
+    const nextUseGooglePhoto =
+      params.enabled !== undefined ? params.enabled : profile.useGooglePhoto;
+    const nextNoticeSeen =
+      params.noticeSeen !== undefined ? params.noticeSeen : profile.photoNoticeSeen;
+
+    if (
+      nextUseGooglePhoto !== profile.useGooglePhoto ||
+      nextNoticeSeen !== profile.photoNoticeSeen
+    ) {
+      this.ctx.storage.sql.exec(
+        'UPDATE profiles SET use_google_photo = ?, photo_notice_seen = ? WHERE uid = ?',
+        nextUseGooglePhoto ? 1 : 0,
+        nextNoticeSeen ? 1 : 0,
+        profile.uid
+      );
+    }
+
+    const row = this.ctx.storage.sql
+      .exec<{ google_photo_url: string | null }>(
+        'SELECT google_photo_url FROM profiles WHERE uid = ? LIMIT 1',
+        profile.uid
+      )
+      .toArray()[0];
+    const storedGooglePhoto = normalizeGooglePhotoUrl(row?.google_photo_url);
+    const nextPhotoUrl =
+      !profile.isGuest && nextUseGooglePhoto && !profile.photoBlocked
+        ? storedGooglePhoto
+        : null;
+
+    if (nextPhotoUrl !== profile.photoUrl && this.env.LEADERBOARD) {
+      try {
+        const leaderboardStub = this.env.LEADERBOARD.get(
+          this.env.LEADERBOARD.idFromName('global')
+        );
+        await leaderboardStub.updatePhotoUrl(profile.uid, nextPhotoUrl);
+      } catch (lbErr) {
+        console.error('Leaderboard updatePhotoUrl failed on setPhotoSetting:', lbErr);
+      }
+    }
+
+    return {
+      ok: true,
+      useGooglePhoto: nextUseGooglePhoto,
+      photoNoticeSeen: nextNoticeSeen,
+      photoUrl: nextPhotoUrl,
+    };
+  }
+
+  /**
+   * Yönetici veya otomatik moderasyon tarafından profil fotoğrafı gizleme bayrağını günceller.
+   */
+  async setPhotoBlocked(
+    blocked: boolean
+  ): Promise<
+    | { ok: true; photoBlocked: boolean; photoUrl: string | null }
+    | { ok: false; error: 'not_found' | 'account_deleted' }
+  > {
+    this.ensureSchema();
+
+    if (this.isDeleted()) {
+      return { ok: false, error: 'account_deleted' };
+    }
+
+    const rows = this.ctx.storage.sql
+      .exec<{
+        uid: string;
+        is_guest: number | null;
+        use_google_photo: number | null;
+        google_photo_url: string | null;
+      }>(
+        'SELECT uid, is_guest, use_google_photo, google_photo_url FROM profiles LIMIT 1'
+      )
+      .toArray();
+    if (rows.length === 0) {
+      return { ok: false, error: 'not_found' };
+    }
+
+    const row = rows[0];
+    this.ctx.storage.sql.exec(
+      'UPDATE profiles SET photo_blocked = ? WHERE uid = ?',
+      blocked ? 1 : 0,
+      row.uid
+    );
+
+    const isGuest = (row.is_guest ?? 0) === 1;
+    const useGooglePhoto = (row.use_google_photo ?? 1) !== 0;
+    const storedGooglePhoto = normalizeGooglePhotoUrl(row.google_photo_url);
+    const effectivePhotoUrl =
+      !isGuest && useGooglePhoto && !blocked ? storedGooglePhoto : null;
+
+    if (this.env.LEADERBOARD) {
+      try {
+        const leaderboardStub = this.env.LEADERBOARD.get(
+          this.env.LEADERBOARD.idFromName('global')
+        );
+        await leaderboardStub.updatePhotoUrl(row.uid, effectivePhotoUrl);
+      } catch (lbErr) {
+        console.error('Leaderboard updatePhotoUrl failed on setPhotoBlocked:', lbErr);
+      }
+    }
+
+    return {
+      ok: true,
+      photoBlocked: blocked,
+      photoUrl: effectivePhotoUrl,
     };
   }
 
@@ -4370,16 +4662,19 @@ export class UserProfile extends DurableObject<Env> {
     opponentName: string;
     opponentFrame: string;
     opponentAvatarId?: string;
+    opponentPhotoUrl?: string | null;
     opponentUid: string;
     isFriendly: boolean;
   }): Promise<void> {
     this.ensureSchema();
+    const opponentPhotoUrl = normalizeGooglePhotoUrl(params.opponentPhotoUrl);
     this.broadcastToUser({
       t: 'matched',
       matchId: params.matchId,
       opponentName: params.opponentName,
       opponentFrame: params.opponentFrame,
       opponentAvatarId: normalizeAvatarId(params.opponentAvatarId),
+      ...(opponentPhotoUrl ? { opponentPhotoUrl } : {}),
       opponentUid: params.opponentUid,
       isFriendly: params.isFriendly,
     });
@@ -4390,6 +4685,7 @@ export class UserProfile extends DurableObject<Env> {
     opponentName: string;
     opponentFrame: string;
     opponentAvatarId?: string;
+    opponentPhotoUrl?: string | null;
     opponentUid: string;
     isFriendly: boolean;
     crossRequestId: string;
@@ -4399,12 +4695,14 @@ export class UserProfile extends DurableObject<Env> {
       "UPDATE outgoing_requests SET status = 'accepted' WHERE id = ?",
       params.crossRequestId
     );
+    const opponentPhotoUrl = normalizeGooglePhotoUrl(params.opponentPhotoUrl);
     this.broadcastToUser({
       t: 'matched',
       matchId: params.matchId,
       opponentName: params.opponentName,
       opponentFrame: params.opponentFrame,
       opponentAvatarId: normalizeAvatarId(params.opponentAvatarId),
+      ...(opponentPhotoUrl ? { opponentPhotoUrl } : {}),
       opponentUid: params.opponentUid,
       isFriendly: params.isFriendly,
     });
@@ -4834,6 +5132,7 @@ export class UserProfile extends DurableObject<Env> {
     });
     const senderFrame = myProfile.equippedFrame ?? 'classic';
     const senderAvatarId = normalizeAvatarId(myProfile.avatarId);
+    const senderPhotoUrl = normalizeGooglePhotoUrl(myProfile.photoUrl);
 
     // 10. Alıcı DO'suna ilet
     try {
@@ -4842,6 +5141,7 @@ export class UserProfile extends DurableObject<Env> {
         senderNickname,
         senderFrame,
         senderAvatarId,
+        senderPhotoUrl,
         type: matchType,
         origin,
         matchId,
@@ -4967,6 +5267,7 @@ export class UserProfile extends DurableObject<Env> {
     senderNickname: string;
     senderFrame: string;
     senderAvatarId?: string;
+    senderPhotoUrl?: string | null;
     type: 'friendly' | 'ranked';
     origin: 'rematch' | 'profile';
     matchId?: string;
@@ -5035,7 +5336,9 @@ export class UserProfile extends DurableObject<Env> {
       });
       const myFrame = myProfile.equippedFrame ?? 'classic';
       const myAvatarId = normalizeAvatarId(myProfile.avatarId);
+      const myPhotoUrl = normalizeGooglePhotoUrl(myProfile.photoUrl);
       const senderAvatarId = normalizeAvatarId(params.senderAvatarId);
+      const senderPhotoUrl = normalizeGooglePhotoUrl(params.senderPhotoUrl);
 
       if (this.env.MATCHMAKER) {
         const matchmaker = this.env.MATCHMAKER.get(
@@ -5047,12 +5350,14 @@ export class UserProfile extends DurableObject<Env> {
             name: params.senderNickname,
             frame: params.senderFrame,
             avatarId: senderAvatarId,
+            photoUrl: senderPhotoUrl,
           },
           p2: {
             uid: receiverUid,
             name: myNickname,
             frame: myFrame,
             avatarId: myAvatarId,
+            photoUrl: myPhotoUrl,
           },
           matchType: derivedType,
           prevMatchId: params.matchId ?? crossReq.match_id ?? '',
@@ -5066,6 +5371,7 @@ export class UserProfile extends DurableObject<Env> {
             opponentName: params.senderNickname,
             opponentFrame: params.senderFrame,
             opponentAvatarId: senderAvatarId,
+            ...(senderPhotoUrl ? { opponentPhotoUrl: senderPhotoUrl } : {}),
             opponentUid: params.senderUid,
             isFriendly: createRes.isFriendly,
           });
@@ -5079,6 +5385,7 @@ export class UserProfile extends DurableObject<Env> {
               opponentName: myNickname,
               opponentFrame: myFrame,
               opponentAvatarId: myAvatarId,
+              opponentPhotoUrl: myPhotoUrl,
               opponentUid: receiverUid,
               isFriendly: createRes.isFriendly,
             });
@@ -5109,14 +5416,16 @@ export class UserProfile extends DurableObject<Env> {
     const expiresAt = now + 45_000;
 
     const senderAvatarId = normalizeAvatarId(params.senderAvatarId);
+    const senderPhotoUrl = normalizeGooglePhotoUrl(params.senderPhotoUrl);
 
     this.ctx.storage.sql.exec(
-      "INSERT OR REPLACE INTO incoming_requests (id, from_uid, from_nickname, from_frame, from_avatar_id, type, origin, match_id, created_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+      "INSERT OR REPLACE INTO incoming_requests (id, from_uid, from_nickname, from_frame, from_avatar_id, from_photo_url, type, origin, match_id, created_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
       requestId,
       params.senderUid,
       params.senderNickname,
       params.senderFrame,
       senderAvatarId,
+      senderPhotoUrl,
       params.type,
       params.origin,
       params.matchId ?? null,
@@ -5133,6 +5442,7 @@ export class UserProfile extends DurableObject<Env> {
       fromNickname: params.senderNickname,
       fromFrame: params.senderFrame,
       fromAvatarId: senderAvatarId,
+      ...(senderPhotoUrl ? { fromPhotoUrl: senderPhotoUrl } : {}),
       type: params.type,
       origin: params.origin,
       expiresAtMs: expiresAt,
@@ -5252,7 +5562,9 @@ export class UserProfile extends DurableObject<Env> {
     });
     const myFrame = myProfile.equippedFrame ?? 'classic';
     const myAvatarId = normalizeAvatarId(myProfile.avatarId);
+    const myPhotoUrl = normalizeGooglePhotoUrl(myProfile.photoUrl);
     const senderAvatarId = normalizeAvatarId(senderInfo.avatarId);
+    const senderPhotoUrl = normalizeGooglePhotoUrl(senderInfo.photoUrl);
 
     if (!this.env.MATCHMAKER) {
       this.broadcastToUser({ t: 'match_request_error', code: 'unavailable' });
@@ -5265,8 +5577,8 @@ export class UserProfile extends DurableObject<Env> {
     let createRes;
     try {
       createRes = await matchmaker.createDirectMatch({
-        p1: { uid: senderInfo.uid, name: senderInfo.nickname, frame: senderInfo.frame, avatarId: senderAvatarId },
-        p2: { uid: receiverUid, name: myNickname, frame: myFrame, avatarId: myAvatarId },
+        p1: { uid: senderInfo.uid, name: senderInfo.nickname, frame: senderInfo.frame, avatarId: senderAvatarId, photoUrl: senderPhotoUrl },
+        p2: { uid: receiverUid, name: myNickname, frame: myFrame, avatarId: myAvatarId, photoUrl: myPhotoUrl },
         matchType: inc.type,
         prevMatchId: inc.match_id ?? '',
         proposerUid: senderInfo.uid,
@@ -5296,6 +5608,7 @@ export class UserProfile extends DurableObject<Env> {
         opponentName: senderInfo.nickname,
         opponentFrame: senderInfo.frame,
         opponentAvatarId: senderAvatarId,
+        ...(senderPhotoUrl ? { opponentPhotoUrl: senderPhotoUrl } : {}),
         opponentUid: senderInfo.uid,
         isFriendly: createRes.isFriendly,
       });
@@ -5306,6 +5619,7 @@ export class UserProfile extends DurableObject<Env> {
           opponentName: myNickname,
           opponentFrame: myFrame,
           opponentAvatarId: myAvatarId,
+          opponentPhotoUrl: myPhotoUrl,
           opponentUid: receiverUid,
           isFriendly: createRes.isFriendly,
         });
@@ -5362,7 +5676,7 @@ export class UserProfile extends DurableObject<Env> {
   ): Promise<{
     ok: boolean;
     reason?: string;
-    sender?: { uid: string; nickname: string; frame: string; avatarId: string };
+    sender?: { uid: string; nickname: string; frame: string; avatarId: string; photoUrl: string | null };
   }> {
     this.ensureSchema();
     if (this.isDeleted()) {
@@ -5441,6 +5755,7 @@ export class UserProfile extends DurableObject<Env> {
         }),
         frame: profile.equippedFrame ?? 'classic',
         avatarId: normalizeAvatarId(profile.avatarId),
+        photoUrl: normalizeGooglePhotoUrl(profile.photoUrl),
       },
     };
   }
@@ -5551,17 +5866,19 @@ export class UserProfile extends DurableObject<Env> {
         from_nickname: string;
         from_frame: string;
         from_avatar_id: string | null;
+        from_photo_url: string | null;
         type: 'friendly' | 'ranked';
         origin: 'rematch' | 'profile';
         expires_at: number;
       }>(
-        "SELECT id, from_uid, from_nickname, from_frame, from_avatar_id, type, origin, expires_at FROM incoming_requests WHERE status = 'pending' AND expires_at > ? LIMIT 1",
+        "SELECT id, from_uid, from_nickname, from_frame, from_avatar_id, from_photo_url, type, origin, expires_at FROM incoming_requests WHERE status = 'pending' AND expires_at > ? LIMIT 1",
         now
       )
       .toArray();
 
     if (incoming.length > 0) {
       const inc = incoming[0];
+      const fromPhotoUrl = normalizeGooglePhotoUrl(inc.from_photo_url);
       const msg: UserServerMessage = {
         t: 'match_request_received',
         id: inc.id,
@@ -5569,6 +5886,7 @@ export class UserProfile extends DurableObject<Env> {
         fromNickname: inc.from_nickname,
         fromFrame: inc.from_frame,
         fromAvatarId: normalizeAvatarId(inc.from_avatar_id),
+        ...(fromPhotoUrl ? { fromPhotoUrl } : {}),
         type: inc.type,
         origin: inc.origin,
         expiresAtMs: inc.expires_at,

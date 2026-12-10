@@ -99,12 +99,14 @@ interface JwtPayload {
     readonly identities?: Record<string, unknown>;
   };
   readonly provider_id?: string;
+  readonly picture?: string;
 }
 
 export interface AuthContext {
   readonly uid: string;
   readonly isGuest: boolean;
   readonly provider: string;
+  readonly pictureUrl?: string;
 }
 
 /**
@@ -319,11 +321,18 @@ export async function verifyAuth(
 
     const signInProvider = payload.firebase?.sign_in_provider ?? payload.provider_id ?? 'unknown';
     const isGuest = signInProvider === 'anonymous';
+    const pictureUrl =
+      !isGuest &&
+      signInProvider === 'google.com' &&
+      typeof payload.picture === 'string'
+        ? payload.picture
+        : undefined;
 
     return {
       uid: payload.sub,
       isGuest,
       provider: signInProvider,
+      ...(pictureUrl !== undefined ? { pictureUrl } : {}),
     };
   } catch {
     return null;

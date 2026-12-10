@@ -4,6 +4,7 @@ import type { Env } from './index';
 import { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry } from './weekInfo';
 import { resolveDisplayName } from './displayName';
 import { normalizeAvatarId } from './avatars';
+import { normalizeGooglePhotoUrl } from './photoUrl';
 
 export { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry };
 
@@ -19,6 +20,7 @@ export interface LeaderboardEntry {
   readonly isMe: boolean;
   readonly frame?: string;
   readonly avatarId?: string;
+  readonly photoUrl?: string | null;
 }
 
 export interface LeaderboardMe {
@@ -44,6 +46,7 @@ export interface RecordMatchResultParams {
   readonly skipPairWins?: boolean;
   readonly winnerFrame?: string;
   readonly winnerAvatarId?: string;
+  readonly winnerPhotoUrl?: string | null;
 }
 
 export interface RecordMatchResultResult {
@@ -59,6 +62,7 @@ interface CachedLeaderboardTopItem {
   readonly wins: number;
   readonly frame: string;
   readonly avatarId: string;
+  readonly photoUrl: string | null;
 }
 
 interface TopCacheEntry {
@@ -130,6 +134,20 @@ export class Leaderboard extends DurableObject<Env> {
       try {
         this.ctx.storage.sql.exec(
           "ALTER TABLE week_wins ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+
+    const hasPhotoUrlCol = weekWinsCols.some((c) => c.name === 'photo_url');
+    if (!hasPhotoUrlCol) {
+      try {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE week_wins ADD COLUMN photo_url TEXT'
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -229,22 +247,25 @@ export class Leaderboard extends DurableObject<Env> {
       : undefined;
     const winnerFrame = params.winnerFrame?.trim() || 'classic';
     const winnerAvatarId = normalizeAvatarId(params.winnerAvatarId);
+    const winnerPhotoUrl = normalizeGooglePhotoUrl(params.winnerPhotoUrl);
     if (winnerNick && !isCapped && !isWinnerDeleted) {
       this.ctx.storage.sql.exec(
-        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id)
-         VALUES (?, ?, ?, 1, 0, ?, ?, ?)
+        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id, photo_url)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?, ?)
          ON CONFLICT(week_key, uid) DO UPDATE SET
            wins = wins + 1,
            nickname = excluded.nickname,
            reached_at = excluded.reached_at,
            frame = excluded.frame,
-           avatar_id = excluded.avatar_id`,
+           avatar_id = excluded.avatar_id,
+           photo_url = excluded.photo_url`,
         weekKey,
         params.winnerUid,
         winnerNick,
         nowMs,
         winnerFrame,
-        winnerAvatarId
+        winnerAvatarId,
+        winnerPhotoUrl
       );
     }
 
@@ -354,6 +375,21 @@ export class Leaderboard extends DurableObject<Env> {
   }
 
   /**
+   * Kullanıcının etkin Google fotoğrafı URL'si değiştiğinde mevcut tablodaki satırlarını günceller.
+   */
+  async updatePhotoUrl(uid: string, photoUrl: string | null): Promise<void> {
+    this.ensureSchema();
+    const normalized = normalizeGooglePhotoUrl(photoUrl);
+
+    this.ctx.storage.sql.exec(
+      'UPDATE week_wins SET photo_url = ? WHERE uid = ?',
+      normalized,
+      uid
+    );
+    this.invalidateTopCache();
+  }
+
+  /**
    * Yerel test için toplu sahte oyuncu verisi ekler.
    * Güvenlik: Yalnızca 'seed_' ile başlayan UID'leri kabul eder; gerçek kullanıcılara dokunmaz.
    */
@@ -380,20 +416,22 @@ export class Leaderboard extends DurableObject<Env> {
       }
       const frame = entry.frame.trim() || 'classic';
       const avatarId = normalizeAvatarId(entry.avatarId);
+      const photoUrl = normalizeGooglePhotoUrl(entry.photoUrl);
       const wins = Math.max(0, Math.floor(entry.wins));
       const losses = Math.max(0, Math.floor(entry.losses));
       const reachedAt = entry.reachedAt || atMs;
 
       this.ctx.storage.sql.exec(
-        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id, photo_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(week_key, uid) DO UPDATE SET
            nickname = excluded.nickname,
            wins = excluded.wins,
            losses = excluded.losses,
            reached_at = excluded.reached_at,
            frame = excluded.frame,
-           avatar_id = excluded.avatar_id`,
+           avatar_id = excluded.avatar_id,
+           photo_url = excluded.photo_url`,
         weekKey,
         entry.uid,
         nickname,
@@ -401,7 +439,8 @@ export class Leaderboard extends DurableObject<Env> {
         losses,
         reachedAt,
         frame,
-        avatarId
+        avatarId,
+        photoUrl
       );
       inserted++;
     }
@@ -488,6 +527,7 @@ export class Leaderboard extends DurableObject<Env> {
         wins: number;
         frame: string | null;
         avatar_id: string | null;
+        photo_url: string | null;
       }>(
         `WITH ranked AS (
           SELECT
@@ -498,13 +538,14 @@ export class Leaderboard extends DurableObject<Env> {
             reached_at,
             frame,
             avatar_id,
+            photo_url,
             ROW_NUMBER() OVER (
               ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
             ) as rank
           FROM week_wins
           WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
         )
-        SELECT rank, uid, nickname, wins, frame, avatar_id FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
+        SELECT rank, uid, nickname, wins, frame, avatar_id, photo_url FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
         weekKey
       );
 
@@ -519,6 +560,7 @@ export class Leaderboard extends DurableObject<Env> {
         wins: Number(r.wins),
         frame: r.frame || 'classic',
         avatarId: normalizeAvatarId(r.avatar_id),
+        photoUrl: normalizeGooglePhotoUrl(r.photo_url),
       }));
 
       this.topCache = {
@@ -536,6 +578,7 @@ export class Leaderboard extends DurableObject<Env> {
       isMe: callerUid ? item.uid === callerUid : false,
       frame: item.frame,
       avatarId: item.avatarId,
+      photoUrl: item.photoUrl,
     }));
 
     let me: LeaderboardMe | null = null;

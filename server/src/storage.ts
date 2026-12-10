@@ -17,6 +17,7 @@ import type {
   EnergyBreakdown,
 } from './protocol';
 import { normalizeAvatarId } from './avatars';
+import { normalizeGooglePhotoUrl } from './photoUrl';
 import { maskInappropriateText } from './engine/textMasker';
 
 export type { MatchState };
@@ -122,6 +123,7 @@ export function filterStateForPlayer(params: {
   readonly opponentName: string;
   readonly opponentFrame?: string;
   readonly opponentAvatarId?: string;
+  readonly opponentPhotoUrl?: string | null;
   readonly opponentConnected: boolean;
   readonly serverNowMs: number;
   readonly nextRoundAtMs?: number;
@@ -146,6 +148,7 @@ export function filterStateForPlayer(params: {
     opponentName,
     opponentFrame,
     opponentAvatarId,
+    opponentPhotoUrl,
     opponentConnected,
     serverNowMs,
     nextRoundAtMs,
@@ -216,6 +219,7 @@ export function filterStateForPlayer(params: {
     opponentName,
     ...(opponentFrame ? { opponentFrame } : {}),
     opponentAvatarId: normalizeAvatarId(opponentAvatarId),
+    ...(normalizeGooglePhotoUrl(opponentPhotoUrl) ? { opponentPhotoUrl: normalizeGooglePhotoUrl(opponentPhotoUrl) } : {}),
     opponentConnected,
     ...(state.endedBy ? { endedBy: state.endedBy } : {}),
     ...(state.winnerId ? { winnerIsMe: state.winnerId === playerUid } : {}),
@@ -234,6 +238,7 @@ export function buildFinalMessage(params: {
   readonly opponentName?: string;
   readonly opponentFrame?: string;
   readonly opponentAvatarId?: string;
+  readonly opponentPhotoUrl?: string | null;
   readonly coinsAwarded?: number;
   readonly coins?: number;
   readonly rewardBreakdown?: RewardBreakdown;
@@ -241,7 +246,7 @@ export function buildFinalMessage(params: {
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }): ClientFinalMessage {
-  const { state, playerUid, opponentUid, opponentName, opponentFrame, opponentAvatarId, coinsAwarded, coins, rewardBreakdown, energyBreakdown, rematchAvailable, unlockedAchievements } = params;
+  const { state, playerUid, opponentUid, opponentName, opponentFrame, opponentAvatarId, opponentPhotoUrl, coinsAwarded, coins, rewardBreakdown, energyBreakdown, rematchAvailable, unlockedAchievements } = params;
 
   const rounds: ClientRoundRecord[] = state.roundHistory.map((r) => ({
     questionId: r.questionId,
@@ -269,6 +274,7 @@ export function buildFinalMessage(params: {
     ...(opponentName ? { opponentName } : {}),
     ...(opponentFrame ? { opponentFrame } : {}),
     opponentAvatarId: normalizeAvatarId(opponentAvatarId),
+    ...(normalizeGooglePhotoUrl(opponentPhotoUrl) ? { opponentPhotoUrl: normalizeGooglePhotoUrl(opponentPhotoUrl) } : {}),
     ...(!isBot && opponentUid ? { opponentUid } : {}),
     ...(coinsAwarded !== undefined ? { coinsAwarded } : {}),
     ...(coins !== undefined ? { coins } : {}),
