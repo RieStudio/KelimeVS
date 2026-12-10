@@ -190,6 +190,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
         uid: 'target_bob',
         nickname: 'BobTheBuilder',
         equippedFrame: 'classic',
+        avatarId: 'm1',
         stats: {
           played: 1,
           won: 1,
@@ -208,6 +209,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
       // Hassas alanların OLMADIĞINI tam anahtar listesiyle assert et
       expect(Object.keys(data1).sort()).toEqual([
         'achievements',
+        'avatarId',
         'blockId',
         'equippedFrame',
         'isBlocked',

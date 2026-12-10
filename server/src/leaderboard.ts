@@ -3,6 +3,7 @@ import { ECONOMY_CONFIG_DEFAULTS, getEconomyConfig } from './economyConfig';
 import type { Env } from './index';
 import { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry } from './weekInfo';
 import { resolveDisplayName } from './displayName';
+import { normalizeAvatarId } from './avatars';
 
 export { getIstanbulWeekInfo, type IstanbulWeekInfo, type LeaderboardSeedEntry };
 
@@ -17,6 +18,7 @@ export interface LeaderboardEntry {
   readonly wins: number;
   readonly isMe: boolean;
   readonly frame?: string;
+  readonly avatarId?: string;
 }
 
 export interface LeaderboardMe {
@@ -41,6 +43,7 @@ export interface RecordMatchResultParams {
   readonly deletedUids?: readonly string[];
   readonly skipPairWins?: boolean;
   readonly winnerFrame?: string;
+  readonly winnerAvatarId?: string;
 }
 
 export interface RecordMatchResultResult {
@@ -55,6 +58,7 @@ interface CachedLeaderboardTopItem {
   readonly nickname: string;
   readonly wins: number;
   readonly frame: string;
+  readonly avatarId: string;
 }
 
 interface TopCacheEntry {
@@ -119,6 +123,20 @@ export class Leaderboard extends DurableObject<Env> {
       this.ctx.storage.sql.exec(
         "ALTER TABLE week_wins ADD COLUMN frame TEXT NOT NULL DEFAULT 'classic'"
       );
+    }
+
+    const hasAvatarIdCol = weekWinsCols.some((c) => c.name === 'avatar_id');
+    if (!hasAvatarIdCol) {
+      try {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE week_wins ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
     }
 
     this.initialized = true;
@@ -210,20 +228,23 @@ export class Leaderboard extends DurableObject<Env> {
         })
       : undefined;
     const winnerFrame = params.winnerFrame?.trim() || 'classic';
+    const winnerAvatarId = normalizeAvatarId(params.winnerAvatarId);
     if (winnerNick && !isCapped && !isWinnerDeleted) {
       this.ctx.storage.sql.exec(
-        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
-         VALUES (?, ?, ?, 1, 0, ?, ?)
+        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?)
          ON CONFLICT(week_key, uid) DO UPDATE SET
            wins = wins + 1,
            nickname = excluded.nickname,
            reached_at = excluded.reached_at,
-           frame = excluded.frame`,
+           frame = excluded.frame,
+           avatar_id = excluded.avatar_id`,
         weekKey,
         params.winnerUid,
         winnerNick,
         nowMs,
-        winnerFrame
+        winnerFrame,
+        winnerAvatarId
       );
     }
 
@@ -318,6 +339,21 @@ export class Leaderboard extends DurableObject<Env> {
   }
 
   /**
+   * Kullanıcının avatar kimliği değiştiğinde mevcut tablodaki satırlarını günceller.
+   */
+  async updateAvatar(uid: string, avatarId: string): Promise<void> {
+    this.ensureSchema();
+    const normalized = normalizeAvatarId(avatarId);
+
+    this.ctx.storage.sql.exec(
+      'UPDATE week_wins SET avatar_id = ? WHERE uid = ?',
+      normalized,
+      uid
+    );
+    this.invalidateTopCache();
+  }
+
+  /**
    * Yerel test için toplu sahte oyuncu verisi ekler.
    * Güvenlik: Yalnızca 'seed_' ile başlayan UID'leri kabul eder; gerçek kullanıcılara dokunmaz.
    */
@@ -343,26 +379,29 @@ export class Leaderboard extends DurableObject<Env> {
         continue;
       }
       const frame = entry.frame.trim() || 'classic';
+      const avatarId = normalizeAvatarId(entry.avatarId);
       const wins = Math.max(0, Math.floor(entry.wins));
       const losses = Math.max(0, Math.floor(entry.losses));
       const reachedAt = entry.reachedAt || atMs;
 
       this.ctx.storage.sql.exec(
-        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO week_wins (week_key, uid, nickname, wins, losses, reached_at, frame, avatar_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(week_key, uid) DO UPDATE SET
            nickname = excluded.nickname,
            wins = excluded.wins,
            losses = excluded.losses,
            reached_at = excluded.reached_at,
-           frame = excluded.frame`,
+           frame = excluded.frame,
+           avatar_id = excluded.avatar_id`,
         weekKey,
         entry.uid,
         nickname,
         wins,
         losses,
         reachedAt,
-        frame
+        frame,
+        avatarId
       );
       inserted++;
     }
@@ -448,6 +487,7 @@ export class Leaderboard extends DurableObject<Env> {
         nickname: string;
         wins: number;
         frame: string | null;
+        avatar_id: string | null;
       }>(
         `WITH ranked AS (
           SELECT
@@ -457,13 +497,14 @@ export class Leaderboard extends DurableObject<Env> {
             losses,
             reached_at,
             frame,
+            avatar_id,
             ROW_NUMBER() OVER (
               ORDER BY wins DESC, losses ASC, reached_at ASC, uid ASC
             ) as rank
           FROM week_wins
           WHERE week_key = ? AND wins > 0 AND nickname IS NOT NULL AND TRIM(nickname) != ''
         )
-        SELECT rank, uid, nickname, wins, frame FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
+        SELECT rank, uid, nickname, wins, frame, avatar_id FROM ranked ORDER BY rank ASC LIMIT ${LEADERBOARD_TOP_LIMIT}`,
         weekKey
       );
 
@@ -477,6 +518,7 @@ export class Leaderboard extends DurableObject<Env> {
         }),
         wins: Number(r.wins),
         frame: r.frame || 'classic',
+        avatarId: normalizeAvatarId(r.avatar_id),
       }));
 
       this.topCache = {
@@ -493,6 +535,7 @@ export class Leaderboard extends DurableObject<Env> {
       wins: item.wins,
       isMe: callerUid ? item.uid === callerUid : false,
       frame: item.frame,
+      avatarId: item.avatarId,
     }));
 
     let me: LeaderboardMe | null = null;

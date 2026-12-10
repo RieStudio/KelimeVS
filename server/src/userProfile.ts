@@ -12,6 +12,14 @@ import {
   parseUserClientMessage,
 } from './protocol';
 import {
+  VALID_AVATAR_IDS,
+  DEFAULT_AVATAR_ID,
+  isValidAvatarId,
+  normalizeAvatarId,
+  type AvatarId,
+} from './avatars';
+export { VALID_AVATAR_IDS, DEFAULT_AVATAR_ID, isValidAvatarId, normalizeAvatarId, type AvatarId };
+import {
   FRAME_CATALOG,
   getFrameCatalogItem,
   getMinClientBuildForFrame,
@@ -182,6 +190,7 @@ export interface PublicProfileStats {
 export interface PublicProfileData {
   readonly nickname: string;
   readonly equippedFrame: string;
+  readonly avatarId: string;
   readonly stats: PublicProfileStats;
   readonly isGuest: boolean;
   readonly achievements: readonly UserAchievementItem[];
@@ -202,6 +211,7 @@ export interface UserProfileData {
   readonly stats: UserStats;
   readonly createdAt: number;
   readonly equippedFrame: string;
+  readonly avatarId: string;
   readonly isGuest?: boolean;
   readonly isSystemNickname?: boolean;
   readonly frameMigration?: FrameMigrationResult;
@@ -466,6 +476,7 @@ interface ProfileRow extends Record<string, string | number | null> {
   correct_answers: number;
   created_at: number;
   equipped_frame: string | null;
+  avatar_id: string | null;
   energy: number | null;
   energy_updated_at: number | null;
   allow_match_requests: number | null;
@@ -667,6 +678,20 @@ export class UserProfile extends DurableObject<Env> {
       this.ctx.storage.sql.exec(
         "ALTER TABLE profiles ADD COLUMN equipped_frame TEXT NOT NULL DEFAULT 'classic'"
       );
+    }
+
+    const hasAvatarId = profileCols.some((c) => c.name === 'avatar_id');
+    if (!hasAvatarId) {
+      try {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE profiles ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
     }
 
     const hasEnergy = profileCols.some((c) => c.name === 'energy');
@@ -908,6 +933,7 @@ export class UserProfile extends DurableObject<Env> {
         from_uid TEXT NOT NULL,
         from_nickname TEXT NOT NULL,
         from_frame TEXT NOT NULL,
+        from_avatar_id TEXT NOT NULL DEFAULT 'm1',
         type TEXT NOT NULL,
         origin TEXT NOT NULL,
         match_id TEXT,
@@ -987,6 +1013,22 @@ export class UserProfile extends DurableObject<Env> {
         this.ctx.storage.sql.exec(
           'ALTER TABLE daily_progress ADD COLUMN energy_bought INTEGER NOT NULL DEFAULT 0'
         );
+      }
+    }
+
+    const incomingReqCols = this.ctx.storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(incoming_requests)')
+      .toArray();
+    if (!incomingReqCols.some((c) => c.name === 'from_avatar_id')) {
+      try {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE incoming_requests ADD COLUMN from_avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
       }
     }
 
@@ -1344,9 +1386,10 @@ export class UserProfile extends DurableObject<Env> {
       won: number;
       lost: number;
       equipped_frame: string | null;
+      avatar_id: string | null;
       is_guest: number | null;
     }>(
-      'SELECT uid, nickname, played, won, lost, equipped_frame, is_guest FROM profiles LIMIT 1'
+      'SELECT uid, nickname, played, won, lost, equipped_frame, avatar_id, is_guest FROM profiles LIMIT 1'
     );
     const rows = cursor.toArray();
 
@@ -1383,6 +1426,7 @@ export class UserProfile extends DurableObject<Env> {
       profile: {
         nickname,
         equippedFrame: (row.equipped_frame as string) || 'classic',
+        avatarId: normalizeAvatarId(row.avatar_id),
         stats: {
           played,
           won,
@@ -1422,14 +1466,14 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     const cursor = this.ctx.storage.sql.exec<ProfileRow>(
-      'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
+      'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
     );
     let rows = cursor.toArray();
 
     if (rows.length > 0) {
       if (this.expireAbandonedTickets(nowMs, rows[0].uid)) {
         rows = this.ctx.storage.sql.exec<ProfileRow>(
-          'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
+          'SELECT uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized FROM profiles LIMIT 1'
         ).toArray();
       }
       const row = rows[0];
@@ -1502,6 +1546,7 @@ export class UserProfile extends DurableObject<Env> {
         },
         createdAt: row.created_at,
         equippedFrame: (row.equipped_frame as string) || 'classic',
+        avatarId: normalizeAvatarId(row.avatar_id),
         isGuest: currentIsGuest === 1,
         isSystemNickname: currentIsSystem === 1,
         allowMatchRequests,
@@ -1524,12 +1569,13 @@ export class UserProfile extends DurableObject<Env> {
 
     this.runInTransaction(() => {
       this.ctx.storage.sql.exec(
-        `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
-         VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, 0, ?, ?, 1, 0, 0, 1)`,
+        `INSERT INTO profiles (uid, nickname, coins, played, won, lost, correct_answers, created_at, equipped_frame, avatar_id, energy, energy_updated_at, is_guest, is_system_nickname, allow_match_requests, current_streak, max_streak, achievements_initialized)
+         VALUES (?, ?, ?, 0, 0, 0, 0, ?, 'classic', ?, ?, 0, ?, ?, 1, 0, 0, 1)`,
         effectiveUid,
         initialNickname,
         initialCoins,
         nowMs,
+        DEFAULT_AVATAR_ID,
         maxEnergy,
         initialIsGuest,
         initialIsSystem
@@ -1551,6 +1597,7 @@ export class UserProfile extends DurableObject<Env> {
       stats: { played: 0, won: 0, lost: 0, correctAnswers: 0 },
       createdAt: nowMs,
       equippedFrame: 'classic',
+      avatarId: DEFAULT_AVATAR_ID,
       isGuest: initialIsGuest === 1,
       isSystemNickname: initialIsSystem === 1,
       allowMatchRequests: true,
@@ -3421,6 +3468,38 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   /**
+   * Kullanıcının gömülü avatar kimliğini günceller (misafirler dahil tüm kullanıcılar).
+   */
+  async setAvatar(
+    avatarId: unknown,
+    uid?: string,
+    clientBuild = 0,
+    isGuest?: boolean
+  ): Promise<{ ok: true; avatarId: AvatarId } | { ok: false; error: 'invalid_avatar' }> {
+    this.ensureSchema();
+
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    if (!isValidAvatarId(avatarId)) {
+      return { ok: false, error: 'invalid_avatar' };
+    }
+
+    await this.getProfile(uid, clientBuild, isGuest);
+
+    this.ctx.storage.sql.exec(
+      'UPDATE profiles SET avatar_id = ?',
+      avatarId
+    );
+
+    return {
+      ok: true,
+      avatarId,
+    };
+  }
+
+  /**
    * Kullanıcının güncel enerji durumunu hesaplar ve döndürür.
    * Tembel (lazy) yenilenme hesabı ile zaman geçişinde kazanılan enerjiyi veritabanına yansıtır.
    */
@@ -4290,6 +4369,7 @@ export class UserProfile extends DurableObject<Env> {
     matchId: string;
     opponentName: string;
     opponentFrame: string;
+    opponentAvatarId?: string;
     opponentUid: string;
     isFriendly: boolean;
   }): Promise<void> {
@@ -4299,6 +4379,7 @@ export class UserProfile extends DurableObject<Env> {
       matchId: params.matchId,
       opponentName: params.opponentName,
       opponentFrame: params.opponentFrame,
+      opponentAvatarId: normalizeAvatarId(params.opponentAvatarId),
       opponentUid: params.opponentUid,
       isFriendly: params.isFriendly,
     });
@@ -4308,6 +4389,7 @@ export class UserProfile extends DurableObject<Env> {
     matchId: string;
     opponentName: string;
     opponentFrame: string;
+    opponentAvatarId?: string;
     opponentUid: string;
     isFriendly: boolean;
     crossRequestId: string;
@@ -4322,6 +4404,7 @@ export class UserProfile extends DurableObject<Env> {
       matchId: params.matchId,
       opponentName: params.opponentName,
       opponentFrame: params.opponentFrame,
+      opponentAvatarId: normalizeAvatarId(params.opponentAvatarId),
       opponentUid: params.opponentUid,
       isFriendly: params.isFriendly,
     });
@@ -4750,6 +4833,7 @@ export class UserProfile extends DurableObject<Env> {
       isGuest: myProfile.isGuest,
     });
     const senderFrame = myProfile.equippedFrame ?? 'classic';
+    const senderAvatarId = normalizeAvatarId(myProfile.avatarId);
 
     // 10. Alıcı DO'suna ilet
     try {
@@ -4757,6 +4841,7 @@ export class UserProfile extends DurableObject<Env> {
         senderUid,
         senderNickname,
         senderFrame,
+        senderAvatarId,
         type: matchType,
         origin,
         matchId,
@@ -4881,6 +4966,7 @@ export class UserProfile extends DurableObject<Env> {
     senderUid: string;
     senderNickname: string;
     senderFrame: string;
+    senderAvatarId?: string;
     type: 'friendly' | 'ranked';
     origin: 'rematch' | 'profile';
     matchId?: string;
@@ -4948,6 +5034,8 @@ export class UserProfile extends DurableObject<Env> {
         isGuest: myProfile.isGuest,
       });
       const myFrame = myProfile.equippedFrame ?? 'classic';
+      const myAvatarId = normalizeAvatarId(myProfile.avatarId);
+      const senderAvatarId = normalizeAvatarId(params.senderAvatarId);
 
       if (this.env.MATCHMAKER) {
         const matchmaker = this.env.MATCHMAKER.get(
@@ -4958,11 +5046,13 @@ export class UserProfile extends DurableObject<Env> {
             uid: params.senderUid,
             name: params.senderNickname,
             frame: params.senderFrame,
+            avatarId: senderAvatarId,
           },
           p2: {
             uid: receiverUid,
             name: myNickname,
             frame: myFrame,
+            avatarId: myAvatarId,
           },
           matchType: derivedType,
           prevMatchId: params.matchId ?? crossReq.match_id ?? '',
@@ -4975,6 +5065,7 @@ export class UserProfile extends DurableObject<Env> {
             matchId: createRes.matchId,
             opponentName: params.senderNickname,
             opponentFrame: params.senderFrame,
+            opponentAvatarId: senderAvatarId,
             opponentUid: params.senderUid,
             isFriendly: createRes.isFriendly,
           });
@@ -4987,6 +5078,7 @@ export class UserProfile extends DurableObject<Env> {
               matchId: createRes.matchId,
               opponentName: myNickname,
               opponentFrame: myFrame,
+              opponentAvatarId: myAvatarId,
               opponentUid: receiverUid,
               isFriendly: createRes.isFriendly,
             });
@@ -5016,12 +5108,15 @@ export class UserProfile extends DurableObject<Env> {
     const requestId = crypto.randomUUID();
     const expiresAt = now + 45_000;
 
+    const senderAvatarId = normalizeAvatarId(params.senderAvatarId);
+
     this.ctx.storage.sql.exec(
-      "INSERT OR REPLACE INTO incoming_requests (id, from_uid, from_nickname, from_frame, type, origin, match_id, created_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+      "INSERT OR REPLACE INTO incoming_requests (id, from_uid, from_nickname, from_frame, from_avatar_id, type, origin, match_id, created_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
       requestId,
       params.senderUid,
       params.senderNickname,
       params.senderFrame,
+      senderAvatarId,
       params.type,
       params.origin,
       params.matchId ?? null,
@@ -5037,6 +5132,7 @@ export class UserProfile extends DurableObject<Env> {
       fromUid: params.senderUid,
       fromNickname: params.senderNickname,
       fromFrame: params.senderFrame,
+      fromAvatarId: senderAvatarId,
       type: params.type,
       origin: params.origin,
       expiresAtMs: expiresAt,
@@ -5155,6 +5251,8 @@ export class UserProfile extends DurableObject<Env> {
       isGuest: myProfile.isGuest,
     });
     const myFrame = myProfile.equippedFrame ?? 'classic';
+    const myAvatarId = normalizeAvatarId(myProfile.avatarId);
+    const senderAvatarId = normalizeAvatarId(senderInfo.avatarId);
 
     if (!this.env.MATCHMAKER) {
       this.broadcastToUser({ t: 'match_request_error', code: 'unavailable' });
@@ -5167,8 +5265,8 @@ export class UserProfile extends DurableObject<Env> {
     let createRes;
     try {
       createRes = await matchmaker.createDirectMatch({
-        p1: { uid: senderInfo.uid, name: senderInfo.nickname, frame: senderInfo.frame },
-        p2: { uid: receiverUid, name: myNickname, frame: myFrame },
+        p1: { uid: senderInfo.uid, name: senderInfo.nickname, frame: senderInfo.frame, avatarId: senderAvatarId },
+        p2: { uid: receiverUid, name: myNickname, frame: myFrame, avatarId: myAvatarId },
         matchType: inc.type,
         prevMatchId: inc.match_id ?? '',
         proposerUid: senderInfo.uid,
@@ -5197,6 +5295,7 @@ export class UserProfile extends DurableObject<Env> {
         matchId: createRes.matchId,
         opponentName: senderInfo.nickname,
         opponentFrame: senderInfo.frame,
+        opponentAvatarId: senderAvatarId,
         opponentUid: senderInfo.uid,
         isFriendly: createRes.isFriendly,
       });
@@ -5206,6 +5305,7 @@ export class UserProfile extends DurableObject<Env> {
           matchId: createRes.matchId,
           opponentName: myNickname,
           opponentFrame: myFrame,
+          opponentAvatarId: myAvatarId,
           opponentUid: receiverUid,
           isFriendly: createRes.isFriendly,
         });
@@ -5262,7 +5362,7 @@ export class UserProfile extends DurableObject<Env> {
   ): Promise<{
     ok: boolean;
     reason?: string;
-    sender?: { uid: string; nickname: string; frame: string };
+    sender?: { uid: string; nickname: string; frame: string; avatarId: string };
   }> {
     this.ensureSchema();
     if (this.isDeleted()) {
@@ -5340,6 +5440,7 @@ export class UserProfile extends DurableObject<Env> {
           isGuest: profile.isGuest,
         }),
         frame: profile.equippedFrame ?? 'classic',
+        avatarId: normalizeAvatarId(profile.avatarId),
       },
     };
   }
@@ -5449,11 +5550,12 @@ export class UserProfile extends DurableObject<Env> {
         from_uid: string;
         from_nickname: string;
         from_frame: string;
+        from_avatar_id: string | null;
         type: 'friendly' | 'ranked';
         origin: 'rematch' | 'profile';
         expires_at: number;
       }>(
-        "SELECT id, from_uid, from_nickname, from_frame, type, origin, expires_at FROM incoming_requests WHERE status = 'pending' AND expires_at > ? LIMIT 1",
+        "SELECT id, from_uid, from_nickname, from_frame, from_avatar_id, type, origin, expires_at FROM incoming_requests WHERE status = 'pending' AND expires_at > ? LIMIT 1",
         now
       )
       .toArray();
@@ -5466,6 +5568,7 @@ export class UserProfile extends DurableObject<Env> {
         fromUid: inc.from_uid,
         fromNickname: inc.from_nickname,
         fromFrame: inc.from_frame,
+        fromAvatarId: normalizeAvatarId(inc.from_avatar_id),
         type: inc.type,
         origin: inc.origin,
         expiresAtMs: inc.expires_at,

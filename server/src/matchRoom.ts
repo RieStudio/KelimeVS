@@ -35,6 +35,7 @@ import type { RewardBreakdown } from './matchReward';
 import { resolveDisplayName } from './displayName';
 import type { Env } from './index';
 import { getEconomyConfig } from './economyConfig';
+import { normalizeAvatarId } from './avatars';
 import {
   getExtraTimeConfig,
   getGiveAnswerConfig,
@@ -46,6 +47,7 @@ interface PlayerInfo {
   readonly uid: string;
   readonly name: string;
   readonly frame?: string;
+  readonly avatarId?: string;
 }
 
 export interface MatchRoomInitParams {
@@ -1317,12 +1319,18 @@ export class MatchRoom extends DurableObject<Env> {
         (this.data.leaderboardWinnerUid === this.data.p1.uid
           ? this.data.p1.frame
           : this.data.p2.frame) || 'classic';
+      const winnerAvatarId = normalizeAvatarId(
+        this.data.leaderboardWinnerUid === this.data.p1.uid
+          ? this.data.p1.avatarId
+          : this.data.p2.avatarId
+      );
 
       await leaderboardStub.recordMatchResult({
         matchId: this.data.matchId,
         winnerUid: this.data.leaderboardWinnerUid,
         winnerNickname: winnerNick ?? null,
         winnerFrame,
+        winnerAvatarId,
         loserUid: this.data.leaderboardLoserUid,
         loserNickname: loserNick ?? null,
         finishedAtMs: this.data.finishedAtMs,
@@ -2074,6 +2082,7 @@ export class MatchRoom extends DurableObject<Env> {
       opponentUid: opponent.uid,
       opponentName: opponent.name,
       opponentFrame: opponent.frame || 'classic',
+      opponentAvatarId: normalizeAvatarId(opponent.avatarId),
       opponentConnected,
       serverNowMs: Date.now(),
       nextRoundAtMs: this.data.schedule.nextRoundAtMs,
@@ -2118,6 +2127,7 @@ export class MatchRoom extends DurableObject<Env> {
       opponentUid: opponent.uid,
       opponentName: opponent.name,
       opponentFrame: opponent.frame || 'classic',
+      opponentAvatarId: normalizeAvatarId(opponent.avatarId),
       rematchAvailable,
       ...(isFriendly
         ? { coinsAwarded: 0 }

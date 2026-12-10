@@ -119,6 +119,7 @@ Eğer kullanıcının enerjisi yetersizse bilet üretilmez, enerji düşülmez v
   "matchId": "m_1728518400000_abc123",
   "opponentName": "Mehmet",
   "opponentFrame": "classic",
+  "opponentAvatarId": "m1",
   "opponentUid": "user_xyz789",
   "isFriendly": false
 }
@@ -210,6 +211,7 @@ Arkadaş düellosu da `/ws/matchmaking` WebSocket uç noktası üzerinden yönet
   "matchId": "m_1729452000000_abc123",
   "opponentName": "Zeynep",
   "opponentFrame": "mint",
+  "opponentAvatarId": "f1",
   "isFriendly": true
 }
 ```
@@ -326,6 +328,7 @@ Her hamle, tur geçişi veya durum değişikliğinde (veya `sync` istendiğinde)
   },
   "opponentName": "Mehmet",
   "opponentFrame": "classic",
+  "opponentAvatarId": "m1",
   "opponentConnected": true,
   "nextRoundAtMs": 1728518417000,
   "endedBy": "normal",
@@ -382,6 +385,7 @@ Maç sonuçlandığında her iki oyuncuya gönderilir. Maç detay ekranı ve ge�
   },
   "opponentName": "Mehmet",
   "opponentFrame": "classic",
+  "opponentAvatarId": "m1",
   "opponentUid": "user_xyz789",
   "winnerIsMe": true,
   "endedBy": "normal" | "forfeit",
@@ -555,6 +559,7 @@ Uygulama ön plandayken her kullanıcı kendi `UserProfile` Durable Object'ine b
   "fromUid": "user_sender_456",
   "fromNickname": "Ahmet",
   "fromFrame": "emerald",
+  "fromAvatarId": "m1",
   "type": "friendly" | "ranked",
   "origin": "rematch" | "profile",
   "expiresAtMs": 1728518445000
@@ -615,6 +620,7 @@ Uygulama ön plandayken her kullanıcı kendi `UserProfile` Durable Object'ine b
   "matchId": "m_new_match_uuid",
   "opponentName": "Mehmet",
   "opponentFrame": "classic",
+  "opponentAvatarId": "m1",
   "opponentUid": "user_target_123",
   "isFriendly": true
 }
@@ -721,7 +727,7 @@ Content-Type: application/json
 Tüm isteklerde `Authorization: Bearer <token>` başlığı zorunludur. Silinmiş hesaplar tüm uçlardan `410 Gone` alır.
 
 ### Profil ve Hesap
-- `GET /me`: Kullanıcı profilini (`uid`, `nickname`, `coins`, `stats`: `{ played, won, lost, correctAnswers }`, `currentStreak`, `maxStreak`, `achievements`: `[{ id, unlockedAt, count }]`, `createdAt`, `equippedFrame`, `energy`, `adRewards`, `dailyCalendar`, `isGuest`) döndürür. İstatistikler yalnızca ranked online maçları içerir (bot ve arkadaş düellosu sayılmaz). `winRate` sunucudan dönmez; istemcide `won / played` oranıyla hesaplanır. Mevcut kullanıcılarda doğru cevap sayacı güncelleme anından itibaren birikir.
+- `GET /me`: Kullanıcı profilini (`uid`, `nickname`, `coins`, `stats`: `{ played, won, lost, correctAnswers }`, `currentStreak`, `maxStreak`, `achievements`: `[{ id, unlockedAt, count }]`, `createdAt`, `equippedFrame`, `avatarId`, `energy`, `adRewards`, `dailyCalendar`, `isGuest`) döndürür. İstatistikler yalnızca ranked online maçları içerir (bot ve arkadaş düellosu sayılmaz). `winRate` sunucudan dönmez; istemcide `won / played` oranıyla hesaplanır. Mevcut kullanıcılarda doğru cevap sayacı güncelleme anından itibaren birikir.
   - **Ödüllü Reklam Kotası (`adRewards`):** Geriye uyumlu olarak `{ "enabled": true, "energy": { "remaining": 10, "cap": 10 }, "coins": { "remaining": 10, "cap": 10 }, "nextClaimAtMs": null, "energyAmount": 1, "coinsAmount": 15 }` alanını içerir. Miktarlar ve sınırlar sunucu yapılandırmasından (`wrangler.jsonc` vars) gelir.
   - **Başarımlar ve Seri Sayaçları:** Yanıtta kullanıcının bugüne kadar açtığı tüm başarımların listesi (`achievements`), güncel galibiyet serisi (`currentStreak`) ve ulaşılan en yüksek galibiyet serisi (`maxStreak`) yer alır. Her başarım öğesinde `count` alanı bulunur (varsayılan `1`). Seri başarımları (`streak_3`, `streak_5`, `streak_10`) tekrarlanabilirdir: `currentStreak` bir galibiyetle tam olarak `3`, `5` veya `10` olduğunda ilgili başarımın `count` değeri `+1` artar (ör. `4`’e çıkınca artmaz; seri sıfırlanıp yeniden `3`’e ulaşınca artar). İlk açılışta `unlockedAt` ve `match_id` kaydedilir ve maç sonu `unlockedAchievements` listesinde bildirim tetiklenir; tekrarlarda `unlockedAt` değişmez ve `unlockedAchievements` listesine eklenmez (bildirim yok). Eski kullanıcılar için ilk istekte sessiz backfill yapılır ve geçmiş sayaçlarına denk gelen başarımlar `count: 1` ile profile otomatik olarak işlenir.
   - **Misafir (Anonim) Kullanıcılar:** Token'daki `firebase.sign_in_provider === 'anonymous'` olduğunda sunucu `isGuest: true` işaretler ve kullanıcıya otomatik olarak deterministik `"M-" + 4 haneli rakam` (örn. `M-4821`, 1000..9999 aralığında) takma adı atar. Mevcut tüm misafir hesaplar ilk istekte tembelce bu ada çevrilir. Misafirlik bayrağı tek yönlüdür (`1 -> 0`); Google'a bağlanan hesap bir daha misafir olamaz.
@@ -753,6 +759,10 @@ Tüm isteklerde `Authorization: Bearer <token>` başlığı zorunludur. Silinmi�
   - Sahip olunmayan çerçeve için `400 item_not_owned` döner.
   - `clientBuild >= 11` istemcilerde emekli bir çerçeve kuşanılmaya çalışılırsa `400 item_retired` döner (`{ "error": "item_retired", "message": "Bu çerçeve emekliye ayrılmıştır ve artık kuşanılamaz" }`).
   - Başarılı kuşanmada liderlik tablosundaki çerçeveyi de günceller.
+- `POST /me/avatar`: Kullanıcının gömülü avatar kimliğini günceller (`{ "avatarId": "m1" }`). Misafirler dahil tüm kimliği doğrulanmış kullanıcılar çağırabilir.
+  - Geçerli değerler: `m1`, `m2`, `m3`, `m4`, `f1`, `f2`, `f3`, `f4` (varsayılan: `m1`).
+  - Whitelist dışı veya string olmayan değerlerde `400 invalid_avatar` (geçersiz JSON gövdesinde `400 bad_request`), silinmiş hesapta `410 account_deleted` döner.
+  - Başarılı yanıt (`200 OK`): `{ "ok": true, "avatarId": "m1" }`. Liderlik tablosundaki `avatarId` alanı da güncellenir.
 
 ### Ödüllü Reklamlar (Ad Rewards)
 - **Not:** Bu aşama istemci beyanı + sunucu günlük sınırı modelidir; AdMob Server-Side Verification (SSV) gerçek AdMob hesabı ile sonraki fazda eklenecektir. Ödül miktarları (`AD_REWARD_ENERGY_AMOUNT`, `AD_REWARD_COINS_AMOUNT`), günlük sınırlar (`AD_REWARD_ENERGY_DAILY_CAP`, `AD_REWARD_COINS_DAILY_CAP`) ve bekleme süresi (`AD_REWARD_MIN_INTERVAL_SECONDS`) sunucu yapılandırmasından gelir.
@@ -829,7 +839,7 @@ Tüm isteklerde `Authorization: Bearer <token>` başlığı zorunludur. Silinmi�
 - **Eski İstemci Uyumluluğu:** Liderlik tablosu (`GET /leaderboard`) ve maç mesajlarında (`opponentFrame` vb.) hiçbir filtreleme yapılmaz; yeni çerçeve kimlikleri doğrudan iletilir. Eski istemciler bilinmeyen kimliklerle karşılaştığında çökmeden `'classic'` (Klasik) çerçeveye güvenli bir şekilde geri düşer.
 
 ### Liderlik Tablosu
-- `GET /leaderboard`: Haftalık ilk 100 oyuncuyu ve istek yapanın sırasını döndürür. Her öğede `uid` (oyuncu kimliği), `nickname`, `wins`, `isMe` ve `frame` (varsayılan: `"classic"`) yer alır.
+- `GET /leaderboard`: Haftalık ilk 100 oyuncuyu ve istek yapanın sırasını döndürür. Her öğede `uid` (oyuncu kimliği), `nickname`, `wins`, `isMe`, `frame` (varsayılan: `"classic"`) ve `avatarId` (varsayılan: `"m1"`) yer alır.
 - `POST /admin/leaderboard/seed` (Yalnızca Yerel Geliştirme): Güncel hafta için toplu test oyuncusu ekler (`{ "entries": [...] }`). Canlı ortamda 403 Forbidden ile engellenmiştir.
 - `POST /admin/leaderboard/clear` (Yalnızca Yerel Geliştirme): Tablodaki `seed_` ön ekli test oyuncularını temizler. Gerçek kullanıcılara dokunmaz. Canlı ortamda 403 Forbidden ile engellenmiştir.
 
@@ -845,6 +855,7 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
     "uid": "target_user_uid",
     "nickname": "Sevbans",
     "equippedFrame": "classic",
+    "avatarId": "m1",
     "stats": {
       "played": 142,
       "won": 88,

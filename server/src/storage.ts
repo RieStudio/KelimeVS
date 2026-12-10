@@ -16,6 +16,7 @@ import type {
   ClientStateMessage,
   EnergyBreakdown,
 } from './protocol';
+import { normalizeAvatarId } from './avatars';
 import { maskInappropriateText } from './engine/textMasker';
 
 export type { MatchState };
@@ -120,6 +121,7 @@ export function filterStateForPlayer(params: {
   readonly opponentUid: string;
   readonly opponentName: string;
   readonly opponentFrame?: string;
+  readonly opponentAvatarId?: string;
   readonly opponentConnected: boolean;
   readonly serverNowMs: number;
   readonly nextRoundAtMs?: number;
@@ -143,6 +145,7 @@ export function filterStateForPlayer(params: {
     opponentUid,
     opponentName,
     opponentFrame,
+    opponentAvatarId,
     opponentConnected,
     serverNowMs,
     nextRoundAtMs,
@@ -212,6 +215,7 @@ export function filterStateForPlayer(params: {
     attempts: clientAttempts,
     opponentName,
     ...(opponentFrame ? { opponentFrame } : {}),
+    opponentAvatarId: normalizeAvatarId(opponentAvatarId),
     opponentConnected,
     ...(state.endedBy ? { endedBy: state.endedBy } : {}),
     ...(state.winnerId ? { winnerIsMe: state.winnerId === playerUid } : {}),
@@ -229,6 +233,7 @@ export function buildFinalMessage(params: {
   readonly opponentUid: string;
   readonly opponentName?: string;
   readonly opponentFrame?: string;
+  readonly opponentAvatarId?: string;
   readonly coinsAwarded?: number;
   readonly coins?: number;
   readonly rewardBreakdown?: RewardBreakdown;
@@ -236,7 +241,7 @@ export function buildFinalMessage(params: {
   readonly rematchAvailable?: boolean;
   readonly unlockedAchievements?: readonly string[];
 }): ClientFinalMessage {
-  const { state, playerUid, opponentUid, opponentName, opponentFrame, coinsAwarded, coins, rewardBreakdown, energyBreakdown, rematchAvailable, unlockedAchievements } = params;
+  const { state, playerUid, opponentUid, opponentName, opponentFrame, opponentAvatarId, coinsAwarded, coins, rewardBreakdown, energyBreakdown, rematchAvailable, unlockedAchievements } = params;
 
   const rounds: ClientRoundRecord[] = state.roundHistory.map((r) => ({
     questionId: r.questionId,
@@ -263,6 +268,7 @@ export function buildFinalMessage(params: {
     endedBy: state.endedBy ?? 'normal',
     ...(opponentName ? { opponentName } : {}),
     ...(opponentFrame ? { opponentFrame } : {}),
+    opponentAvatarId: normalizeAvatarId(opponentAvatarId),
     ...(!isBot && opponentUid ? { opponentUid } : {}),
     ...(coinsAwarded !== undefined ? { coinsAwarded } : {}),
     ...(coins !== undefined ? { coins } : {}),

@@ -21,6 +21,7 @@ import { Matchmaker } from './matchmaker';
 import { MatchRoom } from './matchRoom';
 import { UserProfile, GUEST_NICKNAME_LOCK_MIN_BUILD, getGuestNicknameLockMinBuild, getNicknameCooldownMessage } from './userProfile';
 import { resolveDisplayName } from './displayName';
+import { isValidAvatarId } from './avatars';
 import { Leaderboard, type LeaderboardSeedEntry } from './leaderboard';
 import { getEconomyConfig, toPublicEconomyConfig } from './economyConfig';
 import { ReportStore } from './reportStore';
@@ -451,6 +452,81 @@ export default {
         });
       } catch (err) {
         console.error('PUT /me/frame error:', err);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Avatar seçme rotası: POST /me/avatar (misafirler dahil tüm kimliği doğrulanmış kullanıcılar)
+    if (request.method === 'POST' && pathname === '/me/avatar') {
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      let body: { avatarId?: unknown };
+      try {
+        body = (await request.json()) as { avatarId?: unknown };
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const rawAvatarId = body?.avatarId;
+      if (!isValidAvatarId(rawAvatarId)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_avatar', message: 'Geçersiz avatar kimliği' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const clientBuild = parseClientBuild(request);
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.setAvatar(rawAvatarId, auth.uid, clientBuild, auth.isGuest);
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({ error: 'invalid_avatar', message: 'Geçersiz avatar kimliği' }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+
+        if (env.LEADERBOARD) {
+          try {
+            const leaderboardStub = env.LEADERBOARD.get(env.LEADERBOARD.idFromName('global'));
+            await leaderboardStub.updateAvatar(auth.uid, res.avatarId);
+          } catch (lbErr) {
+            console.error('Leaderboard updateAvatar failed:', lbErr);
+          }
+        }
+
+        return new Response(JSON.stringify(res), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg === 'account_deleted') {
           return new Response(
@@ -1886,6 +1962,7 @@ export default {
             uid: targetUid,
             nickname: pubResult.profile.nickname,
             equippedFrame: pubResult.profile.equippedFrame,
+            avatarId: pubResult.profile.avatarId,
             stats: pubResult.profile.stats,
             isBlocked,
             blockId,
