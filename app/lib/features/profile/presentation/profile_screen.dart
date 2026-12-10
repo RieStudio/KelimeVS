@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +26,7 @@ import '../application/public_profile_provider.dart';
 import '../data/profile_api_client.dart';
 import '../domain/nickname_validator.dart';
 import 'blocked_users_screen.dart';
+import 'widgets/avatar_picker_bottom_sheet.dart';
 
 /// Faz 5.1 & 5.2: Profil Ekranı
 ///
@@ -51,6 +54,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       });
     } catch (_) {
       // Test ortamında WidgetsBinding başlatılmamış olabilir.
+    }
+  }
+
+  void _showAvatarPicker(BuildContext context, String currentAvatarId) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AvatarPickerBottomSheet(
+        selectedAvatarId: currentAvatarId,
+        onSelect: (selectedId) {
+          unawaited(_applySelectedAvatar(selectedId, messenger));
+        },
+      ),
+    );
+  }
+
+  Future<void> _applySelectedAvatar(
+    String selectedId,
+    ScaffoldMessengerState? messenger,
+  ) async {
+    final res = await ref.read(profileProvider.notifier).setAvatar(selectedId);
+    if (res is AvatarUpdateInvalid || res is AvatarUpdateNetworkError) {
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.avatarUpdateError,
+            style: AppTextStyles.secondaryText.copyWith(color: AppColors.card),
+          ),
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -446,15 +484,57 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                     const SizedBox(height: AppDimens.space24),
 
-                    // Büyük Avatar
+                    // Büyük Avatar (Dokunulabilir + Düzenle Rozeti)
                     Center(
-                      child: PlayerAvatar.selfHome(
-                        name: nickname,
-                        frame: profile.equippedFrame,
-                        avatarId: profile.avatarId,
-                        size: 88,
-                        borderWidth: AppDimens.borderThick,
-                        includeFramePadding: true,
+                      child: Semantics(
+                        button: true,
+                        label: AppStrings.changeAvatarSemantics,
+                        child: GestureDetector(
+                          key: const Key('profile_avatar_edit_button'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () =>
+                              _showAvatarPicker(context, profile.avatarId),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            alignment: Alignment.center,
+                            children: [
+                              PlayerAvatar.selfHome(
+                                name: nickname,
+                                frame: profile.equippedFrame,
+                                avatarId: profile.avatarId,
+                                size: 88,
+                                borderWidth: AppDimens.borderThick,
+                                includeFramePadding: true,
+                              ),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    key: const Key('profile_avatar_edit_badge'),
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: AppColors.card,
+                                      border: Border.all(
+                                        color: AppColors.ink,
+                                        width: 2.0,
+                                      ),
+                                    ),
+                                    child: const Center(
+                                      child: AppIcon(
+                                        AppIcons.edit,
+                                        size: 14,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(height: AppDimens.space16),

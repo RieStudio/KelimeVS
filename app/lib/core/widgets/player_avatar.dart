@@ -120,11 +120,14 @@ class PlayerAvatar extends StatelessWidget {
     final isUnknown = variant == PlayerAvatarVariant.unknown;
     final visualDef = isUnknown ? null : VisualFrameRegistry.getDefinition(frame);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final effectiveAvatarId = AvatarIds.normalize(avatarId);
 
     Widget buildAvatarInner(double diameter) {
       final imageCacheW = (diameter * dpr).round().clamp(1, 1024);
-      return ClipOval(
+      final imageWidget = ClipOval(
+        key: ValueKey<String>(effectiveAvatarId),
         child: Image.asset(
           AvatarIds.assetPath(effectiveAvatarId),
           width: diameter,
@@ -146,6 +149,15 @@ class PlayerAvatar extends StatelessWidget {
             );
           },
         ),
+      );
+      if (disableAnimations) {
+        return imageWidget;
+      }
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        child: imageWidget,
       );
     }
 

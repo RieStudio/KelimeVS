@@ -326,6 +326,9 @@ class ProfileNotifier extends Notifier<ProfileState> {
   bool? _pendingAllowMatchRequests;
   bool _isUpdatingAllowMatchRequests = false;
   Completer<bool>? _settingsCompleter;
+  int _avatarRequestSeq = 0;
+  Future<void>? _avatarInFlight;
+  String? _avatarRollbackId;
 
   @visibleForTesting
   void simulateSyncStateForTesting({
@@ -815,33 +818,61 @@ class ProfileNotifier extends Notifier<ProfileState> {
     state = state.copyWith(equippedFrame: frame);
   }
 
-  /// Oyuncu avatarını iyimser olarak günceller; sunucu hata verirse geri alır ve hatayı state'e yazar.
+  /// Oyuncu avatarını iyimser olarak günceller; hızlı ardışık dokunmalarda son seçim
+  /// kazanır, eş zamanlı istek çakışmaz ve sunucu hata verirse ilk başlangıç değerine geri döner.
   Future<AvatarUpdateResult> setAvatar(String avatarId) async {
     if (!AvatarIds.isValid(avatarId)) {
       return const AvatarUpdateInvalid();
     }
 
-    final previousAvatarId = state.avatarId;
+    if (_avatarInFlight == null) {
+      _avatarRollbackId = state.avatarId;
+    }
+    final int reqSeq = ++_avatarRequestSeq;
     final repo = ref.read(profileRepositoryProvider);
     final apiClient = ref.read(profileApiClientProvider);
 
     state = state.copyWith(avatarId: avatarId, clearSyncError: true);
 
-    final res = await apiClient.setAvatar(avatarId);
-    if (!ref.mounted) return res;
-
-    if (res is AvatarUpdateSuccess) {
-      final confirmedId = AvatarIds.normalize(res.avatarId);
-      await repo.setAvatarId(confirmedId);
-      if (ref.mounted) {
-        state = state.copyWith(avatarId: confirmedId, clearSyncError: true);
-      }
-    } else if (res is AvatarUpdateInvalid) {
-      state = state.copyWith(avatarId: previousAvatarId, syncError: res.message);
-    } else if (res is AvatarUpdateNetworkError) {
-      state = state.copyWith(avatarId: previousAvatarId, syncError: res.message);
+    while (_avatarInFlight != null) {
+      await _avatarInFlight;
+      if (!ref.mounted) return const AvatarUpdateNetworkError();
     }
-    return res;
+
+    if (reqSeq != _avatarRequestSeq) {
+      return AvatarUpdateSuccess(state.avatarId);
+    }
+
+    final completer = Completer<void>();
+    _avatarInFlight = completer.future;
+    try {
+      final res = await apiClient.setAvatar(avatarId);
+      if (!ref.mounted) return res;
+
+      if (reqSeq != _avatarRequestSeq) {
+        return AvatarUpdateSuccess(state.avatarId);
+      }
+
+      if (res is AvatarUpdateSuccess) {
+        final confirmedId = AvatarIds.normalize(res.avatarId);
+        await repo.setAvatarId(confirmedId);
+        if (ref.mounted && reqSeq == _avatarRequestSeq) {
+          state = state.copyWith(avatarId: confirmedId, clearSyncError: true);
+        }
+      } else if (res is AvatarUpdateInvalid) {
+        final rollback = _avatarRollbackId ?? AvatarIds.defaultId;
+        state = state.copyWith(avatarId: rollback, syncError: res.message);
+      } else if (res is AvatarUpdateNetworkError) {
+        final rollback = _avatarRollbackId ?? AvatarIds.defaultId;
+        state = state.copyWith(avatarId: rollback, syncError: res.message);
+      }
+      return res;
+    } finally {
+      if (identical(_avatarInFlight, completer.future)) {
+        _avatarInFlight = null;
+      }
+      completer.complete();
+    }
   }
 
   Future<void> clearNickname() async {

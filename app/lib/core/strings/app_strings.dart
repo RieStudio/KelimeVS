@@ -737,6 +737,12 @@ abstract final class AppStrings {
     return '$frameName çerçeveli avatar';
   }
 
+  // Avatar Seçici
+  static const String avatarPickerTitle = 'Avatarını seç';
+  static const String changeAvatarSemantics = 'Avatarını değiştir';
+  static const String avatarUpdateError = 'Avatar değiştirilemedi, tekrar dene';
+  static String avatarOptionSemantics(String avatarId) => 'Avatar $avatarId';
+
   // Mağaza Sekmeleri & Enerji Sistemi (DESIGN.md 9a & 9b)
   static const String tabCoins = 'Jeton';
   static const String tabEnergy = 'Enerji';
