@@ -2499,6 +2499,139 @@ export default {
       });
     }
 
+    // Yönetici Fotoğraf Şikayetleri Listesi: GET /admin/photo-reports
+    if (request.method === 'GET' && pathname === '/admin/photo-reports') {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      const rawLimit = parseInt(url.searchParams.get('limit') ?? '50', 10);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(200, Math.max(1, rawLimit))
+        : 50;
+
+      const blockedParam = url.searchParams.get('blocked') ?? 'all';
+      if (blockedParam !== 'all' && blockedParam !== 'true' && blockedParam !== 'false') {
+        return new Response(
+          JSON.stringify({
+            error: 'bad_request',
+            message: 'blocked parametresi all, true veya false olmalıdır',
+          }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (!env.REPORT_STORE || !env.USER_PROFILE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const aggregates = (await reportStore.getPhotoReportSummaries()).filter((agg) =>
+        isValidUid(agg.uid)
+      );
+
+      interface AdminPhotoReportItem {
+        uid: string;
+        nickname: string | null;
+        photoUrl: string | null;
+        useGooglePhoto: boolean;
+        photoBlocked: boolean;
+        reportCount: number;
+        lastReportedAtMs: number;
+      }
+
+      const matched: AdminPhotoReportItem[] = [];
+      for (let i = 0; i < aggregates.length; i += limit) {
+        const chunk = aggregates.slice(i, i + limit);
+        const resolved = await Promise.all(
+          chunk.map(async (agg): Promise<AdminPhotoReportItem | null> => {
+            try {
+              const targetStub = env.USER_PROFILE!.get(env.USER_PROFILE!.idFromName(agg.uid));
+              const profile = await targetStub.getAdminPhotoSummary();
+              if (!profile.exists || profile.isDeleted) {
+                return null;
+              }
+              if (blockedParam === 'true' && !profile.photoBlocked) {
+                return null;
+              }
+              if (blockedParam === 'false' && profile.photoBlocked) {
+                return null;
+              }
+              return {
+                uid: agg.uid,
+                nickname: profile.nickname,
+                photoUrl: profile.photoUrl,
+                useGooglePhoto: profile.useGooglePhoto,
+                photoBlocked: profile.photoBlocked,
+                reportCount: agg.reportCount,
+                lastReportedAtMs: agg.lastReportedAtMs,
+              };
+            } catch {
+              return null;
+            }
+          })
+        );
+        for (const item of resolved) {
+          if (item !== null) {
+            matched.push(item);
+          }
+        }
+      }
+
+      return new Response(
+        JSON.stringify({
+          reports: matched.slice(0, limit),
+          total: matched.length,
+        }),
+        { status: 200, headers: jsonHeaders }
+      );
+    }
+
+    // Yönetici Fotoğraf Şikayetlerini Kapatma/Silme: DELETE /admin/photo-reports/:uid
+    const adminPhotoReportsDeleteMatch = pathname.match(/^\/admin\/photo-reports\/([^/]+)$/);
+    if (request.method === 'DELETE' && adminPhotoReportsDeleteMatch) {
+      const authHeader = request.headers.get('Authorization') ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+      if (!isValidAdminToken(token, env.ADMIN_TOKEN)) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+
+      const targetUid = adminPhotoReportsDeleteMatch[1];
+      if (!isValidUid(targetUid)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_uid', message: 'Geçersiz kullanıcı kimliği' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      if (!env.REPORT_STORE) {
+        return new Response(JSON.stringify({ error: 'service_unavailable' }), {
+          status: 503,
+          headers: jsonHeaders,
+        });
+      }
+
+      const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+      const res = await reportStore.deletePhotoReportsForUser(targetUid);
+      return new Response(
+        JSON.stringify({ ok: true, deleted: res.deleted }),
+        { status: 200, headers: jsonHeaders }
+      );
+    }
+
     // Kimliksiz Cevap İtirazı / Öneri Gönderme: POST /objections
     if (request.method === 'POST' && pathname === '/objections') {
       const uid = await authenticateRequest(request, env);

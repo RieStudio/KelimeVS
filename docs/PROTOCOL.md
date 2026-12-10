@@ -886,7 +886,9 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
 
 #### Profil Üzerinden Oyuncu Bildirimi ve Fotoğraf Moderasyonu
 - `POST /users/:uid/report`: Profil üzerinden oyuncu bildirimi (`{ "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other" }`). `profile_photo` sebebinde `match_id` anahtarı `photo_<targetUid>` olarak saklanır (diğer sebeplerle çakışmaz) ve farklı kullanıcılardan gelen bildirim sayısı `PHOTO_AUTO_BLOCK_REPORTS` (varsayılan 3) eşiğine ulaştığında hedefin `photoBlocked` bayrağı otomatik `true` olur.
-- `POST /admin/users/:uid/photo-block` (Admin Token): Kullanıcının Google profil fotoğrafını yönetici kararıyla gizler veya açar (`{ "blocked": boolean }` -> `200 OK { "ok": true, "photoBlocked": boolean }`).
+- `POST /admin/users/:uid/photo-block` (Admin Token): Kullanıcının Google profil fotoğrafını yönetici kararıyla gizler veya açar (ayrıntılı sözleşme için aşağıdaki yönetici bölümüne bakın).
+- `GET /admin/photo-reports` (Admin Token): `profile_photo` şikayeti almış kullanıcıları fotoğraflarıyla birlikte listeler.
+- `DELETE /admin/photo-reports/:uid` (Admin Token): Hedef kullanıcının `profile_photo` şikayet satırlarını kapatır/siler.
 
 #### Profil Üzerinden Oyuncu Engelleme: `POST /users/:uid/block`
 Hedef oyuncuyu istek yapan kullanıcının engellenenler listesine ekler.
@@ -1179,6 +1181,79 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - `200 OK`: `{ "ok": true, "deleted": 1 }` (kayıt yoksa idempotent olarak `200 OK` ve `{ "ok": true, "deleted": 0 }` döner)
   - `400 Bad Request`: `{ "error": "invalid_json" | "invalid_body" | "invalid_question_id" | "invalid_type" | "invalid_word", "message": "..." }`
   - `401 Unauthorized`: `{ "error": "unauthorized" }`
+
+### Yönetici Fotoğraf Şikayeti ve Moderasyon Uç Noktaları
+
+#### Yönetici Fotoğraf Şikayetleri Listesi: `GET /admin/photo-reports`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>` (`GET /admin/reports` ile aynı yönetici doğrulaması).
+- **Sorgu Parametreleri (opsiyonel):**
+  - `limit`: Maksimum kayıt sayısı (varsayılan `50`, en az `1`, en fazla `200`).
+  - `blocked`: `'all'` | `'true'` | `'false'` (varsayılan `'all'`). Geçersiz değerde `400 Bad Request`.
+- **Sıralama ve Filtreleme:**
+  - `reportCount` (`profile_photo` sebebiyle `DISTINCT reporter_uid` sayısı) azalan, ardından `lastReportedAtMs` azalan sırada döner.
+  - Silinmiş (`isDeleted`) veya profili bulunmayan kullanıcılar listeden çıkarılır.
+  - `photoUrl` alanı profildeki ham normalize `google_photo_url` değeridir (kullanıcı fotoğrafını kapatmış veya yönetici tarafından gizlenmiş olsa bile yönetici incelemesi için döner; yoksa `null`). E-posta veya `uid` dışı kimlik bilgisi dönülmez.
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "reports": [
+      {
+        "uid": "user_abc123",
+        "nickname": "KelimeUstasi",
+        "photoUrl": "https://lh3.googleusercontent.com/a/example=s128-c",
+        "useGooglePhoto": true,
+        "photoBlocked": false,
+        "reportCount": 3,
+        "lastReportedAtMs": 1733800000000
+      }
+    ],
+    "total": 1
+  }
+  ```
+- **Hata Durumları:**
+  - `400 Bad Request`: `{ "error": "bad_request", "message": "blocked parametresi all, true veya false olmalıdır" }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+#### Yönetici Fotoğraf Şikayetlerini Kapatma: `DELETE /admin/photo-reports/:uid`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>`.
+- **Davranış:** Hedef kullanıcının `reports` tablosundaki `reason = 'profile_photo'` satırlarını siler; kullanıcının `photoBlocked` durumunu **değiştirmez**.
+- **Not:** Silinen şikayet satırları temizlendiği için aynı şikayetçinin ileride yeniden `profile_photo` şikayeti göndermesine izin verir.
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "deleted": 3
+  }
+  ```
+  (Kayıt yoksa `404` yerine `200 OK` ve `{ "ok": true, "deleted": 0 }` döner.)
+- **Hata Durumları:**
+  - `400 Bad Request`: `{ "error": "invalid_uid", "message": "Geçersiz kullanıcı kimliği" }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+#### Yönetici Fotoğraf Gizleme / Açma: `POST /admin/users/:uid/photo-block`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>`.
+- **İstek Gövdesi (`application/json`):**
+  ```json
+  {
+    "blocked": true
+  }
+  ```
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "ok": true,
+    "photoBlocked": true
+  }
+  ```
+  (`blocked: true` olduğunda `photo_blocked = 1` yapılır ve liderlik tablosundaki fotoğraf temizlenir; `blocked: false` olduğunda `photo_blocked = 0` yapılır ve etkin fotoğraf varsa liderlik tablosu güncellenir.)
+- **Hata Durumları:**
+  - `400 Bad Request`: `{ "error": "invalid_uid" | "bad_request", "message": "..." }`
+  - `401 Unauthorized`: `{ "error": "unauthorized" }`
+  - `404 Not Found`: `{ "error": "not_found", "message": "Kullanıcı bulunamadı" }`
+  - `410 Gone`: `{ "error": "account_deleted", "message": "Hesap silinmiş" }`
+  - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
 
 
 

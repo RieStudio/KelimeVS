@@ -3792,6 +3792,73 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   /**
+   * Yönetici fotoğraf şikayet incelemesi için salt okunur profil özeti döndürür.
+   * DO deposuna yazma yapmaz.
+   */
+  async getAdminPhotoSummary(): Promise<{
+    exists: boolean;
+    isDeleted: boolean;
+    uid: string | null;
+    nickname: string | null;
+    photoUrl: string | null;
+    useGooglePhoto: boolean;
+    photoBlocked: boolean;
+  }> {
+    const empty = {
+      exists: false,
+      isDeleted: false,
+      uid: null,
+      nickname: null,
+      photoUrl: null,
+      useGooglePhoto: true,
+      photoBlocked: false,
+    };
+
+    const deletedTable = this.ctx.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'account_deleted' LIMIT 1"
+      )
+      .toArray();
+    if (deletedTable.length > 0) {
+      const deletedRows = this.ctx.storage.sql
+        .exec<{ deleted_at: number }>('SELECT deleted_at FROM account_deleted LIMIT 1')
+        .toArray();
+      if (deletedRows.length > 0) {
+        return { ...empty, isDeleted: true };
+      }
+    }
+
+    const profilesTable = this.ctx.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'profiles' LIMIT 1"
+      )
+      .toArray();
+    if (profilesTable.length === 0) {
+      return empty;
+    }
+
+    const rows = this.ctx.storage.sql
+      .exec<Record<string, string | number | null>>('SELECT * FROM profiles LIMIT 1')
+      .toArray();
+    if (rows.length === 0) {
+      return empty;
+    }
+
+    const row = rows[0];
+    return {
+      exists: true,
+      isDeleted: false,
+      uid: typeof row.uid === 'string' ? row.uid : null,
+      nickname: typeof row.nickname === 'string' ? row.nickname : null,
+      photoUrl: normalizeGooglePhotoUrl(
+        typeof row.google_photo_url === 'string' ? row.google_photo_url : null
+      ),
+      useGooglePhoto: (row.use_google_photo ?? 1) !== 0,
+      photoBlocked: (row.photo_blocked ?? 0) === 1,
+    };
+  }
+
+  /**
    * Kullanıcının güncel enerji durumunu hesaplar ve döndürür.
    * Tembel (lazy) yenilenme hesabı ile zaman geçişinde kazanılan enerjiyi veritabanına yansıtır.
    */

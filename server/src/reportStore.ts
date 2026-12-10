@@ -72,6 +72,12 @@ export interface ReportSummaryEntry {
   readonly lastReportedAt: number;
 }
 
+export interface PhotoReportAggregate {
+  readonly uid: string;
+  readonly reportCount: number;
+  readonly lastReportedAtMs: number;
+}
+
 interface ReportRow extends Record<string, string | number | null> {
   id: string;
   reporter_uid: string;
@@ -329,6 +335,64 @@ export class ReportStore extends DurableObject<Env> {
       reportCount: Number(r.report_count),
       lastReportedAt: Number(r.last_reported_at),
     }));
+  }
+
+  /**
+   * Profil fotoğrafı (`profile_photo`) sebebiyle bildirilen kullanıcıları
+   * tekil şikayetçi sayısı ve son bildirim zamanı ile özetler.
+   */
+  async getPhotoReportSummaries(): Promise<PhotoReportAggregate[]> {
+    this.ensureSchema();
+
+    const rows = this.ctx.storage.sql
+      .exec<{
+        reported_uid: string;
+        report_count: number;
+        last_reported_at: number;
+      }>(
+        `SELECT
+           reported_uid,
+           COUNT(DISTINCT reporter_uid) as report_count,
+           MAX(created_at) as last_reported_at
+         FROM reports
+         WHERE reason = 'profile_photo'
+         GROUP BY reported_uid
+         ORDER BY report_count DESC, last_reported_at DESC`
+      )
+      .toArray();
+
+    return rows.map((r) => ({
+      uid: r.reported_uid,
+      reportCount: Number(r.report_count),
+      lastReportedAtMs: Number(r.last_reported_at),
+    }));
+  }
+
+  /**
+   * Belirtilen hedef kullanıcıya ait `profile_photo` bildirimlerini siler.
+   * Profilin `photo_blocked` durumunu değiştirmez.
+   */
+  async deletePhotoReportsForUser(uid: string): Promise<{ deleted: number }> {
+    this.ensureSchema();
+
+    return this.runSync(() => {
+      const countRows = this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) as cnt FROM reports WHERE reported_uid = ? AND reason = 'profile_photo'",
+          uid
+        )
+        .toArray();
+      const deleted = countRows.length > 0 ? Number(countRows[0].cnt) : 0;
+
+      if (deleted > 0) {
+        this.ctx.storage.sql.exec(
+          "DELETE FROM reports WHERE reported_uid = ? AND reason = 'profile_photo'",
+          uid
+        );
+      }
+
+      return { deleted };
+    });
   }
 
   /**
