@@ -155,6 +155,12 @@ const List<GameSoundEvent> kPreloadSoundEvents = [
   GameSoundEvent.tick,
 ];
 
+void _feedbackLog(String message) {
+  if (kDebugMode) {
+    debugPrint('[FEEDBACK] $message');
+  }
+}
+
 /// Ses efektleri ve titreşim geri bildirimi için ana servis arayüzü.
 abstract interface class FeedbackService {
   Future<void> play(GameSoundEvent event);
@@ -186,12 +192,21 @@ abstract interface class AppLifecycleChecker {
   void dispose();
 }
 
-/// `audioplayers` tabanlı [PlayerMode.lowLatency] oynatıcı havuzu.
+/// Her ses asset'i için ayrı [AudioPool] yöneten düşük gecikmeli oynatıcı.
+///
+/// Android `SoundPoolPlayer` (`PlayerMode.lowLatency`) kullanıldığında oynatıcı
+/// üzerinde `stop()` çağrılmadan `streamId` ve `playing` bayrağı sıfırlanmaz.
+/// Bu sınıf her asset için [AudioPool] (`minPlayers: 1`, `maxPlayers: 3`) kurar
+/// ve `pool.start()` sonrası kısa efekt tamamlanma penceresinin ardından dönen
+/// `stop` fonksiyonunu çağırarak oynatıcıyı havuza geri kazandırır.
 class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
-  final int poolSize;
-  final List<AudioPlayer> _players = [];
-  int _nextIndex = 0;
-  bool _initialized = false;
+  final int minPlayersPerSound;
+  final int maxPlayersPerSound;
+  final Duration autoReleaseDelay;
+
+  final Map<String, AudioPool> _pools = {};
+  final Map<String, Future<AudioPool>> _creatingPools = {};
+  final Set<Timer> _pendingStopTimers = {};
   bool _disposed = false;
 
   /// Kullanıcının arka plan müziğini kesmeyen ses odağı yapılandırması.
@@ -208,44 +223,108 @@ class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
     ),
   );
 
-  AudioplayersSoundPoolPlayer({this.poolSize = 4});
+  AudioplayersSoundPoolPlayer({
+    this.minPlayersPerSound = 1,
+    this.maxPlayersPerSound = 3,
+    this.autoReleaseDelay = const Duration(milliseconds: 1200),
+  });
 
-  Future<void> _ensureInitialized() async {
-    if (_initialized || _disposed) return;
-    _initialized = true;
-    for (var i = 0; i < poolSize; i++) {
-      final player = AudioPlayer();
-      await player.setPlayerMode(PlayerMode.lowLatency);
-      await player.setReleaseMode(ReleaseMode.stop);
-      await player.setAudioContext(_audioContext);
-      _players.add(player);
+  Future<AudioPool> _getOrCreatePool(
+    String assetPath, {
+    required bool isPreload,
+  }) async {
+    final existing = _pools[assetPath];
+    if (existing != null) return existing;
+
+    final inFlight = _creatingPools[assetPath];
+    if (inFlight != null) return inFlight;
+
+    final future = AudioPool.create(
+      source: AssetSource(assetPath),
+      minPlayers: minPlayersPerSound,
+      maxPlayers: maxPlayersPerSound,
+      playerMode: PlayerMode.lowLatency,
+      audioContext: _audioContext,
+    );
+    _creatingPools[assetPath] = future;
+
+    try {
+      final pool = await future;
+      if (_disposed) {
+        await pool.dispose();
+        throw StateError('SoundPoolPlayer disposed during pool creation');
+      }
+      _pools[assetPath] = pool;
+      _feedbackLog(
+        'pool_ready asset=$assetPath mode=${isPreload ? 'preloaded' : 'lazy'} '
+        'activePools=${_pools.length}',
+      );
+      return pool;
+    } finally {
+      _creatingPools.remove(assetPath);
+    }
+  }
+
+  Future<void> _invalidatePool(String assetPath) async {
+    final pool = _pools.remove(assetPath);
+    if (pool != null) {
+      try {
+        await pool.dispose();
+      } catch (_) {}
     }
   }
 
   @override
   Future<void> preloadAsset(String assetPath) async {
     if (_disposed) return;
-    await AudioCache.instance.load(assetPath);
+    await _getOrCreatePool(assetPath, isPreload: true);
   }
 
   @override
   Future<void> playAsset(String assetPath) async {
     if (_disposed) return;
-    await _ensureInitialized();
-    if (_players.isEmpty || _disposed) return;
-    final player = _players[_nextIndex];
-    _nextIndex = (_nextIndex + 1) % _players.length;
-    await player.play(AssetSource(assetPath));
+    final pool = await _getOrCreatePool(assetPath, isPreload: false);
+    if (_disposed) return;
+
+    _feedbackLog('play_start asset=$assetPath activePools=${_pools.length}');
+    try {
+      final stop = await pool.start();
+      if (_disposed) {
+        await stop();
+        return;
+      }
+      late final Timer timer;
+      timer = Timer(autoReleaseDelay, () {
+        _pendingStopTimers.remove(timer);
+        if (!_disposed) {
+          unawaited(stop().catchError((Object _) {}));
+        }
+      });
+      _pendingStopTimers.add(timer);
+    } catch (e) {
+      // Hata alan havuzu temizle ki sonraki çağrı sıfırdan yeniden kurabilsin.
+      await _invalidatePool(assetPath);
+      rethrow;
+    }
   }
 
   @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
-    for (final player in _players) {
-      await player.dispose();
+    for (final timer in _pendingStopTimers) {
+      timer.cancel();
     }
-    _players.clear();
+    _pendingStopTimers.clear();
+
+    final pools = _pools.values.toList();
+    _pools.clear();
+    _creatingPools.clear();
+    for (final pool in pools) {
+      try {
+        await pool.dispose();
+      } catch (_) {}
+    }
   }
 }
 
@@ -349,39 +428,64 @@ class AudioHapticFeedbackService implements FeedbackService {
     required bool includeSound,
     required bool includeHaptic,
   }) async {
-    if (_disposed || !_lifecycleChecker.isForeground) return;
+    _feedbackLog('event=${event.name}');
+
+    if (_disposed) {
+      _feedbackLog('blocked event=${event.name} reason=disposed');
+      return;
+    }
+    if (!_lifecycleChecker.isForeground) {
+      _feedbackLog('blocked event=${event.name} reason=background');
+      return;
+    }
 
     final config = kFeedbackEventConfigs[event];
     if (config == null) return;
 
     final currentTime = _now();
     final lastTime = _lastPlayedAt[event];
-    if (lastTime != null && currentTime.difference(lastTime) < config.cooldown) {
-      return;
+    if (lastTime != null) {
+      final elapsed = currentTime.difference(lastTime);
+      if (elapsed < config.cooldown) {
+        _feedbackLog(
+          'blocked event=${event.name} reason=throttle '
+          '(${elapsed.inMilliseconds}ms < ${config.cooldown.inMilliseconds}ms)',
+        );
+        return;
+      }
     }
     _lastPlayedAt[event] = currentTime;
 
     final settings = _readSettings();
 
-    if (includeHaptic &&
-        settings.hapticsEnabled &&
-        config.haptic != HapticPattern.none) {
-      try {
-        await _hapticDriver.trigger(config.haptic);
-      } catch (_) {
-        // Haptic başarısızlığı akışı bozmamalı.
+    if (includeHaptic && config.haptic != HapticPattern.none) {
+      if (!settings.hapticsEnabled) {
+        _feedbackLog('skipped event=${event.name} reason=haptics_disabled');
+      } else {
+        try {
+          await _hapticDriver.trigger(config.haptic);
+        } catch (_) {
+          // Haptic başarısızlığı akışı bozmamalı.
+        }
       }
     }
 
-    if (includeSound && settings.soundEnabled) {
-      try {
-        await _soundPlayer.playAsset(config.soundAssetPath);
-      } catch (e) {
-        if (kDebugMode && _loggedMissingAssets.add(event)) {
-          debugPrint(
-            '[AudioHapticFeedbackService] Ses dosyası çalınamadı '
-            '(${config.soundAssetPath}): $e',
+    if (includeSound) {
+      if (!settings.soundEnabled) {
+        _feedbackLog('skipped event=${event.name} reason=sound_disabled');
+      } else {
+        try {
+          await _soundPlayer.playAsset(config.soundAssetPath);
+          _feedbackLog(
+            'play_ok event=${event.name} asset=${config.soundAssetPath}',
           );
+        } catch (e) {
+          if (_loggedMissingAssets.add(event)) {
+            _feedbackLog(
+              'play_error event=${event.name} asset=${config.soundAssetPath} '
+              'error=$e',
+            );
+          }
         }
       }
     }
@@ -396,10 +500,10 @@ class AudioHapticFeedbackService implements FeedbackService {
       try {
         await _soundPlayer.preloadAsset(config.soundAssetPath);
       } catch (e) {
-        if (kDebugMode && _loggedMissingAssets.add(event)) {
-          debugPrint(
-            '[AudioHapticFeedbackService] Ses önyüklenemedi '
-            '(${config.soundAssetPath}): $e',
+        if (_loggedMissingAssets.add(event)) {
+          _feedbackLog(
+            'preload_error event=${event.name} '
+            'asset=${config.soundAssetPath} error=$e',
           );
         }
       }

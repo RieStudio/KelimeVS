@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:app/core/audio/feedback_service.dart';
 import 'package:app/core/audio/sound_haptic_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,11 +8,16 @@ class _FakeSoundPoolPlayer implements SoundPoolPlayer {
   final List<String> playedAssets = [];
   final List<String> preloadedAssets = [];
   bool throwOnPlay = false;
+  bool throwOnceOnPlay = false;
   bool throwOnPreload = false;
   bool disposed = false;
 
   @override
   Future<void> playAsset(String assetPath) async {
+    if (throwOnceOnPlay) {
+      throwOnceOnPlay = false;
+      throw Exception('Transient play error: $assetPath');
+    }
     if (throwOnPlay) {
       throw Exception('Missing asset: $assetPath');
     }
@@ -54,6 +61,8 @@ class _FakeLifecycleChecker implements AppLifecycleChecker {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AudioHapticFeedbackService', () {
     late SoundHapticSettings settings;
     late _FakeSoundPoolPlayer soundPlayer;
@@ -136,17 +145,42 @@ void main() {
       expect(hapticDriver.triggeredPatterns, [HapticPattern.selectionClick]);
     });
 
-    test('arka plandayken (isForeground == false) ses ve titreşim tetiklenmez',
+    test('aynı sesi art arda 25 kez çalmada her çağrı oynatıcıya ulaşır',
         () async {
-      lifecycle.isForeground = false;
+      const count = 25;
+      for (var i = 0; i < count; i++) {
+        await service.play(GameSoundEvent.toggle);
+        currentTime = currentTime.add(const Duration(milliseconds: 100));
+      }
 
-      await service.play(GameSoundEvent.matchWin);
-
-      expect(soundPlayer.playedAssets, isEmpty);
-      expect(hapticDriver.triggeredPatterns, isEmpty);
+      expect(soundPlayer.playedAssets.length, count);
+      expect(
+        soundPlayer.playedAssets.every((p) => p == 'sounds/toggle.mp3'),
+        isTrue,
+      );
+      expect(hapticDriver.triggeredPatterns.length, count);
     });
 
-    test('throttle aralığı içindeki tekrar çağrıları yok sayar', () async {
+    test('bir çalma hatasından sonra sonraki çağrılar çalışmaya devam eder',
+        () async {
+      soundPlayer.throwOnceOnPlay = true;
+
+      await service.play(GameSoundEvent.toggle);
+      expect(soundPlayer.playedAssets, isEmpty);
+
+      currentTime = currentTime.add(const Duration(milliseconds: 100));
+      await service.play(GameSoundEvent.toggle);
+      currentTime = currentTime.add(const Duration(milliseconds: 100));
+      await service.play(GameSoundEvent.toggle);
+
+      expect(soundPlayer.playedAssets, [
+        'sounds/toggle.mp3',
+        'sounds/toggle.mp3',
+      ]);
+    });
+
+    test('throttle aralığı içindeki tekrar çağrıları yok sayar ve zamanla sıfırlanır',
+        () async {
       // tap cooldown: 50 ms
       await service.play(GameSoundEvent.tap);
       currentTime = currentTime.add(const Duration(milliseconds: 30));
@@ -161,6 +195,44 @@ void main() {
 
       expect(soundPlayer.playedAssets.length, 2);
       expect(hapticDriver.triggeredPatterns.length, 2);
+    });
+
+    test('farklı olaylar birbirinden bağımsız throttle uygulanır', () async {
+      await service.play(GameSoundEvent.tap);
+      // Hemen 10 ms sonra farklı bir olay (correct) tetiklenir; engellenmemeli.
+      currentTime = currentTime.add(const Duration(milliseconds: 10));
+      await service.play(GameSoundEvent.correct);
+      // Aynı olay (tap) 10 ms içinde tekrar gelirse engellenmeli.
+      await service.play(GameSoundEvent.tap);
+
+      expect(soundPlayer.playedAssets, [
+        'sounds/tap.mp3',
+        'sounds/correct.mp3',
+      ]);
+    });
+
+    test('arka plandayken engeller, ön plana dönünce tekrar çalar', () async {
+      final realLifecycle = WidgetsBindingLifecycleChecker();
+      final lcService = AudioHapticFeedbackService(
+        readSettings: () => settings,
+        soundPlayer: soundPlayer,
+        hapticDriver: hapticDriver,
+        lifecycleChecker: realLifecycle,
+        now: () => currentTime,
+      );
+      addTearDown(lcService.dispose);
+
+      // Paused durumuna geç
+      realLifecycle.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await lcService.play(GameSoundEvent.matchWin);
+      expect(soundPlayer.playedAssets, isEmpty);
+      expect(hapticDriver.triggeredPatterns, isEmpty);
+
+      // Resumed durumuna dön
+      realLifecycle.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await lcService.play(GameSoundEvent.matchWin);
+      expect(soundPlayer.playedAssets, ['sounds/match_win.mp3']);
+      expect(hapticDriver.triggeredPatterns, [HapticPattern.heavyImpact]);
     });
 
     test('eksik veya bozuk asset çalınamadığında çökmez ve titreşim çalışır',
