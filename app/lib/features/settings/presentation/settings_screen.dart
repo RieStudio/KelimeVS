@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,7 +142,13 @@ class SettingsScreen extends ConsumerWidget {
                           final ok = await ref
                               .read(profileProvider.notifier)
                               .updateAllowMatchRequests(newValue);
-                          if (!ok && context.mounted) {
+                          if (ok) {
+                            unawaited(
+                              ref
+                                  .read(feedbackServiceProvider)
+                                  .play(GameSoundEvent.toggle),
+                            );
+                          } else if (context.mounted) {
                             ScaffoldMessenger.of(context).hideCurrentSnackBar();
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(

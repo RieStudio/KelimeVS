@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
 import '../../../core/strings/app_strings.dart';
@@ -98,6 +100,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } else {
+      unawaited(ref.read(feedbackServiceProvider).play(GameSoundEvent.toggle));
     }
   }
 
@@ -118,6 +122,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } else {
+      unawaited(ref.read(feedbackServiceProvider).play(GameSoundEvent.toggle));
     }
   }
 

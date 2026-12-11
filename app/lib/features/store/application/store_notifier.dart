@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../data/store_api_client.dart';
@@ -125,6 +127,9 @@ class StoreNotifier extends Notifier<StoreState> {
           serverNowMs: result.serverNowMs,
           clearActionInProgress: true,
         );
+        unawaited(
+          ref.read(feedbackServiceProvider).play(GameSoundEvent.purchase),
+        );
       } else if (result is StorePurchaseEnergyNotEnoughCoins) {
         state = state.copyWith(
           errorMessage: result.message,
@@ -198,6 +203,9 @@ class StoreNotifier extends Notifier<StoreState> {
         items: updatedItems,
         clearActionInProgress: true,
       );
+      unawaited(
+        ref.read(feedbackServiceProvider).play(GameSoundEvent.purchase),
+      );
     } else if (result is StorePurchaseNotEnoughCoins) {
       state = state.copyWith(
         errorMessage: result.message,
@@ -247,6 +255,9 @@ class StoreNotifier extends Notifier<StoreState> {
           equippedFrame: frameId,
           items: updatedItems,
           clearActionInProgress: true,
+        );
+        unawaited(
+          ref.read(feedbackServiceProvider).play(GameSoundEvent.toggle),
         );
       } else if (result is StoreEquipNotOwned) {
         state = state.copyWith(

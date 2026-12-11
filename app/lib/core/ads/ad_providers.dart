@@ -9,6 +9,8 @@ import '../../features/online/data/auth_token_provider.dart';
 import '../../features/profile/application/profile_notifier.dart';
 import '../../features/profile/application/public_profile_provider.dart';
 import '../../features/store/application/store_notifier.dart';
+import '../audio/feedback_provider.dart';
+import '../audio/feedback_service.dart';
 import '../config/ad_config.dart';
 import '../network/network_status_provider.dart';
 import '../strings/app_strings.dart';
@@ -665,6 +667,9 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
     switch (result) {
       case AdRewardClaimSuccess():
         await pendingStore.clear();
+        unawaited(
+          ref.read(feedbackServiceProvider).play(GameSoundEvent.rewardClaim),
+        );
         final currentProfile = ref.read(profileProvider);
         final currentInfo = currentProfile.adRewards;
         final effectivePlacement = result.placement ?? fallbackPlacement;

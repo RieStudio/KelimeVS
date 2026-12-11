@@ -197,6 +197,7 @@ class _AchievementBadgeTile extends StatelessWidget {
       child: AppPressable(
         ensureMinTouchTarget: true,
         pressOffset: 0.0,
+        feedbackEvent: null,
         onTap: onTap,
         builder: (context, isPressed) {
           return AnimatedScale(

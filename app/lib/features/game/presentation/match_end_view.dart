@@ -10,6 +10,8 @@ import '../../../core/ads/ad_providers.dart';
 import '../../../core/ads/ad_rewards_state.dart';
 import '../../../core/ads/ad_service.dart';
 import '../../../core/ads/widgets/rewarded_ad_button.dart';
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_guard.dart';
@@ -90,6 +92,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
   late final PendingVisualRewardNotifier _pendingNotifier;
   bool _matchRewardFlightScheduled = false;
   bool _matchRewardHeld = false;
+  Timer? _disabledAnimRewardTimer;
   bool _pillSlideLaunched = false;
   Offset? _lastKnownRewardCoinSource;
   Offset? _lastKnownRewardEnergySource;
@@ -202,6 +205,8 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
   @override
   void dispose() {
+    _disabledAnimRewardTimer?.cancel();
+    _disabledAnimRewardTimer = null;
     _targetRegistry.unregister(_rewardTargetToken);
     _animController.dispose();
     _countdownTicker?.cancel();
@@ -272,7 +277,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
     if (outcome.status == RewardedClaimOutcomeStatus.granted) {
       final added =
           outcome.coinsAdded > 0 ? outcome.coinsAdded : fallbackAmount;
-      if (!disableAnimations && added > 0) {
+      if (added > 0) {
         RewardFlightOverlay.launch(
           overlay: overlay,
           pendingNotifier: pendingNotifier,
@@ -284,6 +289,7 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
           fallbackSourceOffset: capturedSource,
           duration: const Duration(milliseconds: 760),
           disableAnimations: disableAnimations,
+          feedbackService: ref.read(feedbackServiceProvider),
         );
       }
       if (!mounted) return;
@@ -532,6 +538,20 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       _matchRewardFlightScheduled = true;
       if (disableAnimations) {
         _matchRewardHeld = true;
+        _disabledAnimRewardTimer?.cancel();
+        _disabledAnimRewardTimer = Timer(
+          const Duration(milliseconds: 700),
+          () {
+            if (!mounted) return;
+            final feedback = ref.read(feedbackServiceProvider);
+            if (matchCoinsToFly > 0) {
+              unawaited(feedback.play(GameSoundEvent.coin));
+            }
+            if (matchEnergyToFly > 0) {
+              unawaited(feedback.play(GameSoundEvent.energy));
+            }
+          },
+        );
       } else {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;

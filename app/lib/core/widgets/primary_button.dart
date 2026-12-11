@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../audio/feedback_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
@@ -16,6 +17,7 @@ class PrimaryButton extends StatelessWidget {
   final double? width;
   final Color? backgroundColor;
   final Color? shadowColor;
+  final GameSoundEvent? feedbackEvent;
 
   const PrimaryButton({
     super.key,
@@ -26,6 +28,7 @@ class PrimaryButton extends StatelessWidget {
     this.width,
     this.backgroundColor,
     this.shadowColor,
+    this.feedbackEvent = GameSoundEvent.tap,
   });
 
   @override
@@ -47,6 +50,7 @@ class PrimaryButton extends StatelessWidget {
         actionDelay: Duration.zero,
         pressOffset: 0,
         ensureMinTouchTarget: false,
+        feedbackEvent: feedbackEvent,
         builder: (context, isPressed) {
           return ConstrainedBox(
             constraints: const BoxConstraints(

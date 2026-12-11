@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/profile/application/profile_notifier.dart';
+import '../audio/feedback_provider.dart';
+import '../audio/feedback_service.dart';
 import '../widgets/coin_icon.dart';
 import '../widgets/energy_icon.dart';
 import 'reward_target_registry.dart';
@@ -22,6 +25,26 @@ import 'reward_target_registry.dart';
 class RewardFlightOverlay {
   static const Duration defaultDuration = Duration(milliseconds: 760);
   static const Duration defaultTargetMissingTimeout = Duration(seconds: 2);
+  static const int maxCoinSoundsPerFlight = 6;
+  static const int maxEnergySoundsPerFlight = 4;
+
+  static FeedbackService? _resolveFeedbackService({
+    FeedbackService? explicit,
+    BuildContext? context,
+    OverlayState? overlay,
+  }) {
+    if (explicit != null) return explicit;
+    final ctx = (context != null && context.mounted)
+        ? context
+        : (overlay != null && overlay.mounted ? overlay.context : null);
+    if (ctx == null) return null;
+    try {
+      return ProviderScope.containerOf(ctx, listen: false)
+          .read(feedbackServiceProvider);
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Offset? centerOfKey(GlobalKey? key) {
     final ctx = key?.currentContext;
@@ -57,6 +80,7 @@ class RewardFlightOverlay {
     Duration targetMissingTimeout = defaultTargetMissingTimeout,
     bool? disableAnimations,
     bool isVisible = true,
+    FeedbackService? feedbackService,
   }) {
     final safeCoins = coins > 0 ? coins : 0;
     final safeEnergy = energy > 0 ? energy : 0;
@@ -66,6 +90,12 @@ class RewardFlightOverlay {
         (context != null && context.mounted
             ? MediaQuery.disableAnimationsOf(context)
             : false);
+
+    final resolvedFeedback = _resolveFeedbackService(
+      explicit: feedbackService,
+      context: context,
+      overlay: overlay,
+    );
 
     final initialCoinSource = coinSourceResolver?.call() ?? fallbackSourceOffset;
     final initialEnergySource = energySourceResolver?.call() ??
@@ -77,6 +107,14 @@ class RewardFlightOverlay {
         (safeCoins > 0 && initialCoinSource == null) ||
         (safeCoins == 0 && safeEnergy > 0 && initialEnergySource == null)) {
       pendingNotifier.release(coins: safeCoins, energy: safeEnergy);
+      if (isVisible && animationsDisabled && resolvedFeedback != null) {
+        if (safeCoins > 0) {
+          unawaited(resolvedFeedback.play(GameSoundEvent.coin));
+        }
+        if (safeEnergy > 0) {
+          unawaited(resolvedFeedback.play(GameSoundEvent.energy));
+        }
+      }
       return false;
     }
 
@@ -141,6 +179,7 @@ class RewardFlightOverlay {
         initialDelay: initialDelay,
         duration: duration,
         targetMissingTimeout: targetMissingTimeout,
+        feedbackService: resolvedFeedback,
         onComplete: () {
           targetRegistry.unregisterFlightEntry(entry);
           if (entry.mounted) {
@@ -201,6 +240,7 @@ class _RewardFlightOverlayWidget extends StatefulWidget {
   final Duration initialDelay;
   final Duration duration;
   final Duration targetMissingTimeout;
+  final FeedbackService? feedbackService;
   final VoidCallback onComplete;
 
   const _RewardFlightOverlayWidget({
@@ -219,6 +259,7 @@ class _RewardFlightOverlayWidget extends StatefulWidget {
     required this.initialDelay,
     required this.duration,
     required this.targetMissingTimeout,
+    this.feedbackService,
     required this.onComplete,
   });
 
@@ -238,6 +279,8 @@ class _RewardFlightOverlayWidgetState extends State<_RewardFlightOverlayWidget>
 
   late int _remainingCoins;
   late int _remainingEnergy;
+  int _coinSoundCount = 0;
+  int _energySoundCount = 0;
   late Offset _lastKnownCoinSource;
   late Offset _lastKnownEnergySource;
   Offset? _lastKnownCoinTarget;
@@ -431,16 +474,33 @@ class _RewardFlightOverlayWidgetState extends State<_RewardFlightOverlayWidget>
           _remainingEnergy -= step;
           if (step > 0) {
             widget.pendingNotifier.stepEnergy(step);
+            if (_energySoundCount <
+                RewardFlightOverlay.maxEnergySoundsPerFlight) {
+              _energySoundCount++;
+              _playFlightSound(GameSoundEvent.energy);
+            }
           }
         } else {
           final step = math.min(p.amount, _remainingCoins);
           _remainingCoins -= step;
           if (step > 0) {
             widget.pendingNotifier.stepCoins(step);
+            if (_coinSoundCount <
+                RewardFlightOverlay.maxCoinSoundsPerFlight) {
+              _coinSoundCount++;
+              _playFlightSound(GameSoundEvent.coin);
+            }
           }
         }
       }
     }
+  }
+
+  void _playFlightSound(GameSoundEvent event) {
+    if (_finished) return;
+    final feedback = widget.feedbackService;
+    if (feedback == null) return;
+    unawaited(feedback.play(event));
   }
 
   void _finish() {

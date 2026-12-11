@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/rewards/reward_target_registry.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
@@ -153,6 +155,9 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
 
     switch (result) {
       case DailyCalendarClaimSuccess(:final coins, :final energy):
+        unawaited(
+          ref.read(feedbackServiceProvider).play(GameSoundEvent.rewardClaim),
+        );
         final afterPending = ref.read(pendingVisualRewardProvider);
         _heldCoins = math.max(0, afterPending.coins - beforePending.coins);
         _heldEnergy = math.max(0, afterPending.energy - beforePending.energy);

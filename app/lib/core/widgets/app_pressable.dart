@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../audio/feedback_provider.dart';
+import '../audio/feedback_service.dart';
 import '../theme/app_dimens.dart';
 
 /// DESIGN.md Bölüm 6: Ortak neo-brutalist basma efekti (press effect) widget'ı.
@@ -36,6 +39,10 @@ class AppPressable extends StatefulWidget {
   final Duration minPressedDuration;
   final Duration actionDelay;
 
+  /// Dokunuş gerçekleştiğinde çalınacak ses/titreşim olayı.
+  /// `null` verilirse dokunuşta geri bildirim tetiklenmez.
+  final GameSoundEvent? feedbackEvent;
+
   const AppPressable({
     super.key,
     required this.builder,
@@ -48,6 +55,7 @@ class AppPressable extends StatefulWidget {
     this.ensureMinTouchTarget = true,
     this.minPressedDuration = defaultMinPressedDuration,
     this.actionDelay = defaultActionDelay,
+    this.feedbackEvent = GameSoundEvent.tap,
   });
 
   @override
@@ -147,8 +155,20 @@ class AppPressableState extends State<AppPressable> {
     }
   }
 
+  void _playTapFeedback() {
+    final event = widget.feedbackEvent;
+    if (event == null) return;
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      unawaited(container.read(feedbackServiceProvider).play(event));
+    } catch (_) {
+      // ProviderScope olmayan izole widget testlerinde sessizce geç.
+    }
+  }
+
   void _handleTap() {
     if (widget.onTap == null) return;
+    _playTapFeedback();
 
     if (!widget.enablePressAnimation || widget.actionDelay == Duration.zero) {
       widget.onTap?.call();

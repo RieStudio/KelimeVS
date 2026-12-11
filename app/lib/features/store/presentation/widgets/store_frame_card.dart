@@ -108,6 +108,7 @@ class StoreFrameCard extends StatelessWidget {
                     onTap: onPreview,
                     pressOffset: 0,
                     ensureMinTouchTarget: false,
+                    feedbackEvent: null,
                     builder: (context, isPressed) {
                       return AnimatedScale(
                         scale: isPressed ? 0.98 : 1.0,
@@ -345,6 +346,7 @@ class StoreFrameCard extends StatelessWidget {
         onTap: onTap,
         pressOffset: 0,
         ensureMinTouchTarget: false,
+        feedbackEvent: null,
         builder: (context, isPressed) => buildBody(isPressed),
       ),
     );

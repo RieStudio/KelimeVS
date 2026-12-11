@@ -553,6 +553,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                 key: ValueKey('buy_energy_pack_${pack.id}'),
             enablePressAnimation: !isDisabled,
             pressOffset: 2.0,
+            feedbackEvent: null,
             onTap: () {
               if (!isFull && isDailyLimitReached) {
                 _showSnackBar(AppStrings.energyDailyPurchaseLimitReached);
