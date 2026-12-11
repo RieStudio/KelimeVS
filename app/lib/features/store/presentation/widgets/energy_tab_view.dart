@@ -46,6 +46,7 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
   Timer? _ticker;
   late int _serverClockOffset;
   bool _forceEnergyFull = false;
+  int? _triggeredRegenForTargetMs;
 
   @override
   void initState() {
@@ -87,6 +88,15 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     final totalSeconds = (remainingMs / 1000).ceil();
 
     if (totalSeconds <= 0) {
+      if (_triggeredRegenForTargetMs != nextEnergyAtMs) {
+        _triggeredRegenForTargetMs = nextEnergyAtMs;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          unawaited(
+            ref.read(storeNotifierProvider.notifier).refreshEnergySilently(),
+          );
+        });
+      }
       return '00:00';
     }
 
@@ -182,10 +192,10 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     final economyEnergy = ref.watch(economyConfigProvider).energy;
     final activeEnergy = _resolveActiveEnergy(profile);
     final current = activeEnergy.current;
-    final max = activeEnergy.max;
+    final max = activeEnergy.max > 0 ? activeEnergy.max : economyEnergy.max;
     final overflowMax = math.max(max, economyEnergy.overflowMax);
     final totalCells = math.max(max, math.min(current, overflowMax));
-    final isFull = activeEnergy.isFull;
+    final isFull = current >= max;
     final hasOverflow = activeEnergy.hasOverflow;
     final countdownStr = !isFull
         ? _formatRemainingCountdown(activeEnergy.nextEnergyAtMs)
@@ -193,12 +203,38 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
     final remainingPurchase = activeEnergy.coinPurchaseRemaining;
     final isDailyPurchaseLimitReached =
         remainingPurchase != null && remainingPurchase <= 0;
-    final visiblePacks = activeEnergy.packs.where((pack) {
-      if (pack.id == 'full' && (pack.cost <= 0 || pack.energy <= 0)) {
-        return false;
+    final missing = math.max(0, max - current);
+    final effectiveFullAmount = remainingPurchase != null
+        ? math.min(missing, math.max(0, remainingPurchase))
+        : missing;
+    EnergyPack? onePack;
+    for (final p in activeEnergy.packs) {
+      if (p.id == 'one') {
+        onePack = p;
+        break;
       }
-      return true;
-    }).toList();
+    }
+    final unitCost = (onePack != null && onePack.cost > 0)
+        ? onePack.cost
+        : economyEnergy.perEnergyCost;
+    final visiblePacks = <EnergyPack>[];
+    for (final pack in activeEnergy.packs) {
+      if (pack.id == 'full') {
+        final derivedCost = effectiveFullAmount * unitCost;
+        if (effectiveFullAmount <= 0 || derivedCost <= 0) {
+          continue;
+        }
+        visiblePacks.add(
+          EnergyPack(
+            id: 'full',
+            cost: derivedCost,
+            energy: effectiveFullAmount,
+          ),
+        );
+      } else {
+        visiblePacks.add(pack);
+      }
+    }
     final adRewards = profile.adRewards;
     final showAdButton = AdConfig.isAdsEnabled && adRewards.enabled;
     final isOnline =
@@ -464,11 +500,16 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
           // Paket Kartları
           ...visiblePacks.map((pack) {
             final isPackFullType = pack.id == 'full';
+            final isCappedByDailyLimit = isPackFullType && pack.energy < missing;
             final title = isPackFullType
-                ? AppStrings.energyPackFullTitle
+                ? (isCappedByDailyLimit
+                    ? AppStrings.energyPackRemainingCapTitle
+                    : AppStrings.energyPackFullTitle)
                 : AppStrings.energyPackOneTitle;
             final desc = isPackFullType
-                ? AppStrings.energyPackFullDesc(pack.energy)
+                ? (isCappedByDailyLimit
+                    ? AppStrings.energyPackRemainingCapDesc(pack.energy)
+                    : AppStrings.energyPackFullDesc(pack.energy))
                 : AppStrings.energyPackOneDesc;
             final canAfford = widget.userCoins >= pack.cost;
 

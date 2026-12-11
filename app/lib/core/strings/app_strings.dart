@@ -787,6 +787,9 @@ abstract final class AppStrings {
   static const String energyPackFullTitle = 'Tam Doldur';
   static String energyPackFullDesc(int addAmount) =>
       'Eksik enerjini tamamla (+$addAmount)';
+  static const String energyPackRemainingCapTitle = 'Kalan Hakkını Doldur';
+  static String energyPackRemainingCapDesc(int addAmount) =>
+      'Bugünkü hakkınla +$addAmount enerji';
   static const String energyPackPurchased =
       'Enerji paketi başarıyla satın alındı!';
   static const String energyAlreadyFull = 'Enerjin zaten dolu';

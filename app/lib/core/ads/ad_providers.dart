@@ -736,7 +736,11 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
               clearNextClaimAtMs: result.nextClaimAtMs == null,
             );
         ref.read(profileProvider.notifier).updateAdRewards(nextAdRewards);
-        unawaited(ref.read(storeNotifierProvider.notifier).refresh());
+        unawaited(
+          ref
+              .read(storeNotifierProvider.notifier)
+              .refreshEnergySilently(force: true),
+        );
 
         final message = energyAdded > 0
             ? AppStrings.adRewardEnergyGranted(energyAdded)

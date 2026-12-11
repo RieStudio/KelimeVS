@@ -10,6 +10,11 @@ import '../data/store_api_client.dart';
 import '../domain/models/store_item.dart';
 
 class StoreNotifier extends Notifier<StoreState> {
+  static const Duration _silentRefreshMinInterval = Duration(seconds: 2);
+
+  Future<void>? _inFlightSilentRefresh;
+  DateTime? _lastSilentRefreshAt;
+
   @override
   StoreState build() {
     // İlk açılışta profil bakiyesini ve kuşanılan çerçeveyi yerelden alarak başla
@@ -41,9 +46,12 @@ class StoreNotifier extends Notifier<StoreState> {
 
   StoreApiClient get _client => ref.read(storeApiClientProvider);
 
-  Future<void> _loadStore() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<void> _loadStore({bool silent = false}) async {
+    if (!silent) {
+      state = state.copyWith(isLoading: true, clearError: true);
+    }
     final remoteState = await _client.getStore();
+    if (!ref.mounted) return;
     if (remoteState != null) {
       state = state.copyWith(
         coins: remoteState.coins,
@@ -51,7 +59,7 @@ class StoreNotifier extends Notifier<StoreState> {
         items: remoteState.items,
         energy: remoteState.energy,
         serverNowMs: remoteState.serverNowMs,
-        isLoading: false,
+        isLoading: silent ? state.isLoading : false,
       );
       // Profil bakiyesini, kuşanılan çerçeveyi ve enerjiyi senkronize et
       unawaited(
@@ -67,7 +75,7 @@ class StoreNotifier extends Notifier<StoreState> {
             .read(profileProvider.notifier)
             .updateEnergy(remoteState.energy!, remoteState.serverNowMs);
       }
-    } else {
+    } else if (!silent) {
       state = state.copyWith(
         isLoading: false,
         errorMessage: AppStrings.storeNetworkError,
@@ -77,6 +85,32 @@ class StoreNotifier extends Notifier<StoreState> {
 
   Future<void> refresh() async {
     await _loadStore();
+  }
+
+  /// Enerji / paket durumunu arka planda titreşimsiz yeniler.
+  /// Aynı anda tek istek çalıştırır ve [force] değilse en az ~2 sn aralık bırakır.
+  Future<void> refreshEnergySilently({bool force = false}) {
+    final active = _inFlightSilentRefresh;
+    if (active != null) return active;
+
+    final now = DateTime.now();
+    final last = _lastSilentRefreshAt;
+    if (!force &&
+        last != null &&
+        now.difference(last) < _silentRefreshMinInterval) {
+      return Future<void>.value();
+    }
+
+    final future = () async {
+      try {
+        await _loadStore(silent: true);
+      } finally {
+        _lastSilentRefreshAt = DateTime.now();
+        _inFlightSilentRefresh = null;
+      }
+    }();
+    _inFlightSilentRefresh = future;
+    return future;
   }
 
   /// Mağaza verisi boşsa ve aktif yükleme yoksa yeniden yükler.
@@ -90,6 +124,9 @@ class StoreNotifier extends Notifier<StoreState> {
   void setTab(StoreTab tab) {
     if (state.selectedTab != tab) {
       state = state.copyWith(selectedTab: tab);
+    }
+    if (tab == StoreTab.energy) {
+      unawaited(refreshEnergySilently());
     }
   }
 
@@ -130,16 +167,19 @@ class StoreNotifier extends Notifier<StoreState> {
         unawaited(
           ref.read(feedbackServiceProvider).play(GameSoundEvent.purchase),
         );
+        unawaited(refreshEnergySilently(force: true));
       } else if (result is StorePurchaseEnergyNotEnoughCoins) {
         state = state.copyWith(
           errorMessage: result.message,
           clearActionInProgress: true,
         );
+        unawaited(refreshEnergySilently(force: true));
       } else if (result is StorePurchaseEnergyFull) {
         state = state.copyWith(
           errorMessage: result.message,
           clearActionInProgress: true,
         );
+        unawaited(refreshEnergySilently(force: true));
       } else if (result is StorePurchaseEnergyDisabled) {
         state = state.copyWith(
           errorMessage: result.message,
@@ -158,6 +198,7 @@ class StoreNotifier extends Notifier<StoreState> {
           errorMessage: result.message,
           clearActionInProgress: true,
         );
+        unawaited(refreshEnergySilently(force: true));
       } else if (result is StorePurchaseEnergyNetworkError) {
         state = state.copyWith(
           errorMessage: result.message,
