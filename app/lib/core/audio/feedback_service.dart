@@ -192,13 +192,20 @@ const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
   ),
 };
 
-/// Uygulama açılışında arka planda önyüklenecek sık kullanılan olaylar.
-const List<GameSoundEvent> kPreloadSoundEvents = [
+/// Uygulama açılışında öncelikle önyüklenecek yüksek öncelikli olaylar.
+const List<GameSoundEvent> kPriorityPreloadSoundEvents = [
   GameSoundEvent.tap,
   GameSoundEvent.correct,
   GameSoundEvent.wrong,
   GameSoundEvent.tick,
 ];
+
+/// Tüm ses olaylarının önyükleme sırası (önce 4 öncelikli, ardından kalanlar).
+final List<GameSoundEvent> kAllPreloadSoundEvents = List.unmodifiable([
+  ...kPriorityPreloadSoundEvents,
+  ...GameSoundEvent.values
+      .where((event) => !kPriorityPreloadSoundEvents.contains(event)),
+]);
 
 void _feedbackLog(String message) {
   if (kDebugMode) {
@@ -221,6 +228,7 @@ abstract interface class FeedbackService {
 
 /// Düşük gecikmeli ses oynatıcı havuzu soyutlaması (testlerde sahtelenebilir).
 abstract interface class SoundPoolPlayer {
+  bool isAssetPreloaded(String assetPath);
   Future<void> preloadAsset(String assetPath);
   Future<void> playAsset(
     String assetPath, {
@@ -331,6 +339,9 @@ class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
       return false;
     }
   }
+
+  @override
+  bool isAssetPreloaded(String assetPath) => _pools.containsKey(assetPath);
 
   @override
   Future<void> preloadAsset(String assetPath) async {
@@ -464,9 +475,12 @@ class AudioHapticFeedbackService implements FeedbackService {
   final HapticDriver _hapticDriver;
   final AppLifecycleChecker _lifecycleChecker;
   final DateTime Function() _now;
+  final Duration _preloadStepDelay;
 
   final Map<GameSoundEvent, DateTime> _lastPlayedAt = {};
   final Set<GameSoundEvent> _loggedMissingAssets = {};
+  final Set<GameSoundEvent> _firstPlayedEvents = {};
+  Future<void>? _preloadFuture;
   bool _disposed = false;
 
   AudioHapticFeedbackService({
@@ -475,6 +489,7 @@ class AudioHapticFeedbackService implements FeedbackService {
     HapticDriver? hapticDriver,
     AppLifecycleChecker? lifecycleChecker,
     DateTime Function()? now,
+    this._preloadStepDelay = const Duration(milliseconds: 16),
   })  : _soundPlayer = soundPlayer ?? AudioplayersSoundPoolPlayer(),
         _hapticDriver = hapticDriver ?? const FlutterHapticDriver(),
         _lifecycleChecker =
@@ -542,12 +557,21 @@ class AudioHapticFeedbackService implements FeedbackService {
       if (!settings.soundEnabled) {
         _feedbackLog('skipped event=${event.name} reason=sound_disabled');
       } else {
+        final bool wasPreloaded =
+            _soundPlayer.isAssetPreloaded(config.soundAssetPath);
+        final Stopwatch? sw = kDebugMode ? (Stopwatch()..start()) : null;
         try {
           await _soundPlayer.playAsset(
             config.soundAssetPath,
             volume: config.volume,
             releaseDelayMs: config.releaseDelayMs,
           );
+          if (kDebugMode && _firstPlayedEvents.add(event)) {
+            _feedbackLog(
+              'first_play event=${event.name} preloaded=$wasPreloaded '
+              'elapsedMs=${sw!.elapsedMilliseconds}',
+            );
+          }
           _feedbackLog(
             'play_ok event=${event.name} asset=${config.soundAssetPath}',
           );
@@ -564,14 +588,32 @@ class AudioHapticFeedbackService implements FeedbackService {
   }
 
   @override
-  Future<void> preload() async {
-    if (_disposed) return;
-    for (final event in kPreloadSoundEvents) {
+  Future<void> preload() {
+    if (_disposed) return Future.value();
+    final existing = _preloadFuture;
+    if (existing != null) return existing;
+
+    final future = _runPreloadSequence().whenComplete(() {
+      _preloadFuture = null;
+    });
+    _preloadFuture = future;
+    return future;
+  }
+
+  Future<void> _runPreloadSequence() async {
+    final Stopwatch? sw = kDebugMode ? (Stopwatch()..start()) : null;
+    var loadedCount = 0;
+    var failedCount = 0;
+
+    for (final event in kAllPreloadSoundEvents) {
+      if (_disposed) break;
       final config = kFeedbackEventConfigs[event];
       if (config == null) continue;
       try {
         await _soundPlayer.preloadAsset(config.soundAssetPath);
+        loadedCount++;
       } catch (e) {
+        failedCount++;
         if (_loggedMissingAssets.add(event)) {
           _feedbackLog(
             'preload_error event=${event.name} '
@@ -579,6 +621,15 @@ class AudioHapticFeedbackService implements FeedbackService {
           );
         }
       }
+      if (_disposed) break;
+      await Future<void>.delayed(_preloadStepDelay);
+    }
+
+    if (kDebugMode && !_disposed) {
+      _feedbackLog(
+        'preload_complete loaded=$loadedCount failed=$failedCount '
+        'elapsedMs=${sw!.elapsedMilliseconds}',
+      );
     }
   }
 

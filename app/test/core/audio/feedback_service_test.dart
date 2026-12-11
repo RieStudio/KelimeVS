@@ -15,6 +15,10 @@ class _FakeSoundPoolPlayer implements SoundPoolPlayer {
   bool disposed = false;
 
   @override
+  bool isAssetPreloaded(String assetPath) =>
+      preloadedAssets.contains(assetPath);
+
+  @override
   Future<void> playAsset(
     String assetPath, {
     double volume = 1.0,
@@ -95,6 +99,7 @@ void main() {
         hapticDriver: hapticDriver,
         lifecycleChecker: lifecycle,
         now: () => currentTime,
+        preloadStepDelay: Duration.zero,
       );
     });
 
@@ -271,15 +276,42 @@ void main() {
       await expectLater(service.preload(), completes);
     });
 
-    test('preload sık kullanılan tüm olayları önyükler', () async {
+    test('preload tüm GameSoundEvent değerlerini öncelik sırasıyla önyükler',
+        () async {
       await service.preload();
 
-      expect(soundPlayer.preloadedAssets, [
+      expect(soundPlayer.preloadedAssets.take(4).toList(), [
         'sounds/tap.mp3',
         'sounds/correct.mp3',
         'sounds/wrong.mp3',
         'sounds/tick.mp3',
       ]);
+      expect(
+        soundPlayer.preloadedAssets.length,
+        GameSoundEvent.values.length,
+      );
+      for (final event in GameSoundEvent.values) {
+        final assetPath = kFeedbackEventConfigs[event]!.soundAssetPath;
+        expect(soundPlayer.preloadedAssets, contains(assetPath));
+        expect(soundPlayer.isAssetPreloaded(assetPath), isTrue);
+      }
+    });
+
+    test('ses kapalıyken de preload çalışır ama play ses çalmaz', () async {
+      settings = const SoundHapticSettings(
+        soundEnabled: false,
+        hapticsEnabled: true,
+      );
+
+      await service.preload();
+      expect(
+        soundPlayer.preloadedAssets.length,
+        GameSoundEvent.values.length,
+      );
+
+      await service.play(GameSoundEvent.correct);
+      expect(soundPlayer.playedAssets, isEmpty);
+      expect(hapticDriver.triggeredPatterns, [HapticPattern.lightImpact]);
     });
 
     test('dispose çağrısı yaşam döngüsü ve ses oynatıcıyı temizler', () {
