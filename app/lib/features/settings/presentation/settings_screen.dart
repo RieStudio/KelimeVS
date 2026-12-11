@@ -6,6 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/ads/ad_providers.dart';
 import '../../../core/ads/ad_service.dart';
+import '../../../core/audio/audio_settings_provider.dart';
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/icons/app_icons.dart';
@@ -61,6 +64,7 @@ class SettingsScreen extends ConsumerWidget {
     final versionAsync = ref.watch(packageInfoProvider);
     final allowMatchRequests =
         ref.watch(profileProvider.select((p) => p.allowMatchRequests));
+    final audioSettings = ref.watch(audioSettingsProvider);
     final adConsent = ref.watch(adConsentProvider);
     final showAdPrivacyOptions = AdConfig.isAdsEnabled &&
         adConsent.privacyOptionsStatus == AdConsentPrivacyStatus.required;
@@ -126,6 +130,8 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       child: _SettingsSwitchTile(
                         key: const Key('settings_match_requests_tile'),
+                        switchKey:
+                            const Key('settings_allow_match_requests_switch'),
                         icon: Icons.sports_esports_outlined,
                         title: AppStrings.settingsAllowMatchRequestsTitle,
                         subtitle: AppStrings.settingsAllowMatchRequestsSubtitle,
@@ -145,6 +151,69 @@ class SettingsScreen extends ConsumerWidget {
                             );
                           }
                         },
+                      ),
+                    ),
+                    const SizedBox(height: AppDimens.space24),
+
+                    // 0.5. Ses ve Titreşim Grubu
+                    const Text(
+                      AppStrings.settingsSectionAudioHaptics,
+                      style: AppTextStyles.sectionLabel,
+                    ),
+                    const SizedBox(height: AppDimens.space8),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        borderRadius: AppDimens.borderRadiusListCard,
+                        border: Border.all(
+                          color: AppColors.mint,
+                          width: AppDimens.borderThin,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          _SettingsSwitchTile(
+                            key: const Key('settings_sound_effects_tile'),
+                            switchKey: const Key('settings_sound_effects_switch'),
+                            icon: Icons.volume_up_outlined,
+                            title: AppStrings.settingsSoundEffectsTitle,
+                            subtitle: AppStrings.settingsSoundEffectsSubtitle,
+                            value: audioSettings.soundEnabled,
+                            onChanged: (newValue) async {
+                              await ref
+                                  .read(audioSettingsProvider.notifier)
+                                  .setSoundEnabled(newValue);
+                              if (newValue) {
+                                await ref
+                                    .read(feedbackServiceProvider)
+                                    .play(GameSoundEvent.toggle);
+                              }
+                            },
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: AppColors.surface,
+                          ),
+                          _SettingsSwitchTile(
+                            key: const Key('settings_haptics_tile'),
+                            switchKey: const Key('settings_haptics_switch'),
+                            icon: Icons.vibration_outlined,
+                            title: AppStrings.settingsHapticsTitle,
+                            subtitle: AppStrings.settingsHapticsSubtitle,
+                            value: audioSettings.hapticsEnabled,
+                            onChanged: (newValue) async {
+                              await ref
+                                  .read(audioSettingsProvider.notifier)
+                                  .setHapticsEnabled(newValue);
+                              if (newValue) {
+                                await ref
+                                    .read(feedbackServiceProvider)
+                                    .playHapticOnly(GameSoundEvent.toggle);
+                              }
+                            },
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: AppDimens.space24),
@@ -460,6 +529,7 @@ class _SettingsTile extends StatelessWidget {
 }
 
 class _SettingsSwitchTile extends StatelessWidget {
+  final Key? switchKey;
   final IconData icon;
   final String title;
   final String subtitle;
@@ -468,6 +538,7 @@ class _SettingsSwitchTile extends StatelessWidget {
 
   const _SettingsSwitchTile({
     super.key,
+    this.switchKey,
     required this.icon,
     required this.title,
     required this.subtitle,
@@ -528,7 +599,7 @@ class _SettingsSwitchTile extends StatelessWidget {
           ),
           const SizedBox(width: AppDimens.space8),
           Switch(
-            key: const Key('settings_allow_match_requests_switch'),
+            key: switchKey,
             value: value,
             activeThumbColor: AppColors.primary,
             activeTrackColor: AppColors.mint,

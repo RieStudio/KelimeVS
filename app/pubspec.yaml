@@ -46,6 +46,7 @@ dependencies:
   url_launcher: ^6.3.1
   package_info_plus: ^8.3.0
   google_mobile_ads: ^9.2.0
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -78,6 +79,7 @@ flutter:
     - assets/icons/
     - assets/text_filter/
     - assets/achievements/
+    - assets/sounds/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

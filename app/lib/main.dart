@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ads/ad_providers.dart';
 import 'core/ads/widgets/ad_banner_slot.dart';
+import 'core/audio/feedback_provider.dart';
 import 'core/config/ad_config.dart';
 import 'core/network/app_build_info.dart';
 import 'core/network/network_status_provider.dart';
@@ -166,6 +167,7 @@ class _MainShellState extends ConsumerState<MainShell>
       _userInboxCoordinator?.start();
       if (mounted) {
         VisualFrameRegistry.precacheFrames(context);
+        unawaited(ref.read(feedbackServiceProvider).preload());
         if (ref.read(networkStatusProvider).status == NetworkStatus.online) {
           _initAds();
         }

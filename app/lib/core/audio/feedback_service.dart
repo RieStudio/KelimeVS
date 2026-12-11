@@ -1,0 +1,433 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import 'sound_haptic_settings.dart';
+
+/// Uygulama genelinde ses efekti ve titreşim tetikleyebilen olaylar.
+enum GameSoundEvent {
+  tap,
+  toggle,
+  correct,
+  opponentCorrect,
+  wrong,
+  near,
+  repeated,
+  tick,
+  roundStart,
+  roundWin,
+  roundLose,
+  matchWin,
+  matchLose,
+  matchDraw,
+  coin,
+  energy,
+  rewardClaim,
+  purchase,
+}
+
+/// Desteklenen titreşim desenleri.
+enum HapticPattern {
+  none,
+  selectionClick,
+  lightImpact,
+  mediumImpact,
+  heavyImpact,
+}
+
+/// Bir olayın ses dosyası, titreşim tipi ve minimum tekrar aralığı tanımı.
+@immutable
+class FeedbackEventConfig {
+  /// `audioplayers` [AssetSource] için `assets/` göreli yolu (`sounds/*.mp3`).
+  final String soundAssetPath;
+  final HapticPattern haptic;
+  final Duration cooldown;
+
+  const FeedbackEventConfig({
+    required this.soundAssetPath,
+    required this.haptic,
+    required this.cooldown,
+  });
+}
+
+/// Tüm [GameSoundEvent] değerleri için merkezi ses, titreşim ve throttle tablosu.
+const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
+  GameSoundEvent.tap: FeedbackEventConfig(
+    soundAssetPath: 'sounds/tap.mp3',
+    haptic: HapticPattern.selectionClick,
+    cooldown: Duration(milliseconds: 50),
+  ),
+  GameSoundEvent.toggle: FeedbackEventConfig(
+    soundAssetPath: 'sounds/toggle.mp3',
+    haptic: HapticPattern.selectionClick,
+    cooldown: Duration(milliseconds: 80),
+  ),
+  GameSoundEvent.correct: FeedbackEventConfig(
+    soundAssetPath: 'sounds/correct.mp3',
+    haptic: HapticPattern.lightImpact,
+    cooldown: Duration(milliseconds: 120),
+  ),
+  GameSoundEvent.opponentCorrect: FeedbackEventConfig(
+    soundAssetPath: 'sounds/opponent_correct.mp3',
+    haptic: HapticPattern.none,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.wrong: FeedbackEventConfig(
+    soundAssetPath: 'sounds/wrong.mp3',
+    haptic: HapticPattern.mediumImpact,
+    cooldown: Duration(milliseconds: 120),
+  ),
+  GameSoundEvent.near: FeedbackEventConfig(
+    soundAssetPath: 'sounds/near.mp3',
+    haptic: HapticPattern.lightImpact,
+    cooldown: Duration(milliseconds: 120),
+  ),
+  GameSoundEvent.repeated: FeedbackEventConfig(
+    soundAssetPath: 'sounds/repeated.mp3',
+    haptic: HapticPattern.lightImpact,
+    cooldown: Duration(milliseconds: 120),
+  ),
+  GameSoundEvent.tick: FeedbackEventConfig(
+    soundAssetPath: 'sounds/tick.mp3',
+    haptic: HapticPattern.none,
+    cooldown: Duration(milliseconds: 400),
+  ),
+  GameSoundEvent.roundStart: FeedbackEventConfig(
+    soundAssetPath: 'sounds/round_start.mp3',
+    haptic: HapticPattern.none,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.roundWin: FeedbackEventConfig(
+    soundAssetPath: 'sounds/round_win.mp3',
+    haptic: HapticPattern.mediumImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.roundLose: FeedbackEventConfig(
+    soundAssetPath: 'sounds/round_lose.mp3',
+    haptic: HapticPattern.lightImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.matchWin: FeedbackEventConfig(
+    soundAssetPath: 'sounds/match_win.mp3',
+    haptic: HapticPattern.heavyImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.matchLose: FeedbackEventConfig(
+    soundAssetPath: 'sounds/match_lose.mp3',
+    haptic: HapticPattern.mediumImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.matchDraw: FeedbackEventConfig(
+    soundAssetPath: 'sounds/match_draw.mp3',
+    haptic: HapticPattern.lightImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.coin: FeedbackEventConfig(
+    soundAssetPath: 'sounds/coin.mp3',
+    haptic: HapticPattern.selectionClick,
+    cooldown: Duration(milliseconds: 80),
+  ),
+  GameSoundEvent.energy: FeedbackEventConfig(
+    soundAssetPath: 'sounds/energy.mp3',
+    haptic: HapticPattern.none,
+    cooldown: Duration(milliseconds: 80),
+  ),
+  GameSoundEvent.rewardClaim: FeedbackEventConfig(
+    soundAssetPath: 'sounds/reward_claim.mp3',
+    haptic: HapticPattern.mediumImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+  GameSoundEvent.purchase: FeedbackEventConfig(
+    soundAssetPath: 'sounds/purchase.mp3',
+    haptic: HapticPattern.mediumImpact,
+    cooldown: Duration(milliseconds: 150),
+  ),
+};
+
+/// Uygulama açılışında arka planda önyüklenecek sık kullanılan olaylar.
+const List<GameSoundEvent> kPreloadSoundEvents = [
+  GameSoundEvent.tap,
+  GameSoundEvent.correct,
+  GameSoundEvent.wrong,
+  GameSoundEvent.tick,
+];
+
+/// Ses efektleri ve titreşim geri bildirimi için ana servis arayüzü.
+abstract interface class FeedbackService {
+  Future<void> play(GameSoundEvent event);
+
+  /// Yalnızca titreşimi tetikler (örn. ses kapalıyken veya yalnızca titreşim
+  /// anahtarı açılırken).
+  Future<void> playHapticOnly(GameSoundEvent event);
+
+  Future<void> preload();
+
+  void dispose();
+}
+
+/// Düşük gecikmeli ses oynatıcı havuzu soyutlaması (testlerde sahtelenebilir).
+abstract interface class SoundPoolPlayer {
+  Future<void> preloadAsset(String assetPath);
+  Future<void> playAsset(String assetPath);
+  Future<void> dispose();
+}
+
+/// Platform titreşim soyutlaması (testlerde sahtelenebilir).
+abstract interface class HapticDriver {
+  Future<void> trigger(HapticPattern pattern);
+}
+
+/// Uygulamanın ön planda olup olmadığını bildiren yaşam döngüsü soyutlaması.
+abstract interface class AppLifecycleChecker {
+  bool get isForeground;
+  void dispose();
+}
+
+/// `audioplayers` tabanlı [PlayerMode.lowLatency] oynatıcı havuzu.
+class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
+  final int poolSize;
+  final List<AudioPlayer> _players = [];
+  int _nextIndex = 0;
+  bool _initialized = false;
+  bool _disposed = false;
+
+  /// Kullanıcının arka plan müziğini kesmeyen ses odağı yapılandırması.
+  static final AudioContext _audioContext = AudioContext(
+    android: const AudioContextAndroid(
+      isSpeakerphoneOn: false,
+      stayAwake: false,
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.game,
+      audioFocus: AndroidAudioFocus.none,
+    ),
+    iOS: AudioContextIOS(
+      category: AVAudioSessionCategory.ambient,
+    ),
+  );
+
+  AudioplayersSoundPoolPlayer({this.poolSize = 4});
+
+  Future<void> _ensureInitialized() async {
+    if (_initialized || _disposed) return;
+    _initialized = true;
+    for (var i = 0; i < poolSize; i++) {
+      final player = AudioPlayer();
+      await player.setPlayerMode(PlayerMode.lowLatency);
+      await player.setReleaseMode(ReleaseMode.stop);
+      await player.setAudioContext(_audioContext);
+      _players.add(player);
+    }
+  }
+
+  @override
+  Future<void> preloadAsset(String assetPath) async {
+    if (_disposed) return;
+    await AudioCache.instance.load(assetPath);
+  }
+
+  @override
+  Future<void> playAsset(String assetPath) async {
+    if (_disposed) return;
+    await _ensureInitialized();
+    if (_players.isEmpty || _disposed) return;
+    final player = _players[_nextIndex];
+    _nextIndex = (_nextIndex + 1) % _players.length;
+    await player.play(AssetSource(assetPath));
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    for (final player in _players) {
+      await player.dispose();
+    }
+    _players.clear();
+  }
+}
+
+/// Flutter yerleşik [HapticFeedback] sürücüsü (ek Android izni gerektirmez).
+class FlutterHapticDriver implements HapticDriver {
+  const FlutterHapticDriver();
+
+  @override
+  Future<void> trigger(HapticPattern pattern) async {
+    switch (pattern) {
+      case HapticPattern.none:
+        return;
+      case HapticPattern.selectionClick:
+        await HapticFeedback.selectionClick();
+      case HapticPattern.lightImpact:
+        await HapticFeedback.lightImpact();
+      case HapticPattern.mediumImpact:
+        await HapticFeedback.mediumImpact();
+      case HapticPattern.heavyImpact:
+        await HapticFeedback.heavyImpact();
+    }
+  }
+}
+
+/// [WidgetsBindingObserver] ile uygulamanın ön/arka plan durumunu izler.
+class WidgetsBindingLifecycleChecker
+    with WidgetsBindingObserver
+    implements AppLifecycleChecker {
+  bool _isForeground = true;
+  bool _registered = false;
+
+  WidgetsBindingLifecycleChecker() {
+    try {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      _registered = true;
+      final current = binding.lifecycleState;
+      if (current != null) {
+        _isForeground = current == AppLifecycleState.resumed;
+      }
+    } catch (_) {
+      _isForeground = true;
+    }
+  }
+
+  @override
+  bool get isForeground => _isForeground;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isForeground = state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void dispose() {
+    if (_registered) {
+      try {
+        WidgetsBinding.instance.removeObserver(this);
+      } catch (_) {}
+      _registered = false;
+    }
+  }
+}
+
+/// Üretim ses ve titreşim servisi.
+class AudioHapticFeedbackService implements FeedbackService {
+  final SoundHapticSettings Function() _readSettings;
+  final SoundPoolPlayer _soundPlayer;
+  final HapticDriver _hapticDriver;
+  final AppLifecycleChecker _lifecycleChecker;
+  final DateTime Function() _now;
+
+  final Map<GameSoundEvent, DateTime> _lastPlayedAt = {};
+  final Set<GameSoundEvent> _loggedMissingAssets = {};
+  bool _disposed = false;
+
+  AudioHapticFeedbackService({
+    required this._readSettings,
+    SoundPoolPlayer? soundPlayer,
+    HapticDriver? hapticDriver,
+    AppLifecycleChecker? lifecycleChecker,
+    DateTime Function()? now,
+  })  : _soundPlayer = soundPlayer ?? AudioplayersSoundPoolPlayer(),
+        _hapticDriver = hapticDriver ?? const FlutterHapticDriver(),
+        _lifecycleChecker =
+            lifecycleChecker ?? WidgetsBindingLifecycleChecker(),
+        _now = now ?? DateTime.now;
+
+  @override
+  Future<void> play(GameSoundEvent event) async {
+    await _dispatch(event, includeSound: true, includeHaptic: true);
+  }
+
+  @override
+  Future<void> playHapticOnly(GameSoundEvent event) async {
+    await _dispatch(event, includeSound: false, includeHaptic: true);
+  }
+
+  Future<void> _dispatch(
+    GameSoundEvent event, {
+    required bool includeSound,
+    required bool includeHaptic,
+  }) async {
+    if (_disposed || !_lifecycleChecker.isForeground) return;
+
+    final config = kFeedbackEventConfigs[event];
+    if (config == null) return;
+
+    final currentTime = _now();
+    final lastTime = _lastPlayedAt[event];
+    if (lastTime != null && currentTime.difference(lastTime) < config.cooldown) {
+      return;
+    }
+    _lastPlayedAt[event] = currentTime;
+
+    final settings = _readSettings();
+
+    if (includeHaptic &&
+        settings.hapticsEnabled &&
+        config.haptic != HapticPattern.none) {
+      try {
+        await _hapticDriver.trigger(config.haptic);
+      } catch (_) {
+        // Haptic başarısızlığı akışı bozmamalı.
+      }
+    }
+
+    if (includeSound && settings.soundEnabled) {
+      try {
+        await _soundPlayer.playAsset(config.soundAssetPath);
+      } catch (e) {
+        if (kDebugMode && _loggedMissingAssets.add(event)) {
+          debugPrint(
+            '[AudioHapticFeedbackService] Ses dosyası çalınamadı '
+            '(${config.soundAssetPath}): $e',
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  Future<void> preload() async {
+    if (_disposed) return;
+    for (final event in kPreloadSoundEvents) {
+      final config = kFeedbackEventConfigs[event];
+      if (config == null) continue;
+      try {
+        await _soundPlayer.preloadAsset(config.soundAssetPath);
+      } catch (e) {
+        if (kDebugMode && _loggedMissingAssets.add(event)) {
+          debugPrint(
+            '[AudioHapticFeedbackService] Ses önyüklenemedi '
+            '(${config.soundAssetPath}): $e',
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _lifecycleChecker.dispose();
+    unawaited(_soundPlayer.dispose());
+  }
+}
+
+/// Testlerde veya platform kanalı olmayan ortamlarda kullanılabilen sessiz servis.
+class NoopFeedbackService implements FeedbackService {
+  const NoopFeedbackService();
+
+  @override
+  Future<void> play(GameSoundEvent event) async {}
+
+  @override
+  Future<void> playHapticOnly(GameSoundEvent event) async {}
+
+  @override
+  Future<void> preload() async {}
+
+  @override
+  void dispose() {}
+}

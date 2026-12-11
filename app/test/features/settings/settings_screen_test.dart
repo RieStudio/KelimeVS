@@ -76,10 +76,13 @@ void main() {
       expect(find.byKey(const Key('settings_back_button')), findsOneWidget);
 
       // Section labels
+      expect(find.text(AppStrings.settingsSectionAudioHaptics), findsOneWidget);
       expect(find.text(AppStrings.settingsSectionLegal), findsOneWidget);
       expect(find.text(AppStrings.settingsSectionSupport), findsOneWidget);
 
       // Tiles
+      expect(find.text(AppStrings.settingsSoundEffectsTitle), findsOneWidget);
+      expect(find.text(AppStrings.settingsHapticsTitle), findsOneWidget);
       expect(find.text(AppStrings.privacyPolicy), findsOneWidget);
       expect(find.text(AppStrings.thirdPartyLicenses), findsOneWidget);
       expect(find.text(AppStrings.contactSupport), findsOneWidget);
@@ -177,7 +180,10 @@ void main() {
       expect(find.text(AppStrings.settingsSectionDeveloper), findsOneWidget);
 
       // Tap gallery tile
-      await tester.tap(find.byKey(const Key('settings_dev_gallery')));
+      final galleryFinder = find.byKey(const Key('settings_dev_gallery'));
+      await tester.ensureVisible(galleryFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(galleryFinder);
       await tester.pumpAndSettle();
 
       // ComponentGallery should now be visible on top
@@ -232,7 +238,10 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('settings_contact_support')));
+      final contactFinder = find.byKey(const Key('settings_contact_support'));
+      await tester.ensureVisible(contactFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(contactFinder);
       await tester.pumpAndSettle();
 
       expect(launchedUri, isNotNull);

@@ -89,6 +89,15 @@ abstract final class AppStrings {
       'Kapalıyken oyuncular sana maç ve rövanş isteği gönderemez.';
   static const String settingsUpdateError = 'Ayar güncellenemedi';
 
+  // Ayarlar - Ses ve Titreşim
+  static const String settingsSectionAudioHaptics = 'Ses ve Titreşim';
+  static const String settingsSoundEffectsTitle = 'Ses efektleri';
+  static const String settingsSoundEffectsSubtitle =
+      'Oyun içi eylemler ve bildirim sesleri';
+  static const String settingsHapticsTitle = 'Titreşim';
+  static const String settingsHapticsSubtitle =
+      'Dokunuş ve oyun olaylarında titreşim';
+
   // Maç İsteği (Match Request)
   static String matchRequestTitleProfile(String name) =>
       '$name seninle maç yapmak istiyor';
