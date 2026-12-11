@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:vibration/vibration.dart';
 
 import 'sound_haptic_settings.dart';
 
@@ -130,7 +132,7 @@ const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
   ),
   GameSoundEvent.roundStart: FeedbackEventConfig(
     soundAssetPath: 'sounds/round_start.mp3',
-    haptic: HapticPattern.none,
+    haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 150),
     volume: 0.8,
     releaseDelayMs: 1800,
@@ -179,7 +181,7 @@ const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
   ),
   GameSoundEvent.energy: FeedbackEventConfig(
     soundAssetPath: 'sounds/energy.mp3',
-    haptic: HapticPattern.none,
+    haptic: HapticPattern.selectionClick,
     cooldown: Duration(milliseconds: 80),
     volume: 0.7,
     releaseDelayMs: 1000,
@@ -223,7 +225,7 @@ void _feedbackLog(String message) {
 
 /// Ses efektleri ve titreşim geri bildirimi için ana servis arayüzü.
 abstract interface class FeedbackService {
-  Future<void> play(GameSoundEvent event);
+  Future<void> play(GameSoundEvent event, {HapticPattern? hapticOverride});
 
   /// Yalnızca titreşimi tetikler (örn. ses kapalıyken veya yalnızca titreşim
   /// anahtarı açılırken).
@@ -431,7 +433,7 @@ class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
   }
 }
 
-/// Flutter yerleşik [HapticFeedback] sürücüsü (ek Android izni gerektirmez).
+/// Flutter yerleşik [HapticFeedback] sürücüsü (iOS ve geri çekilme için).
 class FlutterHapticDriver implements HapticDriver {
   const FlutterHapticDriver();
 
@@ -450,6 +452,158 @@ class FlutterHapticDriver implements HapticDriver {
         await HapticFeedback.heavyImpact();
     }
   }
+}
+
+/// Bir titreşim deseni için motor süresi (ms) ve şiddeti (1-255).
+@immutable
+class VibratorSpec {
+  final int durationMs;
+  final int amplitude;
+
+  const VibratorSpec({
+    required this.durationMs,
+    required this.amplitude,
+  });
+}
+
+/// `vibration` paketi için test edilebilir arka uç arayüzü.
+abstract interface class VibratorBackend {
+  Future<bool> hasVibrator();
+  Future<bool> hasAmplitudeControl();
+  Future<void> vibrate({required int duration, int amplitude = -1});
+  Future<void> cancel();
+}
+
+/// `vibration` eklentisini çağıran üretim arka ucu.
+class VibrationPluginBackend implements VibratorBackend {
+  const VibrationPluginBackend();
+
+  @override
+  Future<bool> hasVibrator() => Vibration.hasVibrator();
+
+  @override
+  Future<bool> hasAmplitudeControl() => Vibration.hasAmplitudeControl();
+
+  @override
+  Future<void> vibrate({required int duration, int amplitude = -1}) {
+    return Vibration.vibrate(duration: duration, amplitude: amplitude);
+  }
+
+  @override
+  Future<void> cancel() => Vibration.cancel();
+}
+
+/// Android'de sistem dokunmatik geri bildirim ayarından bağımsız gerçek titreşim
+/// motoru ([Vibration]) kullanan sürücü.
+class VibratorHapticDriver implements HapticDriver {
+  static const int maxDurationMs = 60;
+
+  static const Map<HapticPattern, VibratorSpec> patternSpecs = {
+    HapticPattern.selectionClick: VibratorSpec(durationMs: 15, amplitude: 90),
+    HapticPattern.lightImpact: VibratorSpec(durationMs: 22, amplitude: 130),
+    HapticPattern.mediumImpact: VibratorSpec(durationMs: 32, amplitude: 185),
+    HapticPattern.heavyImpact: VibratorSpec(durationMs: 48, amplitude: 235),
+  };
+
+  final VibratorBackend _backend;
+  final HapticDriver _fallbackDriver;
+
+  bool? _hasVibrator;
+  bool? _hasAmplitudeControl;
+  Future<void>? _capabilityInitFuture;
+
+  VibratorHapticDriver({
+    VibratorBackend? backend,
+    HapticDriver? fallbackDriver,
+  })  : _backend = backend ?? const VibrationPluginBackend(),
+        _fallbackDriver = fallbackDriver ?? const FlutterHapticDriver();
+
+  Future<void> _ensureCapabilities() async {
+    if (_hasVibrator != null) return;
+    final existing = _capabilityInitFuture;
+    if (existing != null) {
+      await existing;
+      return;
+    }
+
+    final future = () async {
+      try {
+        final hasVib = await _backend.hasVibrator();
+        _hasVibrator = hasVib;
+        if (hasVib) {
+          _hasAmplitudeControl = await _backend.hasAmplitudeControl();
+        } else {
+          _hasAmplitudeControl = false;
+        }
+      } catch (e) {
+        _hasVibrator = false;
+        _hasAmplitudeControl = false;
+        _feedbackLog('haptic_capability_error error=$e');
+      }
+    }();
+    _capabilityInitFuture = future;
+    await future;
+    _capabilityInitFuture = null;
+  }
+
+  @override
+  Future<void> trigger(HapticPattern pattern) async {
+    if (pattern == HapticPattern.none) return;
+    final spec = patternSpecs[pattern];
+    if (spec == null) return;
+
+    await _ensureCapabilities();
+
+    if (_hasVibrator != true) {
+      try {
+        await _fallbackDriver.trigger(pattern);
+      } catch (e) {
+        _feedbackLog('haptic_fallback_error error=$e');
+      }
+      return;
+    }
+
+    final safeDuration = math.min(maxDurationMs, spec.durationMs);
+    final amplitude =
+        (_hasAmplitudeControl == true) ? spec.amplitude.clamp(1, 255) : -1;
+
+    // Fire-and-forget: art arda çağrılarda önceki titreşimi iptal edip yenisini başlat.
+    unawaited(
+      _fireVibration(duration: safeDuration, amplitude: amplitude),
+    );
+  }
+
+  Future<void> _fireVibration({
+    required int duration,
+    required int amplitude,
+  }) async {
+    try {
+      await _backend.cancel();
+      await _backend.vibrate(duration: duration, amplitude: amplitude);
+    } catch (e) {
+      _feedbackLog('haptic_vibrate_error error=$e');
+    }
+  }
+}
+
+/// Platforma göre uygun [HapticDriver] seçer: Android'de [VibratorHapticDriver],
+/// iOS/diğer platformlarda ve widget test ortamında [FlutterHapticDriver].
+HapticDriver createDefaultHapticDriver({bool? isAndroidOverride}) {
+  if (isAndroidOverride != null) {
+    return isAndroidOverride
+        ? VibratorHapticDriver()
+        : const FlutterHapticDriver();
+  }
+  try {
+    if (ServicesBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding')) {
+      return const FlutterHapticDriver();
+    }
+  } catch (_) {}
+
+  final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  return isAndroid ? VibratorHapticDriver() : const FlutterHapticDriver();
 }
 
 /// [WidgetsBindingObserver] ile uygulamanın ön/arka plan durumunu izler.
@@ -517,14 +671,19 @@ class AudioHapticFeedbackService implements FeedbackService {
     DateTime Function()? now,
     this._preloadStepDelay = const Duration(milliseconds: 16),
   })  : _soundPlayer = soundPlayer ?? AudioplayersSoundPoolPlayer(),
-        _hapticDriver = hapticDriver ?? const FlutterHapticDriver(),
+        _hapticDriver = hapticDriver ?? createDefaultHapticDriver(),
         _lifecycleChecker =
             lifecycleChecker ?? WidgetsBindingLifecycleChecker(),
         _now = now ?? DateTime.now;
 
   @override
-  Future<void> play(GameSoundEvent event) async {
-    await _dispatch(event, includeSound: true, includeHaptic: true);
+  Future<void> play(GameSoundEvent event, {HapticPattern? hapticOverride}) async {
+    await _dispatch(
+      event,
+      includeSound: true,
+      includeHaptic: true,
+      hapticOverride: hapticOverride,
+    );
   }
 
   @override
@@ -536,6 +695,7 @@ class AudioHapticFeedbackService implements FeedbackService {
     GameSoundEvent event, {
     required bool includeSound,
     required bool includeHaptic,
+    HapticPattern? hapticOverride,
   }) async {
     _feedbackLog('event=${event.name}');
 
@@ -567,14 +727,15 @@ class AudioHapticFeedbackService implements FeedbackService {
 
     final settings = _readSettings();
 
-    if (includeHaptic && config.haptic != HapticPattern.none) {
+    final effectiveHaptic = hapticOverride ?? config.haptic;
+    if (includeHaptic && effectiveHaptic != HapticPattern.none) {
       if (!settings.hapticsEnabled) {
         _feedbackLog('skipped event=${event.name} reason=haptics_disabled');
       } else {
         try {
-          await _hapticDriver.trigger(config.haptic);
-        } catch (_) {
-          // Haptic başarısızlığı akışı bozmamalı.
+          await _hapticDriver.trigger(effectiveHaptic);
+        } catch (e) {
+          _feedbackLog('haptic_error event=${event.name} error=$e');
         }
       }
     }
@@ -705,7 +866,7 @@ class NoopFeedbackService implements FeedbackService {
   const NoopFeedbackService();
 
   @override
-  Future<void> play(GameSoundEvent event) async {}
+  Future<void> play(GameSoundEvent event, {HapticPattern? hapticOverride}) async {}
 
   @override
   Future<void> playHapticOnly(GameSoundEvent event) async {}

@@ -47,6 +47,7 @@ dependencies:
   package_info_plus: ^8.3.0
   google_mobile_ads: ^9.2.0
   audioplayers: ^6.8.1
+  vibration: ^3.3.0
 
 dev_dependencies:
   flutter_test:

@@ -217,9 +217,12 @@ class SettingsScreen extends ConsumerWidget {
                                   .read(audioSettingsProvider.notifier)
                                   .setHapticsEnabled(newValue);
                               unawaited(
-                                ref
-                                    .read(feedbackServiceProvider)
-                                    .play(GameSoundEvent.toggle),
+                                ref.read(feedbackServiceProvider).play(
+                                      GameSoundEvent.toggle,
+                                      hapticOverride: newValue
+                                          ? HapticPattern.mediumImpact
+                                          : null,
+                                    ),
                               );
                               await saveFuture;
                             },

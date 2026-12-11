@@ -17,7 +17,7 @@ class _RecordingFeedbackService implements FeedbackService {
   final List<GameSoundEvent> played = [];
 
   @override
-  Future<void> play(GameSoundEvent event) async {
+  Future<void> play(GameSoundEvent event, {HapticPattern? hapticOverride}) async {
     played.add(event);
   }
 
@@ -170,12 +170,12 @@ void main() {
       expect(fakeSound.playedAssets, ['sounds/toggle.mp3']);
       expect(fakeHaptic.triggered, isEmpty);
 
-      // 2. Titreşimi aç (ses açıkken): hem ses hem haptic çalar.
+      // 2. Titreşimi aç (ses açıkken): hem ses hem hissedilir mediumImpact haptic çalar.
       fakeNow = fakeNow.add(const Duration(milliseconds: 100));
       await tester.tap(hapticsSwitchFinder);
       await tester.pumpAndSettle();
       expect(fakeSound.playedAssets, ['sounds/toggle.mp3', 'sounds/toggle.mp3']);
-      expect(fakeHaptic.triggered, [HapticPattern.selectionClick]);
+      expect(fakeHaptic.triggered, [HapticPattern.mediumImpact]);
 
       // 3. Sesi kapat: hiçbir ses ve haptic çalmaz.
       fakeNow = fakeNow.add(const Duration(milliseconds: 100));
@@ -184,7 +184,7 @@ void main() {
       expect(fakeSound.playedAssets.length, 2);
       expect(fakeHaptic.triggered.length, 1);
 
-      // 4. Ses kapalıyken titreşimi kapat ve tekrar aç: ses ÇALMAZ, açarken sadece haptic çalar.
+      // 4. Ses kapalıyken titreşimi kapat ve tekrar aç: ses ÇALMAZ, açarken mediumImpact haptic çalar.
       fakeNow = fakeNow.add(const Duration(milliseconds: 100));
       await tester.tap(hapticsSwitchFinder);
       await tester.pumpAndSettle();
@@ -195,14 +195,21 @@ void main() {
       await tester.tap(hapticsSwitchFinder);
       await tester.pumpAndSettle();
       expect(fakeSound.playedAssets.length, 2);
-      expect(fakeHaptic.triggered.length, 2);
+      expect(fakeHaptic.triggered, [
+        HapticPattern.mediumImpact,
+        HapticPattern.mediumImpact,
+      ]);
 
-      // 5. Sesi tekrar aç: ses ve haptic çalar.
+      // 5. Sesi tekrar aç: ses ve selectionClick haptic çalar.
       fakeNow = fakeNow.add(const Duration(milliseconds: 100));
       await tester.tap(soundSwitchFinder);
       await tester.pumpAndSettle();
       expect(fakeSound.playedAssets.length, 3);
-      expect(fakeHaptic.triggered.length, 3);
+      expect(fakeHaptic.triggered, [
+        HapticPattern.mediumImpact,
+        HapticPattern.mediumImpact,
+        HapticPattern.selectionClick,
+      ]);
     });
 
     testWidgets(

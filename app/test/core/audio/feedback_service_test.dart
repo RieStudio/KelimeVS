@@ -59,6 +59,42 @@ class _FakeHapticDriver implements HapticDriver {
   }
 }
 
+class _FakeVibratorBackend implements VibratorBackend {
+  bool vibratorAvailable = true;
+  bool amplitudeAvailable = true;
+  bool throwOnCapability = false;
+  bool throwOnVibrate = false;
+  int hasVibratorCalls = 0;
+  int hasAmplitudeCalls = 0;
+  int cancelCalls = 0;
+  final List<({int duration, int amplitude})> vibrated = [];
+
+  @override
+  Future<bool> hasVibrator() async {
+    hasVibratorCalls++;
+    if (throwOnCapability) throw Exception('cap error');
+    return vibratorAvailable;
+  }
+
+  @override
+  Future<bool> hasAmplitudeControl() async {
+    hasAmplitudeCalls++;
+    if (throwOnCapability) throw Exception('amp error');
+    return amplitudeAvailable;
+  }
+
+  @override
+  Future<void> vibrate({required int duration, int amplitude = -1}) async {
+    if (throwOnVibrate) throw Exception('vibrate error');
+    vibrated.add((duration: duration, amplitude: amplitude));
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCalls++;
+  }
+}
+
 class _FakeLifecycleChecker implements AppLifecycleChecker {
   @override
   bool isForeground;
@@ -347,6 +383,124 @@ void main() {
 
       expect(lifecycle.disposed, isTrue);
       expect(soundPlayer.disposed, isTrue);
+    });
+
+    test('roundStart ve energy yeni haptic desenlerine sahiptir; tick ve opponentCorrect none kalır',
+        () {
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.roundStart]!.haptic,
+        HapticPattern.lightImpact,
+      );
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.energy]!.haptic,
+        HapticPattern.selectionClick,
+      );
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.tick]!.haptic,
+        HapticPattern.none,
+      );
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.opponentCorrect]!.haptic,
+        HapticPattern.none,
+      );
+    });
+  });
+
+  group('VibratorHapticDriver', () {
+    test('(a) desen -> süre ve amplitude eşlemesi (<=60 ms)', () async {
+      final backend = _FakeVibratorBackend();
+      final fallback = _FakeHapticDriver();
+      final driver = VibratorHapticDriver(
+        backend: backend,
+        fallbackDriver: fallback,
+      );
+
+      await driver.trigger(HapticPattern.selectionClick);
+      await driver.trigger(HapticPattern.lightImpact);
+      await driver.trigger(HapticPattern.mediumImpact);
+      await driver.trigger(HapticPattern.heavyImpact);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(backend.vibrated, [
+        (duration: 15, amplitude: 90),
+        (duration: 22, amplitude: 130),
+        (duration: 32, amplitude: 185),
+        (duration: 48, amplitude: 235),
+      ]);
+      for (final call in backend.vibrated) {
+        expect(call.duration, lessThanOrEqualTo(60));
+      }
+      expect(backend.cancelCalls, 4);
+      expect(fallback.triggeredPatterns, isEmpty);
+    });
+
+    test('(b) hasAmplitudeControl false iken amplitude olmadan (-1) titreşim yapar',
+        () async {
+      final backend = _FakeVibratorBackend()..amplitudeAvailable = false;
+      final driver = VibratorHapticDriver(backend: backend);
+
+      await driver.trigger(HapticPattern.mediumImpact);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(backend.vibrated, [(duration: 32, amplitude: -1)]);
+    });
+
+    test('(b) hasVibrator false iken fallback HapticDriver kullanır', () async {
+      final backend = _FakeVibratorBackend()..vibratorAvailable = false;
+      final fallback = _FakeHapticDriver();
+      final driver = VibratorHapticDriver(
+        backend: backend,
+        fallbackDriver: fallback,
+      );
+
+      await driver.trigger(HapticPattern.heavyImpact);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(backend.vibrated, isEmpty);
+      expect(fallback.triggeredPatterns, [HapticPattern.heavyImpact]);
+    });
+
+    test('(c) cihaz yetenek kontrolü yalnızca bir kez yapılır ve önbelleklenir',
+        () async {
+      final backend = _FakeVibratorBackend();
+      final driver = VibratorHapticDriver(backend: backend);
+
+      await driver.trigger(HapticPattern.selectionClick);
+      await driver.trigger(HapticPattern.lightImpact);
+      await driver.trigger(HapticPattern.mediumImpact);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(backend.hasVibratorCalls, 1);
+      expect(backend.hasAmplitudeCalls, 1);
+    });
+
+    test('(d) yetenek veya titreşim hatası fırlatıldığında çökmez', () async {
+      final backend = _FakeVibratorBackend()..throwOnCapability = true;
+      final fallback = _FakeHapticDriver();
+      final driver = VibratorHapticDriver(
+        backend: backend,
+        fallbackDriver: fallback,
+      );
+
+      await expectLater(driver.trigger(HapticPattern.lightImpact), completes);
+      expect(fallback.triggeredPatterns, [HapticPattern.lightImpact]);
+
+      final backend2 = _FakeVibratorBackend()..throwOnVibrate = true;
+      final driver2 = VibratorHapticDriver(backend: backend2);
+      await expectLater(driver2.trigger(HapticPattern.lightImpact), completes);
+      await Future<void>.delayed(Duration.zero);
+    });
+
+    test('(f) Android için VibratorHapticDriver, diğer platformlar için FlutterHapticDriver seçilir',
+        () {
+      expect(
+        createDefaultHapticDriver(isAndroidOverride: true),
+        isA<VibratorHapticDriver>(),
+      );
+      expect(
+        createDefaultHapticDriver(isAndroidOverride: false),
+        isA<FlutterHapticDriver>(),
+      );
     });
   });
 }

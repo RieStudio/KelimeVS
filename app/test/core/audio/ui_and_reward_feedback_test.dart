@@ -33,7 +33,7 @@ class _RecordingFeedbackService implements FeedbackService {
   final List<GameSoundEvent> events = [];
 
   @override
-  Future<void> play(GameSoundEvent event) async {
+  Future<void> play(GameSoundEvent event, {HapticPattern? hapticOverride}) async {
     events.add(event);
   }
 
