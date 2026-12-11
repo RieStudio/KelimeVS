@@ -130,10 +130,13 @@ class PlayerAvatar extends StatelessWidget {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final effectiveAvatarId = AvatarIds.normalize(avatarId);
-    final validPhotoUrl = isUnknown ? null : PhotoUrlHelper.sanitize(photoUrl);
 
     Widget buildAvatarInner(double diameter) {
-      final imageCacheW = (diameter * dpr).round().clamp(1, 1024);
+      final displayPx = diameter * dpr;
+      final imageCacheW = displayPx.round().clamp(1, 1024);
+      final validPhotoUrl = isUnknown
+          ? null
+          : PhotoUrlHelper.withTargetSize(photoUrl, displayPx: displayPx);
 
       Widget buildAssetAvatar() {
         return Image.asset(
@@ -141,7 +144,7 @@ class PlayerAvatar extends StatelessWidget {
           width: diameter,
           height: diameter,
           fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
+          filterQuality: FilterQuality.high,
           cacheWidth: imageCacheW,
           gaplessPlayback: true,
           errorBuilder: (context, error, stackTrace) {
@@ -167,7 +170,7 @@ class PlayerAvatar extends StatelessWidget {
                 width: diameter,
                 height: diameter,
                 fit: BoxFit.cover,
-                filterQuality: FilterQuality.medium,
+                filterQuality: FilterQuality.high,
                 cacheWidth: imageCacheW,
                 cacheHeight: imageCacheW,
                 gaplessPlayback: true,

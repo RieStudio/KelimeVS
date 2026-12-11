@@ -8,9 +8,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/theme/app_dimens.dart';
 import 'package:app/core/utils/avatar_ids.dart';
 import 'package:app/core/utils/photo_url_helper.dart';
 import 'package:app/core/widgets/player_avatar.dart';
+import 'package:app/core/widgets/player_card.dart';
 import 'package:app/features/auth/application/auth_notifier.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/game/data/local_match_history_repository.dart';
@@ -232,6 +234,37 @@ void main() {
       expect(PhotoUrlHelper.sanitize(''), isNull);
       expect(PhotoUrlHelper.sanitize(null), isNull);
     });
+
+    test('withTargetSize scales =sNNN-c up to 256 and leaves unsuffixed URLs unchanged',
+        () {
+      const base = 'https://lh3.googleusercontent.com/a/ABC=s128-c';
+      expect(
+        PhotoUrlHelper.withTargetSize(base, displayPx: 80),
+        'https://lh3.googleusercontent.com/a/ABC=s128-c',
+      );
+      expect(
+        PhotoUrlHelper.withTargetSize(base, displayPx: 147),
+        'https://lh3.googleusercontent.com/a/ABC=s192-c',
+      );
+      expect(
+        PhotoUrlHelper.withTargetSize(base, displayPx: 264),
+        'https://lh3.googleusercontent.com/a/ABC=s256-c',
+      );
+      expect(
+        PhotoUrlHelper.withTargetSize(
+          'https://lh3.googleusercontent.com/a/ABC',
+          displayPx: 256,
+        ),
+        'https://lh3.googleusercontent.com/a/ABC',
+      );
+      expect(
+        PhotoUrlHelper.withTargetSize(
+          'https://evil.com/a/ABC=s128-c',
+          displayPx: 256,
+        ),
+        isNull,
+      );
+    });
   });
 
   group('PlayerAvatar with photoUrl', () {
@@ -264,7 +297,9 @@ void main() {
       final netProvider = netImg.image is ResizeImage
           ? (netImg.image as ResizeImage).imageProvider as NetworkImage
           : netImg.image as NetworkImage;
-      expect(netProvider.url, validUrl);
+      expect(netProvider.url,
+          'https://lh3.googleusercontent.com/a/test-photo=s256-c');
+      expect(netImg.filterQuality, FilterQuality.high);
 
       // Loading placeholder (frame == null) -> WebP avatarId asset
       await tester.pumpWidget(
@@ -325,6 +360,81 @@ void main() {
         find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage),
         findsNothing,
       );
+    });
+
+    testWidgets(
+        'PlayerCard with 42dp framed and unframed avatars has no overflow on 320dp width',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimens.screenPaddingHorizontal,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  Expanded(
+                    child: PlayerCard(
+                      name: 'ÇokUzunBirOyuncuTakmaAdı123',
+                      score: 99,
+                      isActive: true,
+                      remainingSeconds: 18,
+                      timeProgress: 0.9,
+                      avatar: PlayerAvatar.selfMatch(
+                        name: 'ÇokUzunBirOyuncuTakmaAdı123',
+                        frame: 'classic',
+                        avatarId: 'm1',
+                        size: AppDimens.avatarMatchCard,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: AppDimens.space8),
+                  Expanded(
+                    child: PlayerCard(
+                      name: 'DiğerÇokUzunRakipAdı456',
+                      score: 88,
+                      avatar: PlayerAvatar.opponent(
+                        name: 'DiğerÇokUzunRakipAdı456',
+                        frame: 'gold',
+                        avatarId: 'f3',
+                        size: AppDimens.avatarMatchCard,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      final selfAvatar = tester.widget<PlayerAvatar>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is PlayerAvatar && w.variant == PlayerAvatarVariant.selfMatch,
+        ),
+      );
+      final oppAvatar = tester.widget<PlayerAvatar>(
+        find.byWidgetPredicate(
+          (w) => w is PlayerAvatar && w.variant == PlayerAvatarVariant.opponent,
+        ),
+      );
+      expect(selfAvatar.size, AppDimens.avatarMatchCard);
+      expect(oppAvatar.size, AppDimens.avatarMatchCard);
+      expect(find.text('18${AppStrings.secondsSuffix}'), findsOneWidget);
+      expect(find.text('99'), findsOneWidget);
+      expect(find.text('88'), findsOneWidget);
     });
   });
 

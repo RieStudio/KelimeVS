@@ -94,13 +94,13 @@ class PlayerCard extends StatelessWidget {
             // İçerik: Avatar, Ad (+ opsiyonel Durum Notu / Kalan Süre) ve Skor
             Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppDimens.space8,
+                horizontal: AppDimens.space6,
                 vertical: AppDimens.space8,
               ),
               child: Row(
                 children: [
                   avatar,
-                  const SizedBox(width: AppDimens.space6),
+                  const SizedBox(width: AppDimens.space4),
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -140,17 +140,29 @@ class PlayerCard extends StatelessWidget {
                           },
                         ),
                         if (isActive && clampedSec != null)
-                          Text(
-                            '$clampedSec${AppStrings.secondsSuffix}',
-                            style: AppTextStyles.secondaryText,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '$clampedSec${AppStrings.secondsSuffix}',
+                              style: AppTextStyles.secondaryText,
+                              maxLines: 1,
+                            ),
                           ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: AppDimens.space6),
-                  Text(
-                    '$score',
-                    style: AppTextStyles.scoreSmall,
+                  const SizedBox(width: AppDimens.space4),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 34),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '$score',
+                        style: AppTextStyles.scoreSmall,
+                      ),
+                    ),
                   ),
                 ],
               ),
