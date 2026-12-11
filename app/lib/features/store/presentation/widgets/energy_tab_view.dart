@@ -256,9 +256,16 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
             ValueListenableBuilder<AdRewardedLoadStatus>(
               valueListenable: adService.rewardedStatusListenable,
               builder: (context, loadStatus, _) {
-                final wallAmount = adRewards.isPlacementAware
+                final rawWallAmount = adRewards.isPlacementAware
                     ? adRewards.amounts.wallEnergy
                     : adRewards.energyAmount;
+                final wallAmount = math.min(
+                  rawWallAmount,
+                  math.max(0, max - current),
+                );
+                if (wallAmount <= 0) {
+                  return const SizedBox.shrink();
+                }
                 final remaining = adRewards.remainingFor(AdPlacement.wallEnergy);
                 final cap = adRewards.capFor(AdPlacement.wallEnergy);
                 return Column(

@@ -12,6 +12,7 @@ import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/app_pressable.dart';
+import 'package:app/core/widgets/energy_pill.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/application/public_profile_provider.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
@@ -19,6 +20,7 @@ import 'package:app/features/profile/domain/energy_state.dart';
 import 'package:app/features/store/application/store_notifier.dart';
 import 'package:app/features/store/data/store_api_client.dart';
 import 'package:app/features/store/domain/models/store_item.dart';
+import 'package:app/features/store/presentation/widgets/energy_depleted_bottom_sheet.dart';
 import 'package:app/features/store/presentation/widgets/energy_tab_view.dart';
 
 class _TestProfileNotifier extends ProfileNotifier {
@@ -183,6 +185,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
@@ -330,6 +333,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
@@ -381,6 +385,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
@@ -436,6 +441,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
@@ -491,6 +497,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
@@ -539,6 +546,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
@@ -591,6 +599,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
@@ -798,6 +807,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey('scope_sheet'),
           overrides: [
             storeApiClientProvider.overrideWithValue(fakeApi),
             profileRepositoryProvider.overrideWithValue(_FakeProfileRepository()),
@@ -1035,6 +1045,132 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('5 / 6'), findsOneWidget);
       expect(find.text(AppStrings.energyPackFullDesc(1)), findsOneWidget);
+    });
+
+    testWidgets(
+        '(c & d) reklam butonu current 4,5,6,7,8 için wall_energy kuralına uyar; 7/6 bonus satırı ve EnergyPill korunur',
+        (tester) async {
+      Future<void> pumpTabWithCurrent(int current) async {
+        final energy = EnergyState(
+          enabled: true,
+          current: current,
+          max: 6,
+          packs: const [
+            EnergyPack(id: 'one', cost: 30, energy: 1),
+          ],
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            key: ValueKey('scope_$current'),
+            overrides: [
+              adServiceProvider.overrideWithValue(FakeAdService()),
+              networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+              profileProvider.overrideWith(
+                () => _TestProfileNotifier(
+                  ProfileState(
+                    isLoaded: true,
+                    coins: 100,
+                    energy: energy,
+                    adRewards: const AdRewardsInfo(
+                      enabled: true,
+                      energy: AdRewardQuota(remaining: 4, cap: 4),
+                      coins: AdRewardQuota(remaining: 8, cap: 8),
+                      amounts: AdRewardAmounts(wallEnergy: 2),
+                      placements: {
+                        AdPlacement.wallEnergy: AdRewardQuota(remaining: 4, cap: 4),
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: EnergyTabView(energy: energy, userCoins: 100),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      // current = 4 -> max - 4 = 2 -> "Reklamla +2 enerji"
+      await pumpTabWithCurrent(4);
+      expect(find.text(AppStrings.adWallEnergyButton(2)), findsOneWidget);
+
+      // current = 5 -> max - 5 = 1 -> "Reklamla +1 enerji"
+      await pumpTabWithCurrent(5);
+      expect(find.text(AppStrings.adWallEnergyButton(1)), findsOneWidget);
+
+      // current = 6, 7, 8 -> sunucu energy_full kuralı gereği reklam butonu gizli
+      await pumpTabWithCurrent(6);
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
+
+      // 7/6 iken "+1 bonus enerji" satırı korunur
+      await pumpTabWithCurrent(7);
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
+      expect(find.text('7 / 6'), findsOneWidget);
+      expect(find.text(AppStrings.energyOverflowBonusLabel(1)), findsOneWidget);
+
+      await pumpTabWithCurrent(8);
+      expect(find.byKey(const Key('energy_tab_watch_ad_button')), findsNothing);
+      expect(find.text('8 / 6'), findsOneWidget);
+      expect(find.text(AppStrings.energyOverflowBonusLabel(2)), findsOneWidget);
+
+      // EnergyPill 7/6 gösterimi korunur
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: EnergyPill(current: 7, max: 6),
+          ),
+        ),
+      );
+      expect(find.text('7/6'), findsOneWidget);
+
+      // EnergyDepletedBottomSheet de current=5 iken +1 enerji gösterir
+      const sheetEnergy = EnergyState(
+        enabled: true,
+        current: 5,
+        max: 6,
+        packs: [EnergyPack(id: 'one', cost: 30, energy: 1)],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('scope_sheet'),
+          overrides: [
+            adServiceProvider.overrideWithValue(FakeAdService()),
+            networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(
+                const ProfileState(
+                  isLoaded: true,
+                  coins: 100,
+                  energy: sheetEnergy,
+                  adRewards: AdRewardsInfo(
+                    enabled: true,
+                    energy: AdRewardQuota(remaining: 4, cap: 4),
+                    coins: AdRewardQuota(remaining: 8, cap: 8),
+                    amounts: AdRewardAmounts(wallEnergy: 2),
+                    placements: {
+                      AdPlacement.wallEnergy: AdRewardQuota(remaining: 4, cap: 4),
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: EnergyDepletedBottomSheet(
+                energy: sheetEnergy,
+                userCoins: 100,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(AppStrings.adWallEnergyButton(1)), findsOneWidget);
     });
   });
 }

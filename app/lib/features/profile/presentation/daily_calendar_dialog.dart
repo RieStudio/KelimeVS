@@ -168,7 +168,7 @@ class _DailyCalendarDialogState extends ConsumerState<DailyCalendarDialog>
           _claimedDayIndex = claimedIdx;
           _claimedReward = DailyCalendarReward(
             coins: coins > 0 ? coins : expectedReward.coins,
-            energy: energy > 0 ? energy : expectedReward.energy,
+            energy: math.max(0, energy),
           );
         });
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -595,7 +595,9 @@ class _DailyCalendarGrid extends StatelessWidget {
             cell = KeyedSubtree(key: todayCellKey, child: cell);
           }
 
-          if (poppedDayIndex == index && poppedReward != null) {
+          if (poppedDayIndex == index &&
+              poppedReward != null &&
+              (poppedReward!.coins > 0 || poppedReward!.energy > 0)) {
             cell = Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.topCenter,

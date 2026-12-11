@@ -534,6 +534,13 @@ void main() {
       expect(container.read(profileProvider).energy?.current, 6);
       expect(find.text(AppStrings.dailyCalendarClaimedButton), findsOneWidget);
       expect(find.byKey(const Key('daily_calendar_pop_bubble')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('daily_calendar_pop_bubble')),
+          matching: find.byType(EnergyIcon),
+        ),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('daily_calendar_tomorrow_row')), findsOneWidget);
       expect(find.byKey(const Key('daily_calendar_check_4')), findsOneWidget);
 
@@ -542,6 +549,109 @@ void main() {
       expect(find.byKey(const Key('daily_calendar_card')), findsNothing);
       // No target key in standalone dialog test -> pending clears immediately
       expect(container.read(pendingVisualRewardProvider).hasPending, isFalse);
+    });
+
+    testWidgets('hides energy in pop bubble when server returns energy == 0 (clamped at overflowMax), while preview remains unchanged', (tester) async {
+      final api = _FakeProfileApiClient();
+      final afterClaimCalendar = _sampleCalendar(
+        dayIndex: 6, // Yarın Gün 7 (+60 jeton + 1 enerji) -> önizleme testi
+        canClaimToday: false,
+        claimedToday: true,
+      );
+      const clampedEnergy = EnergyState(
+        enabled: true,
+        current: 8,
+        max: 6,
+        regenSeconds: 300,
+      );
+      api.claimResult = DailyCalendarClaimSuccess(
+        coins: 40,
+        energy: 0, // Sunucu overflowMax nedeniyle 0 verdi
+        dayIndexAfter: 6,
+        balance: 140,
+        energyState: clampedEnergy,
+        dailyCalendar: afterClaimCalendar,
+      );
+
+      final initialState = ProfileState(
+        nickname: 'Deniz',
+        coins: 100,
+        isLoaded: true,
+        energy: clampedEnergy,
+        dailyCalendar: _sampleCalendar(dayIndex: 3, canClaimToday: true),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            profileApiClientProvider.overrideWithValue(api),
+            profileRepositoryProvider.overrideWithValue(
+              const LocalProfileRepository(),
+            ),
+            profileProvider.overrideWith(
+              () => _TestProfileNotifier(initialState),
+            ),
+            networkStatusProvider.overrideWith(
+              () => _TestNetworkStatusNotifier(NetworkStatus.online),
+            ),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) {
+                return Scaffold(
+                  body: Center(
+                    child: ElevatedButton(
+                      onPressed: () => DailyCalendarDialog.show(context),
+                      child: const Text('Open'),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Önizleme (CTA butonu) Gün 4 için enerji ikonunu göstermeye devam eder
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('daily_calendar_cta_button')),
+          matching: find.byType(EnergyIcon),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('daily_calendar_cta_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Balon +40 jetonu gösterir ama energy == 0 olduğu için EnergyIcon göstermez
+      final bubbleFinder = find.byKey(const Key('daily_calendar_pop_bubble'));
+      expect(bubbleFinder, findsOneWidget);
+      expect(
+        find.descendant(of: bubbleFinder, matching: find.text('+40')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: bubbleFinder, matching: find.byType(EnergyIcon)),
+        findsNothing,
+      );
+
+      // Yarın önizlemesi (Gün 7 -> 1 enerji) değişmeden enerji ikonunu gösterir
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('daily_calendar_tomorrow_row')),
+          matching: find.byType(EnergyIcon),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.pump(const Duration(milliseconds: 1600));
+      await tester.pump(const Duration(milliseconds: 250));
     });
 
     testWidgets('handles 409 already_claimed and 503 calendar_disabled by closing dialog', (tester) async {
