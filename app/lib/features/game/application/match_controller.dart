@@ -461,6 +461,8 @@ class MatchController extends Notifier<MatchUiState>
       clearBoardScores: true,
     );
 
+    _feedbackTracker.onRoundStart(roundNumber: 1);
+
     final List<Question> pool;
     if (questions != null) {
       pool = questions;
@@ -1161,7 +1163,9 @@ class MatchController extends Notifier<MatchUiState>
     } else if (nextState.phase == MatchPhase.roundActive) {
       if (prevState?.phase == null ||
           prevState?.phase == MatchPhase.roundEnded) {
-        _feedbackTracker.onRoundStart();
+        _feedbackTracker.onRoundStart(
+          roundNumber: nextState.decisiveRounds + 1,
+        );
       }
       _cancelTransitionTimer();
     }

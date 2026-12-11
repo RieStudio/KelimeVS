@@ -17,6 +17,7 @@ class MatchFeedbackTracker {
 
   bool _matchEndPlayed = false;
   int? _lastTickSecond;
+  int? _lastRoundStartRound;
 
   MatchFeedbackTracker(this._readFeedback);
 
@@ -24,6 +25,7 @@ class MatchFeedbackTracker {
   void reset() {
     _matchEndPlayed = false;
     _lastTickSecond = null;
+    _lastRoundStartRound = null;
   }
 
   /// Canlı gelen bir cevap sonucunu ses/titreşim olayına dönüştürür.
@@ -79,9 +81,23 @@ class MatchFeedbackTracker {
   }
 
   /// Yeni tur başladığında çağrılır.
-  void onRoundStart() {
+  ///
+  /// [roundNumber] verilirse aynı tur için ikinci kez tetiklenmesini engeller.
+  void onRoundStart({int? roundNumber}) {
+    if (roundNumber != null && _lastRoundStartRound == roundNumber) {
+      return;
+    }
+    if (roundNumber != null) {
+      _lastRoundStartRound = roundNumber;
+    }
     _lastTickSecond = null;
     _play(GameSoundEvent.roundStart);
+  }
+
+  /// Yeniden bağlanma veya maç ortası snapshot senkronizasyonunda mevcut turun
+  /// zaten başladığını ses çalmadan işaretler.
+  void markRoundStarted(int roundNumber) {
+    _lastRoundStartRound = roundNumber;
   }
 
   /// Tur bittiğinde çağrılır.

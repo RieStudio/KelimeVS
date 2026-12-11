@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/ads/ad_providers.dart';
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_status_provider.dart';
@@ -88,6 +90,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
   String? _soloMatchId;
   bool _isOnlineMatch = false;
   bool _isOpponentFound = false;
+  bool _hasPlayedOpponentFoundSound = false;
   bool _isCancelled = false;
   bool _isMatchedLocked = false;
 
@@ -403,6 +406,13 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
       _transitionController.value = 1.0;
     } else {
       _transitionController.forward();
+    }
+
+    if (!_hasPlayedOpponentFoundSound) {
+      _hasPlayedOpponentFoundSound = true;
+      unawaited(
+        ref.read(feedbackServiceProvider).play(GameSoundEvent.opponentFound),
+      );
     }
 
     // Tanıtım süresi (3.5 sn) boyunca rakip, soru kartı ve dolan ilerleme çubuğu gösterilir

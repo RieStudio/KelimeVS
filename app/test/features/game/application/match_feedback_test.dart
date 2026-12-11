@@ -245,6 +245,23 @@ void main() {
 
       expect(feedback.events, [GameSoundEvent.matchWin]);
     });
+
+    test('(g) roundStart aynı tur için tekrar çalmaz ve markRoundStarted ile sessiz geçilir',
+        () {
+      final feedback = _RecordingFeedbackService();
+      final tracker = MatchFeedbackTracker(() => feedback);
+
+      tracker.onRoundStart(roundNumber: 1);
+      tracker.onRoundStart(roundNumber: 1);
+      tracker.markRoundStarted(2);
+      tracker.onRoundStart(roundNumber: 2);
+      tracker.onRoundStart(roundNumber: 3);
+
+      expect(feedback.events, [
+        GameSoundEvent.roundStart,
+        GameSoundEvent.roundStart,
+      ]);
+    });
   });
 
   group('Solo (MatchController) ve Ranked (OnlineMatchSession) Tutarlılığı', () {

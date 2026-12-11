@@ -310,6 +310,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
 
     _subscription = activeClient.events.listen(_handleEvent);
     _startTickTimer();
+    _feedbackTracker.onRoundStart(roundNumber: 1);
 
     await activeClient.connect(matchId);
   }
@@ -612,14 +613,9 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     }
 
     // Yeniden bağlanma veya ilk snapshot senkronizasyonunda geçmiş olaylar
-    // yeniden seslendirilmez; yalnızca taze maçın 1. tur başlangıcı çalar.
+    // yeniden seslendirilmez; 1. tur sesi oturum açılışında zaten çalınmıştır.
     if (isReconnectSync || isInitialSnapshot) {
-      if (isInitialSnapshot &&
-          !isReconnectSync &&
-          mappedPhase == MatchPhase.roundActive &&
-          onlineState.attempts.isEmpty) {
-        _feedbackTracker.onRoundStart();
-      }
+      _feedbackTracker.markRoundStarted(onlineState.roundNumber);
       _lastProcessedAttemptCount = onlineState.attempts.length;
       _lastProcessedRoundNumber = onlineState.roundNumber;
       _lastProcessedPhase = mappedPhase;
@@ -634,7 +630,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
 
     if (mappedPhase == MatchPhase.roundActive &&
         (roundChanged || _lastProcessedPhase == MatchPhase.roundEnded)) {
-      _feedbackTracker.onRoundStart();
+      _feedbackTracker.onRoundStart(roundNumber: onlineState.roundNumber);
     }
 
     if (onlineState.attempts.length > _lastProcessedAttemptCount) {

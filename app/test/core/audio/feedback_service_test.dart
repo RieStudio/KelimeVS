@@ -288,7 +288,21 @@ void main() {
       ]);
       expect(
         soundPlayer.preloadedAssets.length,
+        19,
+      );
+      expect(
+        soundPlayer.preloadedAssets.length,
         GameSoundEvent.values.length,
+      );
+      expect(kFeedbackEventConfigs[GameSoundEvent.opponentFound]!.volume, 0.8);
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.opponentFound]!.releaseDelayMs,
+        1800,
+      );
+      expect(kFeedbackEventConfigs[GameSoundEvent.roundStart]!.volume, 0.8);
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.roundStart]!.releaseDelayMs,
+        1800,
       );
       for (final event in GameSoundEvent.values) {
         final assetPath = kFeedbackEventConfigs[event]!.soundAssetPath;
@@ -306,7 +320,21 @@ void main() {
       await service.preload();
       expect(
         soundPlayer.preloadedAssets.length,
+        19,
+      );
+      expect(
+        soundPlayer.preloadedAssets.length,
         GameSoundEvent.values.length,
+      );
+      expect(kFeedbackEventConfigs[GameSoundEvent.opponentFound]!.volume, 0.8);
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.opponentFound]!.releaseDelayMs,
+        1800,
+      );
+      expect(kFeedbackEventConfigs[GameSoundEvent.roundStart]!.volume, 0.8);
+      expect(
+        kFeedbackEventConfigs[GameSoundEvent.roundStart]!.releaseDelayMs,
+        1800,
       );
 
       await service.play(GameSoundEvent.correct);
