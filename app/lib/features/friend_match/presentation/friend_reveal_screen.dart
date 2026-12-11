@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/network_status_provider.dart';
 import '../../../core/ads/ad_providers.dart';
 import '../../../core/config/ad_config.dart';
-import '../../../core/network/network_status_provider.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/utils/avatar_ids.dart';
 import '../../../core/theme/app_colors.dart';

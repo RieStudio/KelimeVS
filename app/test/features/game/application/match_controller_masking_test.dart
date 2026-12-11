@@ -9,7 +9,6 @@ import 'package:app/core/text_filter/app_text_filter.dart';
 import 'package:app/features/game/application/match_controller.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/domain/bot/bot_config.dart';
-import 'package:app/features/game/domain/match/match_config.dart';
 import 'package:app/features/game/domain/models.dart';
 
 class FakeClock implements GameClock {

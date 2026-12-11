@@ -23,7 +23,6 @@ import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/domain/match_request_models.dart';
 import '../../match_request/presentation/widgets/match_request_toast.dart';
 import '../application/public_profile_provider.dart';
-import '../data/public_profile_api_client.dart';
 import '../domain/public_profile_model.dart';
 
 /// Başka bir oyuncunun herkese açık profilini açan evrensel rota yardımcısı.

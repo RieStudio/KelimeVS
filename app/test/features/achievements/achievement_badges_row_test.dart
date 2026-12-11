@@ -1,8 +1,6 @@
 import 'package:app/core/strings/app_strings.dart';
-import 'package:app/features/achievements/domain/user_achievement.dart';
 import 'package:app/features/achievements/presentation/widgets/achievement_badges_row.dart';
 import 'package:app/features/achievements/presentation/widgets/achievement_detail_sheet.dart';
-import 'package:app/features/auth/application/auth_notifier.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
