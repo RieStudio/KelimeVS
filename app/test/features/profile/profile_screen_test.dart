@@ -239,4 +239,134 @@ void main() {
     expect(find.text('Üçlü Seri'), findsOneWidget);
     expect(find.text('x4 kez kazanıldı'), findsOneWidget);
   });
+
+  testWidgets('6. Kök rotada avatar seçici açıkken ve kapandıktan sonra geri butonu görünmez', (tester) async {
+    await tester.pumpWidget(buildTestScreen());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('profile_avatar_edit_button')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('avatar_option_f2')));
+    await tester.pump();
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+  });
+
+  testWidgets('7. Kök rotada Google fotoğraf menüsü açıkken profil güncellenince geri butonu çıkmaz', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_ProfileTestAuthRepo()),
+          authNotifierProvider.overrideWith(() => _TestAuthNotifier(isGoogleLinked: true)),
+          profileProvider.overrideWith(
+            () => _TestProfileNotifier(
+              const ProfileState(
+                nickname: 'Mehmet',
+                isLoaded: true,
+                isGuest: false,
+                hasGooglePhoto: true,
+                useGooglePhoto: true,
+                photoUrl: 'https://example.com/photo.jpg',
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: ProfileScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+
+    await tester.tap(find.bySemanticsLabel(AppStrings.more));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
+    await tester.pump();
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+
+    // Menüyü dışarı dokunarak kapat
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+  });
+
+  testWidgets('8. Kök rotada takma ad diyaloğu açıkken ve kapandıktan sonra geri butonu çıkmaz', (tester) async {
+    await tester.pumpWidget(buildTestScreen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(SecondaryButton, AppStrings.changeNickname));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'YeniAd_42');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(PrimaryButton, AppStrings.save));
+    await tester.pump();
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+
+    await tester.pumpAndSettle();
+    expect(find.text('YeniAd_42'), findsOneWidget);
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
+  });
+
+  testWidgets('9. Push edilmiş ProfileScreen rotasında geri butonu görünür ve önceki rotaya döner', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_ProfileTestAuthRepo()),
+          authNotifierProvider.overrideWith(() => _TestAuthNotifier()),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ProfileScreen(),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Profile'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open Profile'));
+    await tester.pumpAndSettle();
+
+    final backButton = find.byKey(const Key('profile_back_button'));
+    expect(backButton, findsOneWidget);
+
+    await tester.tap(backButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Profile'), findsOneWidget);
+    expect(find.byType(ProfileScreen), findsNothing);
+  });
+
+  testWidgets('10. Kök rotada maybePop çağrısı kök rotayı pop etmez ve çökmez', (tester) async {
+    await tester.pumpWidget(buildTestScreen());
+    await tester.pumpAndSettle();
+
+    final context = tester.element(find.byType(ProfileScreen));
+    final didPop = await Navigator.of(context).maybePop();
+    await tester.pumpAndSettle();
+
+    expect(didPop, isFalse);
+    expect(find.byType(ProfileScreen), findsOneWidget);
+  });
 }

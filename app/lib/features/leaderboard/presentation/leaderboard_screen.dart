@@ -96,7 +96,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
       syncError: syncError,
     );
 
-    final canPop = Navigator.of(context).canPop();
+    final canPop = !(ModalRoute.of(context)?.isFirst ?? true);
 
     return Scaffold(
       key: const Key('leaderboard_screen'),
@@ -106,7 +106,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
           children: [
             const SizedBox(height: AppDimens.space12),
 
-            // 1. Üst Çubuk: Geri butonu (yalnızca canPop ise), Başlık ve Kalan Süre Rozeti
+            // 1. Üst Çubuk: Geri butonu (yalnızca push edilmiş rotada), Başlık ve Kalan Süre Rozeti
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppDimens.screenPaddingHorizontal,
@@ -118,7 +118,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                       key: const Key('leaderboard_back_button'),
                       icon: AppIcons.back,
                       semanticLabel: AppStrings.back,
-                      onTap: () => Navigator.of(context).pop(),
+                      onTap: () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: AppDimens.space12),
                   ],

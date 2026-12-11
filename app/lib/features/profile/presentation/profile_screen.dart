@@ -504,7 +504,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       isGuest: profile.isGuest,
     );
 
-    final canPop = Navigator.of(context).canPop();
+    final canPop = !(ModalRoute.of(context)?.isFirst ?? true);
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -528,9 +528,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       children: [
                         if (canPop)
                           AppIconButton(
+                            key: const Key('profile_back_button'),
                             icon: AppIcons.back,
                             semanticLabel: AppStrings.back,
-                            onTap: () => Navigator.of(context).pop(),
+                            onTap: () => Navigator.of(context).maybePop(),
                           )
                         else
                           const SizedBox(width: 44, height: 44),

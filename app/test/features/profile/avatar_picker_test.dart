@@ -194,11 +194,13 @@ void main() {
     await tester.tap(find.byKey(const Key('avatar_option_f3')));
     await tester.pump();
     expect(api.setAvatarCalls, ['f3']);
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
 
     // 150ms geçiş süresi sonrası panel kapanır
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.byType(AvatarPickerBottomSheet), findsNothing);
+    expect(find.byKey(const Key('profile_back_button')), findsNothing);
 
     final avatarWidget = tester.widget<PlayerAvatar>(find.byType(PlayerAvatar));
     expect(avatarWidget.avatarId, 'f3');
