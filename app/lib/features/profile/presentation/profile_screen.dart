@@ -83,6 +83,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bool enabled,
     ScaffoldMessengerState? messenger,
   ) async {
+    unawaited(ref.read(feedbackServiceProvider).play(GameSoundEvent.toggle));
     final res =
         await ref.read(profileProvider.notifier).setUseGooglePhoto(enabled);
     if (res is PhotoSettingError || res is PhotoSettingGuestUnavailable) {
@@ -100,8 +101,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } else {
-      unawaited(ref.read(feedbackServiceProvider).play(GameSoundEvent.toggle));
     }
   }
 

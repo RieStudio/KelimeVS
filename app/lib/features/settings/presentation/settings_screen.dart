@@ -139,16 +139,15 @@ class SettingsScreen extends ConsumerWidget {
                         subtitle: AppStrings.settingsAllowMatchRequestsSubtitle,
                         value: allowMatchRequests,
                         onChanged: (newValue) async {
+                          unawaited(
+                            ref
+                                .read(feedbackServiceProvider)
+                                .play(GameSoundEvent.toggle),
+                          );
                           final ok = await ref
                               .read(profileProvider.notifier)
                               .updateAllowMatchRequests(newValue);
-                          if (ok) {
-                            unawaited(
-                              ref
-                                  .read(feedbackServiceProvider)
-                                  .play(GameSoundEvent.toggle),
-                            );
-                          } else if (context.mounted) {
+                          if (!ok && context.mounted) {
                             ScaffoldMessenger.of(context).hideCurrentSnackBar();
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -188,14 +187,17 @@ class SettingsScreen extends ConsumerWidget {
                             subtitle: AppStrings.settingsSoundEffectsSubtitle,
                             value: audioSettings.soundEnabled,
                             onChanged: (newValue) async {
-                              await ref
+                              final saveFuture = ref
                                   .read(audioSettingsProvider.notifier)
                                   .setSoundEnabled(newValue);
                               if (newValue) {
-                                await ref
-                                    .read(feedbackServiceProvider)
-                                    .play(GameSoundEvent.toggle);
+                                unawaited(
+                                  ref
+                                      .read(feedbackServiceProvider)
+                                      .play(GameSoundEvent.toggle),
+                                );
                               }
+                              await saveFuture;
                             },
                           ),
                           const Divider(
@@ -211,14 +213,15 @@ class SettingsScreen extends ConsumerWidget {
                             subtitle: AppStrings.settingsHapticsSubtitle,
                             value: audioSettings.hapticsEnabled,
                             onChanged: (newValue) async {
-                              await ref
+                              final saveFuture = ref
                                   .read(audioSettingsProvider.notifier)
                                   .setHapticsEnabled(newValue);
-                              if (newValue) {
-                                await ref
+                              unawaited(
+                                ref
                                     .read(feedbackServiceProvider)
-                                    .playHapticOnly(GameSoundEvent.toggle);
-                              }
+                                    .play(GameSoundEvent.toggle),
+                              );
+                              await saveFuture;
                             },
                           ),
                         ],

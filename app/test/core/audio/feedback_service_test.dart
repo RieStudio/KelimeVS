@@ -123,7 +123,7 @@ void main() {
         final cfg = kFeedbackEventConfigs[event];
         expect(cfg, isNotNull, reason: '$event yapılandırması eksik');
         expect(cfg!.volume, inInclusiveRange(0.0, 1.0));
-        expect(cfg.releaseDelayMs, greaterThanOrEqualTo(800));
+        expect(cfg.releaseDelayMs, greaterThanOrEqualTo(450));
       }
     });
 

@@ -74,9 +74,9 @@ const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
   GameSoundEvent.toggle: FeedbackEventConfig(
     soundAssetPath: 'sounds/toggle.mp3',
     haptic: HapticPattern.selectionClick,
-    cooldown: Duration(milliseconds: 80),
+    cooldown: Duration(milliseconds: 60),
     volume: 0.5,
-    releaseDelayMs: 900,
+    releaseDelayMs: 450,
   ),
   GameSoundEvent.correct: FeedbackEventConfig(
     soundAssetPath: 'sounds/correct.mp3',
