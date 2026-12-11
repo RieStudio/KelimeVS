@@ -5,11 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/utils/avatar_ids.dart';
 import '../../../core/utils/photo_url_helper.dart';
 import '../../auth/application/auth_notifier.dart';
 import '../../game/application/match_controller.dart';
+import '../../game/application/match_feedback_tracker.dart';
 import '../../game/application/match_history_provider.dart';
 import '../../game/application/match_providers.dart';
 import '../../game/application/match_session.dart';
@@ -162,6 +165,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   final GameClock? _injectedClock;
   final math.Random? _injectedRandom;
   final TextFilter? _injectedTextFilter;
+  final FeedbackService? _injectedFeedbackService;
   final Duration leaveTimeoutDuration;
   final Timer Function(Duration duration, void Function() callback)?
   _injectedTimerFactory;
@@ -170,11 +174,13 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     GameClock? clock,
     math.Random? random,
     TextFilter? textFilter,
+    FeedbackService? feedbackService,
     this.leaveTimeoutDuration = const Duration(seconds: 3),
     Timer Function(Duration duration, void Function() callback)? timerFactory,
   }) : _injectedClock = clock,
        _injectedRandom = random,
        _injectedTextFilter = textFilter,
+       _injectedFeedbackService = feedbackService,
        _injectedTimerFactory = timerFactory;
 
   OnlineMatchClient? _client;
@@ -199,6 +205,12 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   /// Sunucudan `final` gelmeden yerel terk zaman aşımı olursa kullanılacak tamamlanmış turlar.
   final List<OnlineRoundRecord> _observedRounds = [];
   int _lastObservedRoundCount = 0;
+  int _lastProcessedAttemptCount = 0;
+  int _lastProcessedRoundNumber = 0;
+  MatchPhase? _lastProcessedPhase;
+  late final MatchFeedbackTracker _feedbackTracker = MatchFeedbackTracker(
+    () => _feedbackService,
+  );
 
   @override
   MatchUiState build() {
@@ -212,6 +224,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   math.Random get _random => _injectedRandom ?? ref.read(randomProvider);
   TextFilter get _textFilter =>
       _injectedTextFilter ?? ref.read(textFilterProvider);
+  FeedbackService get _feedbackService =>
+      _injectedFeedbackService ?? ref.read(feedbackServiceProvider);
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -272,6 +286,10 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     _questionTextCache.clear();
     _observedRounds.clear();
     _lastObservedRoundCount = 0;
+    _lastProcessedAttemptCount = 0;
+    _lastProcessedRoundNumber = 0;
+    _lastProcessedPhase = null;
+    _feedbackTracker.reset();
 
     state = MatchUiState(
       isLoading: true,
@@ -320,6 +338,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   }
 
   void _handleStateUpdate(OnlineMatchState onlineState) {
+    final prevOnlineState = _lastOnlineState;
     _lastOnlineState = onlineState;
 
     if (!onlineState.opponentConnected) {
@@ -574,6 +593,86 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       giveAnswerCost: giveAnswerCost,
       giveAnswerRemainingUses: giveAnswerRemainingUses,
     );
+
+    _processOnlineFeedbackEvents(
+      onlineState: onlineState,
+      mappedPhase: mappedPhase,
+      isInitialSnapshot: prevOnlineState == null,
+    );
+  }
+
+  void _processOnlineFeedbackEvents({
+    required OnlineMatchState onlineState,
+    required MatchPhase mappedPhase,
+    required bool isInitialSnapshot,
+  }) {
+    final bool isReconnectSync = _wasReconnecting;
+    if (_wasReconnecting) {
+      _wasReconnecting = false;
+    }
+
+    // Yeniden bağlanma veya ilk snapshot senkronizasyonunda geçmiş olaylar
+    // yeniden seslendirilmez; yalnızca taze maçın 1. tur başlangıcı çalar.
+    if (isReconnectSync || isInitialSnapshot) {
+      if (isInitialSnapshot &&
+          !isReconnectSync &&
+          mappedPhase == MatchPhase.roundActive &&
+          onlineState.attempts.isEmpty) {
+        _feedbackTracker.onRoundStart();
+      }
+      _lastProcessedAttemptCount = onlineState.attempts.length;
+      _lastProcessedRoundNumber = onlineState.roundNumber;
+      _lastProcessedPhase = mappedPhase;
+      return;
+    }
+
+    final bool roundChanged =
+        onlineState.roundNumber != _lastProcessedRoundNumber;
+    if (roundChanged) {
+      _lastProcessedAttemptCount = 0;
+    }
+
+    if (mappedPhase == MatchPhase.roundActive &&
+        (roundChanged || _lastProcessedPhase == MatchPhase.roundEnded)) {
+      _feedbackTracker.onRoundStart();
+    }
+
+    if (onlineState.attempts.length > _lastProcessedAttemptCount) {
+      for (var i = _lastProcessedAttemptCount;
+          i < onlineState.attempts.length;
+          i++) {
+        final attempt = onlineState.attempts[i];
+        if (attempt.result == 'correct') {
+          _feedbackTracker.onAnswerResult(
+            isMine: attempt.mine,
+            isCorrect: true,
+          );
+        }
+      }
+    }
+
+    if (mappedPhase == MatchPhase.roundEnded &&
+        _lastProcessedPhase != MatchPhase.roundEnded) {
+      final lr = onlineState.lastRound;
+      final bool? winnerIsMe =
+          (lr == null || lr.draw) ? null : lr.winnerIsMe;
+      _feedbackTracker.onRoundEnded(
+        winnerIsMe: winnerIsMe,
+        alsoEndsMatch: false,
+      );
+    } else if (mappedPhase == MatchPhase.matchFinished &&
+        onlineState.endedBy != 'draw_limit_reached' &&
+        !state.isVoided) {
+      _feedbackTracker.onMatchFinished(
+        isDraw: onlineState.winnerIsMe == null,
+        winnerIsMe: onlineState.winnerIsMe,
+        isVoided: state.isVoided,
+      );
+    }
+
+    _lastProcessedAttemptCount = onlineState.attempts.length;
+    _lastProcessedRoundNumber = onlineState.roundNumber;
+    _lastProcessedPhase = mappedPhase;
   }
 
   void _handleFeedback(OnlineMatchFeedback feedback) {
@@ -592,6 +691,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     }
 
     if (feedbackType == MatchFeedbackType.alreadySaid) {
+      _feedbackTracker.onAnswerResult(isMine: true, isRepeated: true);
       final matchedIndex = MatchUiState.findMatchingCorrectAttemptIndex(
         state.displayAttempts,
         feedback.answerDisplay,
@@ -614,6 +714,12 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       }
       return;
     }
+
+    _feedbackTracker.onAnswerResult(
+      isMine: true,
+      isWrong: feedbackType == MatchFeedbackType.wrong,
+      isNearMiss: feedbackType == MatchFeedbackType.nearMiss,
+    );
 
     state = state.copyWith(
       lastFeedback: feedbackType,
@@ -753,6 +859,12 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       opponentPhotoUrl: resolvedOpponentPhotoUrl,
       clearOpponentPhotoUrl: resolvedOpponentPhotoUrl == null,
       rematchAvailable: canRematch,
+    );
+
+    _feedbackTracker.onMatchFinished(
+      isDraw: false,
+      winnerIsMe: finalMsg.winnerIsMe,
+      isVoided: state.isVoided,
     );
 
     if (finalMsg.coins != null) {
@@ -1138,6 +1250,12 @@ class OnlineMatchSession extends Notifier<MatchUiState>
         if (remaining != state.remainingMs) {
           state = state.copyWith(remainingMs: remaining);
         }
+        _feedbackTracker.onTick(
+          phase: match.phase,
+          isMyTurn: match.turnPlayerId == 'me',
+          remainingMs: remaining,
+          isPaused: false,
+        );
       } else if (match.phase == MatchPhase.roundEnded &&
           onlineState.nextRoundAtMs != null) {
         final estimatedServerNow = nowLocalMs + onlineState.clockOffsetMs;

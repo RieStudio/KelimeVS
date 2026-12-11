@@ -38,7 +38,8 @@ enum HapticPattern {
   heavyImpact,
 }
 
-/// Bir olayın ses dosyası, titreşim tipi ve minimum tekrar aralığı tanımı.
+/// Bir olayın ses dosyası, ses seviyesi, iade gecikmesi, titreşim tipi ve
+/// minimum tekrar aralığı tanımı.
 @immutable
 class FeedbackEventConfig {
   /// `audioplayers` [AssetSource] için `assets/` göreli yolu (`sounds/*.mp3`).
@@ -46,10 +47,18 @@ class FeedbackEventConfig {
   final HapticPattern haptic;
   final Duration cooldown;
 
+  /// Çalma ses seviyesi (`0.0` - `1.0`).
+  final double volume;
+
+  /// `AudioPool.start()` sonrası oynatıcının `stop()` ile havuza iade edilme süresi.
+  final int releaseDelayMs;
+
   const FeedbackEventConfig({
     required this.soundAssetPath,
     required this.haptic,
     required this.cooldown,
+    required this.volume,
+    required this.releaseDelayMs,
   });
 }
 
@@ -59,91 +68,127 @@ const Map<GameSoundEvent, FeedbackEventConfig> kFeedbackEventConfigs = {
     soundAssetPath: 'sounds/tap.mp3',
     haptic: HapticPattern.selectionClick,
     cooldown: Duration(milliseconds: 50),
+    volume: 0.5,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.toggle: FeedbackEventConfig(
     soundAssetPath: 'sounds/toggle.mp3',
     haptic: HapticPattern.selectionClick,
     cooldown: Duration(milliseconds: 80),
+    volume: 0.5,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.correct: FeedbackEventConfig(
     soundAssetPath: 'sounds/correct.mp3',
     haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 120),
+    volume: 0.9,
+    releaseDelayMs: 1000,
   ),
   GameSoundEvent.opponentCorrect: FeedbackEventConfig(
     soundAssetPath: 'sounds/opponent_correct.mp3',
     haptic: HapticPattern.none,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.4,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.wrong: FeedbackEventConfig(
     soundAssetPath: 'sounds/wrong.mp3',
     haptic: HapticPattern.mediumImpact,
     cooldown: Duration(milliseconds: 120),
+    volume: 0.8,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.near: FeedbackEventConfig(
     soundAssetPath: 'sounds/near.mp3',
     haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 120),
+    volume: 0.7,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.repeated: FeedbackEventConfig(
     soundAssetPath: 'sounds/repeated.mp3',
     haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 120),
+    volume: 0.6,
+    releaseDelayMs: 900,
   ),
   GameSoundEvent.tick: FeedbackEventConfig(
     soundAssetPath: 'sounds/tick.mp3',
     haptic: HapticPattern.none,
     cooldown: Duration(milliseconds: 400),
+    volume: 0.45,
+    releaseDelayMs: 800,
   ),
   GameSoundEvent.roundStart: FeedbackEventConfig(
     soundAssetPath: 'sounds/round_start.mp3',
     haptic: HapticPattern.none,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.7,
+    releaseDelayMs: 1500,
   ),
   GameSoundEvent.roundWin: FeedbackEventConfig(
     soundAssetPath: 'sounds/round_win.mp3',
     haptic: HapticPattern.mediumImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.9,
+    releaseDelayMs: 1500,
   ),
   GameSoundEvent.roundLose: FeedbackEventConfig(
     soundAssetPath: 'sounds/round_lose.mp3',
     haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.7,
+    releaseDelayMs: 1500,
   ),
   GameSoundEvent.matchWin: FeedbackEventConfig(
     soundAssetPath: 'sounds/match_win.mp3',
     haptic: HapticPattern.heavyImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 1.0,
+    releaseDelayMs: 2800,
   ),
   GameSoundEvent.matchLose: FeedbackEventConfig(
     soundAssetPath: 'sounds/match_lose.mp3',
     haptic: HapticPattern.mediumImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 1.0,
+    releaseDelayMs: 2500,
   ),
   GameSoundEvent.matchDraw: FeedbackEventConfig(
     soundAssetPath: 'sounds/match_draw.mp3',
     haptic: HapticPattern.lightImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 1.0,
+    releaseDelayMs: 2000,
   ),
   GameSoundEvent.coin: FeedbackEventConfig(
     soundAssetPath: 'sounds/coin.mp3',
     haptic: HapticPattern.selectionClick,
     cooldown: Duration(milliseconds: 80),
+    volume: 0.8,
+    releaseDelayMs: 1000,
   ),
   GameSoundEvent.energy: FeedbackEventConfig(
     soundAssetPath: 'sounds/energy.mp3',
     haptic: HapticPattern.none,
     cooldown: Duration(milliseconds: 80),
+    volume: 0.7,
+    releaseDelayMs: 1000,
   ),
   GameSoundEvent.rewardClaim: FeedbackEventConfig(
     soundAssetPath: 'sounds/reward_claim.mp3',
     haptic: HapticPattern.mediumImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.9,
+    releaseDelayMs: 1800,
   ),
   GameSoundEvent.purchase: FeedbackEventConfig(
     soundAssetPath: 'sounds/purchase.mp3',
     haptic: HapticPattern.mediumImpact,
     cooldown: Duration(milliseconds: 150),
+    volume: 0.8,
+    releaseDelayMs: 1300,
   ),
 };
 
@@ -177,7 +222,11 @@ abstract interface class FeedbackService {
 /// Düşük gecikmeli ses oynatıcı havuzu soyutlaması (testlerde sahtelenebilir).
 abstract interface class SoundPoolPlayer {
   Future<void> preloadAsset(String assetPath);
-  Future<void> playAsset(String assetPath);
+  Future<void> playAsset(
+    String assetPath, {
+    double volume = 1.0,
+    int releaseDelayMs = 1200,
+  });
   Future<void> dispose();
 }
 
@@ -274,27 +323,46 @@ class AudioplayersSoundPoolPlayer implements SoundPoolPlayer {
     }
   }
 
+  bool _hasServicesBinding() {
+    try {
+      ServicesBinding.instance;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<void> preloadAsset(String assetPath) async {
-    if (_disposed) return;
+    if (_disposed || !_hasServicesBinding()) return;
     await _getOrCreatePool(assetPath, isPreload: true);
   }
 
   @override
-  Future<void> playAsset(String assetPath) async {
-    if (_disposed) return;
+  Future<void> playAsset(
+    String assetPath, {
+    double volume = 1.0,
+    int releaseDelayMs = 1200,
+  }) async {
+    if (_disposed || !_hasServicesBinding()) return;
     final pool = await _getOrCreatePool(assetPath, isPreload: false);
     if (_disposed) return;
 
-    _feedbackLog('play_start asset=$assetPath activePools=${_pools.length}');
+    final safeVolume = volume.clamp(0.0, 1.0).toDouble();
+    final safeDelayMs = releaseDelayMs > 0 ? releaseDelayMs : 1200;
+
+    _feedbackLog(
+      'play_start asset=$assetPath volume=$safeVolume '
+      'releaseDelayMs=$safeDelayMs activePools=${_pools.length}',
+    );
     try {
-      final stop = await pool.start();
+      final stop = await pool.start(volume: safeVolume);
       if (_disposed) {
         await stop();
         return;
       }
       late final Timer timer;
-      timer = Timer(autoReleaseDelay, () {
+      timer = Timer(Duration(milliseconds: safeDelayMs), () {
         _pendingStopTimers.remove(timer);
         if (!_disposed) {
           unawaited(stop().catchError((Object _) {}));
@@ -475,7 +543,11 @@ class AudioHapticFeedbackService implements FeedbackService {
         _feedbackLog('skipped event=${event.name} reason=sound_disabled');
       } else {
         try {
-          await _soundPlayer.playAsset(config.soundAssetPath);
+          await _soundPlayer.playAsset(
+            config.soundAssetPath,
+            volume: config.volume,
+            releaseDelayMs: config.releaseDelayMs,
+          );
           _feedbackLog(
             'play_ok event=${event.name} asset=${config.soundAssetPath}',
           );

@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/audio/feedback_provider.dart';
+import '../../../core/audio/feedback_service.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/utils/bot_avatar_resolver.dart';
@@ -33,6 +35,7 @@ import '../../achievements/application/achievement_notification_service.dart';
 import '../../match_request/application/match_requests_providers.dart';
 import '../../match_request/application/presence_controller.dart';
 import '../../profile/application/profile_notifier.dart';
+import 'match_feedback_tracker.dart';
 import 'match_history_provider.dart';
 import 'match_providers.dart';
 import 'match_session.dart';
@@ -76,6 +79,7 @@ class MatchController extends Notifier<MatchUiState>
   final int Function()? _injectedCoinsProvider;
   final void Function(int coins)? _injectedOnCoinsUpdated;
   final Stream<bool>? _injectedConnectionStream;
+  final FeedbackService? _injectedFeedbackService;
   final Duration _disconnectForfeitDuration;
   final int roundTransitionDelayMs;
 
@@ -95,6 +99,7 @@ class MatchController extends Notifier<MatchUiState>
     int Function()? coinsProvider,
     void Function(int coins)? onCoinsUpdated,
     Stream<bool>? connectionStream,
+    FeedbackService? feedbackService,
     Duration disconnectForfeitDuration = const Duration(seconds: 15),
     this.roundTransitionDelayMs = AppDimens.roundTransitionDurationMs,
   })  : _injectedClock = clock,
@@ -112,6 +117,7 @@ class MatchController extends Notifier<MatchUiState>
         _injectedCoinsProvider = coinsProvider,
         _injectedOnCoinsUpdated = onCoinsUpdated,
         _injectedConnectionStream = connectionStream,
+        _injectedFeedbackService = feedbackService,
         _disconnectForfeitDuration = disconnectForfeitDuration;
 
   String _botMatchId = '';
@@ -143,6 +149,9 @@ class MatchController extends Notifier<MatchUiState>
   int? _frozenRemainingBotDelayMs;
   int? _frozenRemainingTransitionMs;
   bool _isDisposed = false;
+  late final MatchFeedbackTracker _feedbackTracker = MatchFeedbackTracker(
+    () => _feedbackService,
+  );
 
   @visibleForTesting
   bool get isObserverRegisteredForTesting => _isObserverRegistered;
@@ -351,6 +360,8 @@ class MatchController extends Notifier<MatchUiState>
   }
   MatchConfig get _matchConfig => _injectedMatchConfig ?? ref.read(matchConfigProvider);
   TextFilter get _textFilter => _injectedTextFilter ?? ref.read(textFilterProvider);
+  FeedbackService get _feedbackService =>
+      _injectedFeedbackService ?? ref.read(feedbackServiceProvider);
   PowerupApiClient get _powerupApiClient =>
       _injectedPowerupApiClient ?? ref.read(powerupApiClientProvider);
   SoloMatchApiClient get _soloMatchApiClient =>
@@ -392,6 +403,7 @@ class MatchController extends Notifier<MatchUiState>
     List<String>? questionOrder,
   }) async {
     _cancelAllTimers();
+    _feedbackTracker.reset();
     _isMatchSaved = false;
     _hasSubmittedSoloMatch = false;
     _isDisconnectForfeit = false;
@@ -1003,6 +1015,10 @@ class MatchController extends Notifier<MatchUiState>
         if (event.playerId == 'bot') {
           _roundBotSuccessCount++;
         }
+        _feedbackTracker.onAnswerResult(
+          isMine: event.playerId == 'me',
+          isCorrect: true,
+        );
         updatedAcceptedAnswers.add(
           AcceptedAnswerUiModel(
             playerId: event.playerId,
@@ -1012,8 +1028,10 @@ class MatchController extends Notifier<MatchUiState>
       } else if (event is WrongAnswer && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.wrong;
         newFeedbackDetail = null;
+        _feedbackTracker.onAnswerResult(isMine: true, isWrong: true);
       } else if (event is AlreadySaid && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.alreadySaid;
+        _feedbackTracker.onAnswerResult(isMine: true, isRepeated: true);
         final isRoundActive = nextState.phase == MatchPhase.roundActive;
         final displayList = isRoundActive
             ? updatedRoundAttempts.where((a) => !a.isRepeated).toList()
@@ -1031,6 +1049,7 @@ class MatchController extends Notifier<MatchUiState>
       } else if (event is NearMiss && event.playerId == 'me') {
         newFeedback = MatchFeedbackType.nearMiss;
         newFeedbackDetail = null;
+        _feedbackTracker.onAnswerResult(isMine: true, isNearMiss: true);
       }
     }
 
@@ -1117,9 +1136,20 @@ class MatchController extends Notifier<MatchUiState>
         // forfeit -> tur sonunu atla, hemen maç sonucu
         _unregisterLifecycleObserver();
         _cancelAllTimers();
+        _feedbackTracker.onMatchFinished(
+          isDraw: nextState.winnerId == null,
+          winnerIsMe: nextState.winnerId == 'me',
+        );
       }
     } else if (nextState.phase == MatchPhase.roundEnded) {
       // Tur bitti: roundTransitionDelayMs sonra otomatik yeni tur başlat
+      if (prevState?.phase != MatchPhase.roundEnded) {
+        final lastRoundWinner = nextState.roundHistory.lastOrNull?.winnerId;
+        _feedbackTracker.onRoundEnded(
+          winnerIsMe: lastRoundWinner == null ? null : lastRoundWinner == 'me',
+          alsoEndsMatch: false,
+        );
+      }
       _cancelBotTimer();
       _cancelTransitionTimer();
       final transitionDelay = roundTransitionDelayMs;
@@ -1129,6 +1159,10 @@ class MatchController extends Notifier<MatchUiState>
         _startNextRound(clock, random);
       });
     } else if (nextState.phase == MatchPhase.roundActive) {
+      if (prevState?.phase == null ||
+          prevState?.phase == MatchPhase.roundEnded) {
+        _feedbackTracker.onRoundStart();
+      }
       _cancelTransitionTimer();
     }
 
@@ -1319,6 +1353,12 @@ class MatchController extends Notifier<MatchUiState>
       if (match.phase == MatchPhase.roundActive) {
         final remaining = math.max(0, match.deadlineMs - now);
         state = state.copyWith(remainingMs: remaining);
+        _feedbackTracker.onTick(
+          phase: match.phase,
+          isMyTurn: match.turnPlayerId == 'me',
+          remainingMs: remaining,
+          isPaused: _isPaused,
+        );
 
         // Süre aşımı kontrolü
         if (now >= match.deadlineMs + match.config.graceMs) {
@@ -1361,6 +1401,10 @@ class MatchController extends Notifier<MatchUiState>
         summary: finishedSummary,
         isFinalReveal: false,
         roundTransitionRemainingMs: 0,
+      );
+      _feedbackTracker.onMatchFinished(
+        isDraw: finishedState.winnerId == null,
+        winnerIsMe: finishedState.winnerId == 'me',
       );
     }
   }

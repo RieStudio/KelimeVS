@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _FakeSoundPoolPlayer implements SoundPoolPlayer {
   final List<String> playedAssets = [];
+  final List<double> playedVolumes = [];
+  final List<int> playedReleaseDelays = [];
   final List<String> preloadedAssets = [];
   bool throwOnPlay = false;
   bool throwOnceOnPlay = false;
@@ -13,7 +15,11 @@ class _FakeSoundPoolPlayer implements SoundPoolPlayer {
   bool disposed = false;
 
   @override
-  Future<void> playAsset(String assetPath) async {
+  Future<void> playAsset(
+    String assetPath, {
+    double volume = 1.0,
+    int releaseDelayMs = 1200,
+  }) async {
     if (throwOnceOnPlay) {
       throwOnceOnPlay = false;
       throw Exception('Transient play error: $assetPath');
@@ -22,6 +28,8 @@ class _FakeSoundPoolPlayer implements SoundPoolPlayer {
       throw Exception('Missing asset: $assetPath');
     }
     playedAssets.add(assetPath);
+    playedVolumes.add(volume);
+    playedReleaseDelays.add(releaseDelayMs);
   }
 
   @override
@@ -94,11 +102,24 @@ void main() {
       service.dispose();
     });
 
-    test('ayarlar açıkken hem ses hem titreşim tetikler', () async {
+    test('ayarlar açıkken hem ses hem titreşim tetikler ve volume/releaseDelayMs iletir',
+        () async {
       await service.play(GameSoundEvent.correct);
 
       expect(soundPlayer.playedAssets, ['sounds/correct.mp3']);
+      expect(soundPlayer.playedVolumes, [0.9]);
+      expect(soundPlayer.playedReleaseDelays, [1000]);
       expect(hapticDriver.triggeredPatterns, [HapticPattern.lightImpact]);
+    });
+
+    test('kFeedbackEventConfigs her olay için geçerli volume (0-1) ve releaseDelayMs içerir',
+        () {
+      for (final event in GameSoundEvent.values) {
+        final cfg = kFeedbackEventConfigs[event];
+        expect(cfg, isNotNull, reason: '$event yapılandırması eksik');
+        expect(cfg!.volume, inInclusiveRange(0.0, 1.0));
+        expect(cfg.releaseDelayMs, greaterThanOrEqualTo(800));
+      }
     });
 
     test('soundEnabled false iken ses çalmaz, titreşim çalışır', () async {
