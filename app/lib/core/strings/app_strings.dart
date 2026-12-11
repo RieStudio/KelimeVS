@@ -560,7 +560,6 @@ abstract final class AppStrings {
   static const String profileGenericError =
       'Bir hata oluştu. Lütfen tekrar dene.';
   static const String statsWon = 'Galibiyet';
-  static const String profileGuestBadge = 'Misafir';
   static const String profileBlockedBanner =
       'ENGELLENDİ · Seninle eşleşmeyecek';
   static const String profileDeletedTitle = 'Bu oyuncu hesabını silmiş';

@@ -556,35 +556,6 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                     ),
                   ),
 
-                  // Misafir Rozeti
-                  if (profile.isGuest) ...[
-                    const SizedBox(height: AppDimens.space8),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.card,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: AppColors.mint,
-                            width: AppDimens.borderThin,
-                          ),
-                        ),
-                        child: Text(
-                          AppStrings.profileGuestBadge,
-                          style: AppTextStyles.secondaryText.copyWith(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-
                   const SizedBox(height: AppDimens.space24),
 
                   // 3 İstatistik Kartı: Oynanan Maç, Galibiyet, Kazanma

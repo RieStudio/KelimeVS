@@ -698,8 +698,9 @@ void main() {
         findsNothing,
       );
 
-      // Misafir yönlendirme metni görünür
+      // Misafir yönlendirme metni görünür, ancak "Misafir" rozeti görünmez
       expect(find.text(AppStrings.guestNicknameInfo), findsOneWidget);
+      expect(find.text('Misafir'), findsNothing);
 
       // Google ile Bağla butonu kartın içinde görünür
       expect(

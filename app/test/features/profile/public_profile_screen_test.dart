@@ -182,7 +182,7 @@ void main() {
       expect(find.text(AppStrings.blockedUsersTitle), findsNothing);
     });
 
-    testWidgets('Misafir kullanıcıda isim altında "Misafir" rozeti görünür',
+    testWidgets('Misafir kullanıcıda isim altında "Misafir" rozeti görünmez',
         (tester) async {
       const profile = PublicProfile(
         uid: 'guest_999',
@@ -209,7 +209,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('M-4821'), findsOneWidget);
-      expect(find.text(AppStrings.profileGuestBadge), findsOneWidget);
+      expect(find.text('Misafir'), findsNothing);
       expect(find.text(AppStrings.blockAction), findsOneWidget);
       expect(find.text('Bildir'), findsNothing);
     });

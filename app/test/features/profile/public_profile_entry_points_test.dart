@@ -146,6 +146,13 @@ void main() {
                 isMe: false,
                 uid: 'user_champ_123',
               ),
+              LeaderboardEntry(
+                rank: 2,
+                nickname: 'M-482100',
+                wins: 12,
+                isMe: false,
+                uid: 'guest_row_uid',
+              ),
             ],
           ),
         );
@@ -159,6 +166,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Sampiyon'), findsOneWidget);
+        expect(find.text('Misafir'), findsNothing);
         // Chevron ikonu sağda bulunmalı
         expect(find.byType(AppIcon), findsWidgets);
 
