@@ -264,67 +264,70 @@ class StoreFrameCard extends StatelessWidget {
     final borderRadius = BorderRadius.circular(_buttonRadius);
     final pressedFillColor = Color.lerp(fillColor, Colors.black, 0.14)!;
     final highlightColor = Colors.white.withValues(alpha: 0.28);
+    const faceHeight = _buttonHeight - _buttonThickness;
 
-    Widget buildBody(bool isPressed) {
+    Widget buildBody(BuildContext context, bool isPressed) {
+      final disableAnimations =
+          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      final effectiveDuration =
+          disableAnimations ? Duration.zero : _pressDuration;
       final activeFill = isPressed ? pressedFillColor : fillColor;
+
       return SizedBox(
         height: _buttonHeight,
         width: double.infinity,
-        child: ClipRRect(
-          borderRadius: borderRadius,
-          child: Stack(
-            children: [
-              // Alttaki 4 dp koyu kalınlık kenarı (blur yok)
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: thicknessColor,
-                    borderRadius: borderRadius,
-                  ),
+        child: Stack(
+          children: [
+            // Basılınca gölge kaybolur, yüzey ve üstündeki 2 dp parlama şeridi birlikte 4 dp aşağı iner.
+            AnimatedPositioned(
+              duration: effectiveDuration,
+              curve: Curves.easeOut,
+              left: 0,
+              right: 0,
+              top: isPressed ? _buttonThickness : 0,
+              height: faceHeight,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: activeFill,
+                  borderRadius: borderRadius,
+                  boxShadow: isPressed
+                      ? const []
+                      : [
+                          BoxShadow(
+                            color: thicknessColor,
+                            offset: const Offset(0, _buttonThickness),
+                            blurRadius: 0,
+                          ),
+                        ],
                 ),
-              ),
-              // Basılınca 4 dp aşağı çöken buton yüzeyi + üstte 2 dp açık highlight
-              AnimatedPositioned(
-                duration: _pressDuration,
-                curve: Curves.easeOut,
-                left: 0,
-                right: 0,
-                top: isPressed ? _buttonThickness : 0,
-                bottom: isPressed ? 0 : _buttonThickness,
                 child: ClipRRect(
                   borderRadius: borderRadius,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: activeFill,
-                      borderRadius: borderRadius,
-                    ),
-                    child: Stack(
-                      children: [
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: 2.0,
-                          child: ColoredBox(color: highlightColor),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 2.0,
+                        child: ColoredBox(color: highlightColor),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppDimens.space8,
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppDimens.space8,
-                          ),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: child,
-                            ),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: child,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -334,7 +337,9 @@ class StoreFrameCard extends StatelessWidget {
         key: key,
         height: _buttonHeight,
         width: double.infinity,
-        child: buildBody(false),
+        child: Builder(
+          builder: (context) => buildBody(context, false),
+        ),
       );
     }
 
@@ -347,7 +352,7 @@ class StoreFrameCard extends StatelessWidget {
         pressOffset: 0,
         ensureMinTouchTarget: false,
         feedbackEvent: null,
-        builder: (context, isPressed) => buildBody(isPressed),
+        builder: (context, isPressed) => buildBody(context, isPressed),
       ),
     );
   }

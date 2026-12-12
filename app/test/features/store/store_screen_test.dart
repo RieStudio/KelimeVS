@@ -962,6 +962,180 @@ void main() {
     });
 
     testWidgets(
+        'Kuşan ve Satın Al butonlarında basılınca parlama şeridi yüzeyle birlikte 4 dp aşağı iner; Kuşanıldı ve yükleniyor durumları bozulmaz',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                SizedBox(
+                  width: 154,
+                  height: 181,
+                  child: StoreFrameCard(
+                    key: const ValueKey('card_equip'),
+                    item: const StoreItem(
+                      id: 'sunset',
+                      name: 'Gün Batımı',
+                      price: 150,
+                      owned: true,
+                      isEquipped: false,
+                    ),
+                    userCoins: 500,
+                    playerName: 'Deniz',
+                    onEquip: () {},
+                  ),
+                ),
+                SizedBox(
+                  width: 154,
+                  height: 181,
+                  child: StoreFrameCard(
+                    key: const ValueKey('card_buy'),
+                    item: const StoreItem(
+                      id: 'mint',
+                      name: 'Nane',
+                      price: 100,
+                      owned: false,
+                      isEquipped: false,
+                    ),
+                    userCoins: 500,
+                    playerName: 'Deniz',
+                    onBuy: () {},
+                  ),
+                ),
+                const SizedBox(
+                  width: 154,
+                  height: 181,
+                  child: StoreFrameCard(
+                    key: ValueKey('card_loading'),
+                    item: StoreItem(
+                      id: 'gold',
+                      name: 'Altın',
+                      price: 300,
+                      owned: false,
+                      isEquipped: false,
+                    ),
+                    userCoins: 500,
+                    playerName: 'Deniz',
+                    isLoading: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      for (final (cardKey, btnKey) in const [
+        ('card_equip', 'equip'),
+        ('card_buy', 'buy_mint'),
+      ]) {
+        final buttonFinder = find.descendant(
+          of: find.byKey(ValueKey(cardKey)),
+          matching: find.byKey(ValueKey(btnKey)),
+        );
+        final faceFinder = find.descendant(
+          of: buttonFinder,
+          matching: find.byType(AnimatedPositioned),
+        );
+        final highlightFinder = find.descendant(
+          of: buttonFinder,
+          matching: find.byType(ColoredBox),
+        );
+
+        final initialFaceTop = tester.getTopLeft(faceFinder).dy;
+        final initialHighlightTop = tester.getTopLeft(highlightFinder).dy;
+        expect(initialHighlightTop, equals(initialFaceTop));
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(buttonFinder),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final pressedFaceTop = tester.getTopLeft(faceFinder).dy;
+        final pressedHighlightTop = tester.getTopLeft(highlightFinder).dy;
+        expect(pressedFaceTop - initialFaceTop, closeTo(4.0, 0.01));
+        expect(pressedHighlightTop - initialHighlightTop, closeTo(4.0, 0.01));
+        expect(pressedHighlightTop, equals(pressedFaceTop));
+
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 120));
+
+        expect(tester.getTopLeft(faceFinder).dy, equals(initialFaceTop));
+        expect(
+          tester.getTopLeft(highlightFinder).dy,
+          equals(initialHighlightTop),
+        );
+      }
+
+      // Yükleniyor durumu bozulmadan çizilir
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('card_loading')),
+          matching: find.byKey(const ValueKey('loading')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+        'disableAnimations true iken Kuşan butonu animasyonsuz anında çöker ve parlama şeridi yüzeyle aynı konumda kalır',
+        (tester) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 154,
+                height: 181,
+                child: StoreFrameCard(
+                  item: const StoreItem(
+                    id: 'sunset',
+                    name: 'Gün Batımı',
+                    price: 150,
+                    owned: true,
+                    isEquipped: false,
+                  ),
+                  userCoins: 500,
+                  playerName: 'Deniz',
+                  onEquip: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final buttonFinder = find.byKey(const ValueKey('equip'));
+      final faceFinder = find.descendant(
+        of: buttonFinder,
+        matching: find.byType(AnimatedPositioned),
+      );
+      final highlightFinder = find.descendant(
+        of: buttonFinder,
+        matching: find.byType(ColoredBox),
+      );
+
+      final initialFaceTop = tester.getTopLeft(faceFinder).dy;
+      final gesture = await tester.startGesture(
+        tester.getCenter(buttonFinder),
+      );
+      await tester.pump(); // Tek kare, bekleme süresi olmadan
+
+      expect(tester.getTopLeft(faceFinder).dy - initialFaceTop, equals(4.0));
+      expect(
+        tester.getTopLeft(highlightFinder).dy,
+        equals(tester.getTopLeft(faceFinder).dy),
+      );
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
       'ilk yüklemede mağaza verisi alınamazsa hata görünümü çıkar ve Tekrar Dene ile yeniden yüklenir',
       (tester) async {
         final fakeClient = FakeStoreApiClient(
