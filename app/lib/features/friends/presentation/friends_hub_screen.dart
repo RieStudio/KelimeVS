@@ -496,6 +496,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                   fieldKey: const ValueKey('friends_hub_join_code_input'),
                   controller: _joinCodeController,
                   maxLength: 6,
+                  hintText: AppStrings.friendsCodeInputHint,
                   textFontSize: 22.0,
                   textLetterSpacing: 3.0,
                   inputFormatters: [
@@ -654,7 +655,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     );
   }
 
-  Widget _buildSectionHeader(String title, int count, {bool isAmber = false}) {
+  Widget _buildSectionHeader(
+    String title, {
+    int? count,
+    bool isAmber = false,
+  }) {
     return Row(
       children: [
         Flexible(
@@ -668,30 +673,32 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        const SizedBox(width: AppDimens.space8),
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppDimens.space10,
-            vertical: AppDimens.space4,
-          ),
-          decoration: BoxDecoration(
-            color: isAmber ? AppColors.friendAmberBadge : AppColors.mint,
-            borderRadius: AppDimens.borderRadiusFull,
-            border: Border.all(
-              color: AppColors.friendInk,
-              width: AppDimens.borderThin,
+        if (count != null) ...[
+          const SizedBox(width: AppDimens.space8),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.space10,
+              vertical: AppDimens.space4,
+            ),
+            decoration: BoxDecoration(
+              color: isAmber ? AppColors.friendAmberBadge : AppColors.mint,
+              borderRadius: AppDimens.borderRadiusFull,
+              border: Border.all(
+                color: AppColors.friendInk,
+                width: AppDimens.borderThin,
+              ),
+            ),
+            child: Text(
+              '$count',
+              style: const TextStyle(
+                fontFamily: AppTextStyles.fontFredoka,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.friendInk,
+              ),
             ),
           ),
-          child: Text(
-            '$count',
-            style: const TextStyle(
-              fontFamily: AppTextStyles.fontFredoka,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.friendInk,
-            ),
-          ),
-        ),
+        ],
       ],
     );
   }
@@ -702,7 +709,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       children: [
         _buildSectionHeader(
           AppStrings.friendsRequestsSectionTitle,
-          incoming.length,
+          count: incoming.length,
           isAmber: true,
         ),
         const SizedBox(height: AppDimens.space10),
@@ -821,7 +828,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildSectionHeader(AppStrings.friendsListSectionTitle, friends.length),
+        _buildSectionHeader(AppStrings.friendsListSectionTitle),
         const SizedBox(height: AppDimens.space10),
         if (friends.isEmpty)
           Container(

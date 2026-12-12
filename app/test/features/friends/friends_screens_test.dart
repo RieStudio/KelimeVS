@@ -568,13 +568,14 @@ void main() {
         await tester.pumpWidget(_wrapApp(home: const FriendsHubScreen(), api: api));
         await tester.pumpAndSettle();
 
-        expect(find.text('100'), findsOneWidget);
+        expect(find.text('100'), findsNothing);
+        expect(find.byKey(const ValueKey('friends_hub_row_u_0')), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
       addTearDown(tester.view.reset);
     });
 
-    testWidgets('(j) İki ekrandaki kod giriş alanları aynı hint metni, stil, dikey ortalama ve taşmasız düzeni paylaşır', (tester) async {
+    testWidgets('(j) İki ekrandaki kod giriş alanları ortalı, aynı hint stiline ve beklenen hint metinlerine sahiptir', (tester) async {
       final api = _FakeFriendsApiClient();
 
       // 1. FriendsHubScreen kod giriş alanı
@@ -584,6 +585,20 @@ void main() {
       final hubField = tester.widget<TextField>(
         find.byKey(const ValueKey('friends_hub_join_code_input')),
       );
+      final hubBoxCenter = tester.getCenter(
+        find.byKey(const ValueKey('friends_hub_join_code_input')),
+      );
+      final hubHintCenter = tester.getCenter(
+        find.text(AppStrings.friendsCodeInputHint),
+      );
+      expect(
+        (hubHintCenter.dx - hubBoxCenter.dx).abs(),
+        lessThanOrEqualTo(1.5),
+      );
+      expect(
+        (hubHintCenter.dy - hubBoxCenter.dy).abs(),
+        lessThanOrEqualTo(1.5),
+      );
 
       // 2. AddFriendScreen kod giriş alanı
       await tester.pumpWidget(_wrapApp(home: const AddFriendScreen(), api: api));
@@ -592,20 +607,34 @@ void main() {
       final addField = tester.widget<TextField>(
         find.byKey(const ValueKey('add_friend_code_input')),
       );
+      final addBoxCenter = tester.getCenter(
+        find.byKey(const ValueKey('add_friend_code_input')),
+      );
+      final addHintCenter = tester.getCenter(
+        find.text(AppStrings.friendsAddByCodePlaceholder),
+      );
+      expect(
+        (addHintCenter.dx - addBoxCenter.dx).abs(),
+        lessThanOrEqualTo(1.5),
+      );
+      expect(
+        (addHintCenter.dy - addBoxCenter.dy).abs(),
+        lessThanOrEqualTo(1.5),
+      );
 
-      // Hint metni ve stili birebir aynı
-      expect(hubField.decoration?.hintText, AppStrings.friendsAddByCodePlaceholder);
+      // Hint metinleri ve ortak stil
+      expect(hubField.decoration?.hintText, AppStrings.friendsCodeInputHint);
       expect(addField.decoration?.hintText, AppStrings.friendsAddByCodePlaceholder);
       expect(hubField.decoration?.hintStyle, equals(addField.decoration?.hintStyle));
       expect(hubField.decoration?.hintStyle?.color, AppColors.friendInputHint);
       expect(hubField.decoration?.hintStyle?.fontSize, 15.0);
       expect(hubField.decoration?.hintStyle?.letterSpacing, 0.0);
 
-      // Dikey ve yatay hizalama tutarlı
+      // Dikey ve yatay tam ortalama
       expect(hubField.textAlignVertical, TextAlignVertical.center);
       expect(addField.textAlignVertical, TextAlignVertical.center);
-      expect(hubField.textAlign, TextAlign.start);
-      expect(addField.textAlign, TextAlign.start);
+      expect(hubField.textAlign, TextAlign.center);
+      expect(addField.textAlign, TextAlign.center);
       expect(hubField.decoration?.isDense, isTrue);
       expect(addField.decoration?.isDense, isTrue);
       expect(
