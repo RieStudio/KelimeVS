@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/utils/avatar_ids.dart';
 import '../../../core/utils/photo_url_helper.dart';
 import '../../achievements/domain/user_achievement.dart';
+import '../../friends/domain/friends_models.dart';
 
 @immutable
 class PublicProfileStats {
@@ -75,6 +76,8 @@ class PublicProfile {
   final bool isBlocked;
   final String? blockId;
   final List<UserAchievement> achievements;
+  final FriendshipStatus friendshipStatus;
+  final String? requestId;
 
   const PublicProfile({
     required this.uid,
@@ -87,6 +90,8 @@ class PublicProfile {
     this.isBlocked = false,
     this.blockId,
     this.achievements = const [],
+    this.friendshipStatus = FriendshipStatus.unavailable,
+    this.requestId,
   });
 
   factory PublicProfile.fromJson(Map<String, dynamic> json) {
@@ -119,6 +124,12 @@ class PublicProfile {
       isBlocked: json['isBlocked'] == true,
       blockId: json['blockId'] as String?,
       achievements: achievements,
+      friendshipStatus: FriendshipStatus.fromWireString(
+        json['friendshipStatus'] as String?,
+      ),
+      requestId: (json['requestId'] as String?)?.trim().isNotEmpty == true
+          ? (json['requestId'] as String).trim()
+          : null,
     );
   }
 
@@ -133,6 +144,8 @@ class PublicProfile {
         'isBlocked': isBlocked,
         if (blockId != null) 'blockId': blockId,
         'achievements': achievements.map((a) => a.toJson()).toList(),
+        'friendshipStatus': friendshipStatus.toWireString(),
+        if (requestId != null) 'requestId': requestId,
       };
 
   PublicProfile copyWith({
@@ -148,6 +161,9 @@ class PublicProfile {
     String? blockId,
     bool clearBlockId = false,
     List<UserAchievement>? achievements,
+    FriendshipStatus? friendshipStatus,
+    String? requestId,
+    bool clearRequestId = false,
   }) {
     return PublicProfile(
       uid: uid ?? this.uid,
@@ -160,6 +176,8 @@ class PublicProfile {
       isBlocked: isBlocked ?? this.isBlocked,
       blockId: clearBlockId ? null : (blockId ?? this.blockId),
       achievements: achievements ?? this.achievements,
+      friendshipStatus: friendshipStatus ?? this.friendshipStatus,
+      requestId: clearRequestId ? null : (requestId ?? this.requestId),
     );
   }
 
@@ -177,7 +195,9 @@ class PublicProfile {
           isGuest == other.isGuest &&
           isBlocked == other.isBlocked &&
           blockId == other.blockId &&
-          listEquals(achievements, other.achievements);
+          listEquals(achievements, other.achievements) &&
+          friendshipStatus == other.friendshipStatus &&
+          requestId == other.requestId;
 
   @override
   int get hashCode => Object.hash(
@@ -191,11 +211,13 @@ class PublicProfile {
         isBlocked,
         blockId,
         Object.hashAll(achievements),
+        friendshipStatus,
+        requestId,
       );
 
   @override
   String toString() =>
-      'PublicProfile(uid: $uid, nickname: $nickname, equippedFrame: $equippedFrame, avatarId: $avatarId, stats: $stats, isGuest: $isGuest, isBlocked: $isBlocked, blockId: $blockId, achievements: ${achievements.length})';
+      'PublicProfile(uid: $uid, nickname: $nickname, equippedFrame: $equippedFrame, avatarId: $avatarId, stats: $stats, isGuest: $isGuest, isBlocked: $isBlocked, blockId: $blockId, achievements: ${achievements.length}, friendshipStatus: $friendshipStatus, requestId: $requestId)';
 }
 
 enum PublicProfileErrorKind {

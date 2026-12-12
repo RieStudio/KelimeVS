@@ -190,6 +190,11 @@ MatchRequestsState reduceMatchRequestMessage(
       );
 
     case UserInboxPongMessage _:
+    case UserInboxFriendRequestReceivedMessage _:
+    case UserInboxFriendRequestAcceptedMessage _:
+    case UserInboxRoomInviteSentMessage _:
+    case UserInboxRoomInviteReceivedMessage _:
+    case UserInboxRoomInviteErrorMessage _:
       return current;
   }
 }

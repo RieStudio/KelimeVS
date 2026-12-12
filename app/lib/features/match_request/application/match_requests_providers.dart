@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_notifier.dart';
+import '../../friends/application/friends_notifier.dart';
+import '../../friends/application/room_invites_notifier.dart';
 import '../../online/data/auth_token_provider.dart';
 import '../../online/data/websocket_connector.dart';
 import '../../profile/application/profile_notifier.dart';
@@ -99,14 +101,19 @@ class UserInboxLifecycleCoordinator with WidgetsBindingObserver {
     final client = _ref.read(userInboxClientProvider);
     final notifier = _ref.read(matchRequestsProvider.notifier);
     final presence = _ref.read(presenceControllerProvider.notifier);
+    final friendsNotifier = _ref.read(friendsProvider.notifier);
+    final roomInvitesNotifier = _ref.read(roomInvitesProvider.notifier);
 
     notifier.attachClient(client);
     presence.attachClient(client);
+    friendsNotifier.attachClient(client);
+    roomInvitesNotifier.attachClient(client);
 
     if (shouldConnect) {
       if (!client.isConnected && !client.isReconnecting) {
         await client.connect();
       }
+      unawaited(friendsNotifier.loadFriends(silent: true));
     } else {
       if (client.isConnected) {
         await client.close(code: 1000, reason: 'lifecycle_not_active');
@@ -116,6 +123,7 @@ class UserInboxLifecycleCoordinator with WidgetsBindingObserver {
 
   Future<void> disconnectDueToBackground() async {
     _ref.read(matchRequestsProvider.notifier).clearLocalRequests();
+    _ref.read(roomInvitesProvider.notifier).clear();
     final client = _ref.read(userInboxClientProvider);
     if (client.isConnected) {
       await client.close(code: 1000, reason: 'app_backgrounded');
@@ -125,6 +133,8 @@ class UserInboxLifecycleCoordinator with WidgetsBindingObserver {
   Future<void> onSignOut() async {
     _ref.read(presenceControllerProvider.notifier).forceReset();
     _ref.read(matchRequestsProvider.notifier).reset();
+    _ref.read(friendsProvider.notifier).reset();
+    _ref.read(roomInvitesProvider.notifier).clear();
     final client = _ref.read(userInboxClientProvider);
     if (client.isConnected) {
       await client.close(code: 1000, reason: 'sign_out');

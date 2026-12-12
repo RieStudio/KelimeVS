@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/utils/avatar_ids.dart';
 import '../../../core/utils/display_name_resolver.dart';
 import '../../../core/utils/photo_url_helper.dart';
+import '../../friends/domain/friends_models.dart';
 import '../domain/match_request_models.dart';
 
 /// İstemciden /ws/user kanalına gönderilen temel mesaj sınıfı.
@@ -101,6 +102,23 @@ class UserInboxCancelRequestMessage extends UserInboxClientMessage {
       };
 }
 
+class UserInboxRoomInviteSendMessage extends UserInboxClientMessage {
+  final String toUid;
+  final String roomCode;
+
+  const UserInboxRoomInviteSendMessage({
+    required this.toUid,
+    required this.roomCode,
+  });
+
+  @override
+  Map<String, dynamic> toJson() => {
+        't': 'room_invite_send',
+        'toUid': toUid,
+        'roomCode': roomCode,
+      };
+}
+
 /// Sunucudan /ws/user kanalı üzerinden alınan mesajların temel sınıfı.
 sealed class UserInboxServerMessage {
   const UserInboxServerMessage();
@@ -111,6 +129,44 @@ class UserInboxPongMessage extends UserInboxServerMessage {
 
   @override
   String toString() => 'UserInboxPongMessage()';
+}
+
+class UserInboxFriendRequestReceivedMessage extends UserInboxServerMessage {
+  final FriendRequestIn request;
+
+  const UserInboxFriendRequestReceivedMessage({required this.request});
+}
+
+class UserInboxFriendRequestAcceptedMessage extends UserInboxServerMessage {
+  final Friend friend;
+
+  const UserInboxFriendRequestAcceptedMessage({required this.friend});
+}
+
+class UserInboxRoomInviteSentMessage extends UserInboxServerMessage {
+  final String inviteId;
+  final String toUid;
+
+  const UserInboxRoomInviteSentMessage({
+    required this.inviteId,
+    required this.toUid,
+  });
+}
+
+class UserInboxRoomInviteReceivedMessage extends UserInboxServerMessage {
+  final RoomInvite invite;
+
+  const UserInboxRoomInviteReceivedMessage({required this.invite});
+}
+
+class UserInboxRoomInviteErrorMessage extends UserInboxServerMessage {
+  final String toUid;
+  final RoomInviteErrorCode code;
+
+  const UserInboxRoomInviteErrorMessage({
+    required this.toUid,
+    required this.code,
+  });
 }
 
 class UserInboxRequestReceivedMessage extends UserInboxServerMessage {
@@ -357,6 +413,71 @@ UserInboxServerMessage? parseUserInboxServerMessage(
         opponentPhotoUrl: PhotoUrlHelper.sanitize(opponentPhotoUrl is String ? opponentPhotoUrl : null),
         opponentUid: opponentUid is String ? opponentUid : null,
         isFriendly: isFriendly is bool ? isFriendly : false,
+      );
+
+    case 'friend_request_received':
+      final id = data['id'];
+      final fromUid = data['fromUid'];
+      final createdAtMs = data['createdAtMs'];
+      if (id is! String ||
+          id.trim().isEmpty ||
+          fromUid is! String ||
+          fromUid.trim().isEmpty ||
+          createdAtMs is! num) {
+        return null;
+      }
+      return UserInboxFriendRequestReceivedMessage(
+        request: FriendRequestIn.fromJson(data),
+      );
+
+    case 'friend_request_accepted':
+      final uid = data['uid'];
+      if (uid is! String || uid.trim().isEmpty) return null;
+      return UserInboxFriendRequestAcceptedMessage(
+        friend: Friend.fromJson(data),
+      );
+
+    case 'room_invite_sent':
+      final inviteId = data['inviteId'];
+      final toUid = data['toUid'];
+      if (inviteId is! String ||
+          inviteId.trim().isEmpty ||
+          toUid is! String ||
+          toUid.trim().isEmpty) {
+        return null;
+      }
+      return UserInboxRoomInviteSentMessage(
+        inviteId: inviteId.trim(),
+        toUid: toUid.trim(),
+      );
+
+    case 'room_invite_received':
+      final inviteId = data['inviteId'];
+      final fromUid = data['fromUid'];
+      final roomCode = data['roomCode'];
+      final expiresAtMs = data['expiresAtMs'];
+      if (inviteId is! String ||
+          inviteId.trim().isEmpty ||
+          fromUid is! String ||
+          fromUid.trim().isEmpty ||
+          roomCode is! String ||
+          roomCode.trim().isEmpty ||
+          expiresAtMs is! num) {
+        return null;
+      }
+      return UserInboxRoomInviteReceivedMessage(
+        invite: RoomInvite.fromJson(data),
+      );
+
+    case 'room_invite_error':
+      final toUid = data['toUid'];
+      final codeRaw = data['code'];
+      if (toUid is! String || toUid.trim().isEmpty || codeRaw is! String) {
+        return null;
+      }
+      return UserInboxRoomInviteErrorMessage(
+        toUid: toUid.trim(),
+        code: RoomInviteErrorCode.fromWireString(codeRaw),
       );
 
     default:

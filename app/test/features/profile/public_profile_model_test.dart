@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:app/features/friends/domain/friends_models.dart';
 import 'package:app/features/profile/domain/public_profile_model.dart';
 
 void main() {
@@ -270,6 +271,43 @@ void main() {
         message: 'Ağ hatası',
       );
       expect(eNetwork.isNetworkOrTimeout, true);
+    });
+  });
+
+  group('PublicProfile friendshipStatus & requestId Tests', () {
+    test('eksik veya bilinmeyen friendshipStatus varsayılan unavailable olur', () {
+      final pMissing = PublicProfile.fromJson({'uid': 'u1', 'nickname': 'Ali'});
+      expect(pMissing.friendshipStatus, FriendshipStatus.unavailable);
+      expect(pMissing.requestId, isNull);
+
+      final pUnknown = PublicProfile.fromJson({
+        'uid': 'u1',
+        'nickname': 'Ali',
+        'friendshipStatus': 'something_else',
+      });
+      expect(pUnknown.friendshipStatus, FriendshipStatus.unavailable);
+    });
+
+    test('geçerli friendshipStatus ve requestId alanları parse ve serialize edilir', () {
+      final pPending = PublicProfile.fromJson({
+        'uid': 'u2',
+        'nickname': 'Zeynep',
+        'friendshipStatus': 'pending_in',
+        'requestId': 'req_99',
+      });
+      expect(pPending.friendshipStatus, FriendshipStatus.pendingIn);
+      expect(pPending.requestId, 'req_99');
+
+      final json = pPending.toJson();
+      expect(json['friendshipStatus'], 'pending_in');
+      expect(json['requestId'], 'req_99');
+
+      final cleared = pPending.copyWith(
+        friendshipStatus: FriendshipStatus.friends,
+        clearRequestId: true,
+      );
+      expect(cleared.friendshipStatus, FriendshipStatus.friends);
+      expect(cleared.requestId, isNull);
     });
   });
 }

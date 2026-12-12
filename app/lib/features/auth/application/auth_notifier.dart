@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/strings/app_strings.dart';
+import '../../friends/application/friends_notifier.dart';
+import '../../friends/application/room_invites_notifier.dart';
 import '../../game/application/match_history_provider.dart';
 import '../../game/application/match_providers.dart';
 import '../../game/application/objection_provider.dart';
@@ -219,6 +221,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
       ref.invalidate(onlineMatchSessionProvider);
       ref.invalidate(presenceControllerProvider);
       ref.invalidate(matchRequestsProvider);
+      ref.invalidate(friendsProvider);
+      ref.invalidate(roomInvitesProvider);
       ref.invalidate(userInboxClientProvider);
       await ref.read(objectionRepositoryProvider).clear();
       await ref.read(profileProvider.notifier).loadProfileForSwitchedAccount();
@@ -258,6 +262,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
       ref.invalidate(onlineMatchSessionProvider);
       ref.invalidate(presenceControllerProvider);
       ref.invalidate(matchRequestsProvider);
+      ref.invalidate(friendsProvider);
+      ref.invalidate(roomInvitesProvider);
       ref.invalidate(userInboxClientProvider);
       await ref.read(objectionRepositoryProvider).clear();
       await ref.read(profileProvider.notifier).clearNickname();
@@ -331,6 +337,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
     ref.invalidate(leaderboardNotifierProvider);
     ref.invalidate(storeNotifierProvider);
     ref.invalidate(onlineMatchSessionProvider);
+    ref.invalidate(friendsProvider);
+    ref.invalidate(roomInvitesProvider);
     await ref.read(objectionRepositoryProvider).clear();
     await ref.read(profileProvider.notifier).clearNickname();
 
@@ -364,6 +372,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
       ref.invalidate(onlineMatchSessionProvider);
       ref.invalidate(presenceControllerProvider);
       ref.invalidate(matchRequestsProvider);
+      ref.invalidate(friendsProvider);
+      ref.invalidate(roomInvitesProvider);
       ref.invalidate(userInboxClientProvider);
       await ref.read(objectionRepositoryProvider).clear();
       await ref.read(profileProvider.notifier).clearNickname();

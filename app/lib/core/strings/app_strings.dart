@@ -912,4 +912,62 @@ abstract final class AppStrings {
     final energyPart = energy > 0 ? ', $energy enerji' : '';
     return 'Gün $day, $coins jeton$energyPart, $stateLabel';
   }
+
+  // Arkadaşlık Sistemi Hata ve Durum Mesajları
+  static const String friendsGuestUnavailableError =
+      'Arkadaş eklemek için Google ile giriş yapmalısın.';
+  static const String friendsInvalidCodeError =
+      'Geçersiz arkadaş kodu. Lütfen kontrol edip tekrar dene.';
+  static const String friendsCodeNotFoundError =
+      'Bu arkadaş koduna sahip bir oyuncu bulunamadı.';
+  static const String friendsCodeRateLimitedError =
+      'Çok fazla kod denemesi yaptın. Lütfen biraz bekle.';
+  static const String friendsCannotAddSelfError =
+      'Kendine arkadaşlık isteği gönderemezsin.';
+  static const String friendsRequestUnavailableError =
+      'Bu kullanıcıya şu an istek gönderilemiyor.';
+  static const String friendsAlreadyFriendsError =
+      'Bu oyuncu zaten arkadaş listende.';
+  static const String friendsRequestPendingError =
+      'Bu oyuncuya zaten bekleyen bir isteğin var.';
+  static const String friendsRequestCooldownError =
+      'Bu oyuncuya tekrar istek göndermeden önce biraz beklemelisin.';
+  static const String friendsRequestRateLimitedError =
+      'Günlük arkadaşlık isteği sınırına ulaştın.';
+  static const String friendsOutgoingLimitError =
+      'Bekleyen giden istek sınırına ulaştın.';
+  static const String friendsIncomingLimitError =
+      'Bu oyuncunun bekleyen istek kutusu şu an dolu.';
+  static const String friendsLimitReachedError =
+      'Arkadaş listesi sınırına ulaşıldı.';
+  static const String friendsRequestNotFoundError =
+      'Arkadaşlık isteği bulunamadı veya artık geçerli değil.';
+  static const String friendsServiceUnavailableError =
+      'Arkadaşlık hizmeti şu an kullanılamıyor. Lütfen tekrar dene.';
+  static const String friendsNetworkError =
+      'Bağlantı kurulamadı. İnternetini kontrol edip tekrar dene.';
+  static const String friendsTimeoutError =
+      'İstek zaman aşımına uğradı. Lütfen tekrar dene.';
+  static const String friendsUnauthorizedError =
+      'Oturumun doğrulanamadı. Lütfen tekrar giriş yap.';
+  static const String friendsGenericError =
+      'İşlem tamamlanamadı. Lütfen tekrar dene.';
+
+  // Oda Daveti Hata Mesajları
+  static const String roomInviteNotFriendsError =
+      'Sadece arkadaşlarına oda daveti gönderebilirsin.';
+  static const String roomInviteFriendOfflineError =
+      'Arkadaşın şu an çevrimdışı.';
+  static const String roomInviteFriendBusyError =
+      'Arkadaşın şu an başka bir maçta.';
+  static const String roomInviteRoomNotActiveError =
+      'Oda artık açık değil.';
+  static const String roomInviteRateLimitedError =
+      'Çok sık davet gönderdin. Lütfen biraz bekle.';
+  static const String roomInviteUnavailableError =
+      'Bu oyuncuya şu an davet gönderilemiyor.';
+  static const String roomInviteDisconnectedError =
+      'Bağlantı yok. İnternetini kontrol edip tekrar dene.';
+  static const String roomInviteTimeoutError =
+      'Davet yanıtı alınamadı. Lütfen tekrar dene.';
 }
