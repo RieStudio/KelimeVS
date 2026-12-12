@@ -16,6 +16,7 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
 import '../application/friends_notifier.dart';
 import '../domain/friends_models.dart';
+import 'widgets/friend_code_text_field.dart';
 
 /// "Arkadaş Ekle" ekranı: kullanıcının kendi kalıcı arkadaş kodunu gösterir,
 /// kopyalama/paylaşma sunar, arkadaş kodu ile istek gönderir ve giden istekleri listeler.
@@ -385,57 +386,16 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen> {
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: AppDimens.friendsInlineCodeHeight,
-                  child: TextField(
-                    key: const ValueKey('add_friend_code_input'),
-                    controller: _codeController,
-                    textCapitalization: TextCapitalization.characters,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    maxLength: 9,
-                    inputFormatters: [
-                      _FriendCodeInputFormatter(),
-                    ],
-                    style: const TextStyle(
-                      fontFamily: AppTextStyles.fontFredoka,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.8,
-                      color: AppColors.friendInk,
-                    ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      hintText: AppStrings.friendsAddByCodePlaceholder,
-                      hintStyle: AppTextStyles.bodyText.copyWith(
-                        fontSize: 15,
-                        color: AppColors.friendSubtitle.withValues(alpha: 0.7),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.surface,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppDimens.space12,
-                        vertical: AppDimens.space10,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: AppDimens.borderRadiusInput,
-                        borderSide: const BorderSide(
-                          color: AppColors.friendInk,
-                          width: AppDimens.borderThin,
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: AppDimens.borderRadiusInput,
-                        borderSide: const BorderSide(
-                          color: AppColors.friendPrimary,
-                          width: AppDimens.borderThick,
-                        ),
-                      ),
-                    ),
-                    onSubmitted: (_) {
-                      if (_canSubmitCode) _submitCode();
-                    },
-                  ),
+                child: FriendCodeTextField(
+                  fieldKey: const ValueKey('add_friend_code_input'),
+                  controller: _codeController,
+                  maxLength: 9,
+                  inputFormatters: [
+                    _FriendCodeInputFormatter(),
+                  ],
+                  onSubmitted: (_) {
+                    if (_canSubmitCode) _submitCode();
+                  },
                 ),
               ),
               const SizedBox(width: AppDimens.space10),

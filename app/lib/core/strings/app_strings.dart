@@ -978,7 +978,6 @@ abstract final class AppStrings {
   static const String friendsJoinRoomDescription =
       'Arkadaşının paylaştığı 6 haneli kodu gir';
   static const String friendsJoinAction = 'Katıl';
-  static const String friendsCodeInputHint = 'KODU GİR';
   static const String friendsRequestsSectionTitle = 'İstekler';
   static const String friendsAddedYouSubtitle = 'seni ekledi';
   static const String friendsAcceptAction = 'Kabul';

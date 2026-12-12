@@ -23,6 +23,7 @@ import '../../profile/presentation/public_profile_screen.dart';
 import '../application/friends_notifier.dart';
 import '../domain/friends_models.dart';
 import 'add_friend_screen.dart';
+import 'widgets/friend_code_text_field.dart';
 
 /// "Arkadaşınla Oyna" ana ekranı:
 /// - Oda Kur ve satır içi Koda Katıl kartları (misafirlerde de çalışır)
@@ -491,58 +492,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: AppDimens.friendsInlineCodeHeight,
-                  child: TextField(
-                    key: const ValueKey('friends_hub_join_code_input'),
-                    controller: _joinCodeController,
-                    textCapitalization: TextCapitalization.characters,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    maxLength: 6,
-                    inputFormatters: [
-                      _RoomCodeInputFormatter(),
-                    ],
-                    style: const TextStyle(
-                      fontFamily: AppTextStyles.fontFredoka,
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 3.0,
-                      color: AppColors.friendInk,
-                    ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      hintText: AppStrings.friendsCodeInputHint,
-                      hintStyle: AppTextStyles.bodyText.copyWith(
-                        fontSize: 15,
-                        letterSpacing: 1.5,
-                        color: AppColors.friendSubtitle.withValues(alpha: 0.6),
-                      ),
-                      filled: true,
-                      fillColor: AppColors.surface,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppDimens.space12,
-                        vertical: AppDimens.space10,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: AppDimens.borderRadiusInput,
-                        borderSide: const BorderSide(
-                          color: AppColors.friendInk,
-                          width: AppDimens.borderThin,
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: AppDimens.borderRadiusInput,
-                        borderSide: const BorderSide(
-                          color: AppColors.friendPrimary,
-                          width: AppDimens.borderThick,
-                        ),
-                      ),
-                    ),
-                    onSubmitted: (_) {
-                      if (_canJoinWithCode) _submitJoinCode();
-                    },
-                  ),
+                child: FriendCodeTextField(
+                  fieldKey: const ValueKey('friends_hub_join_code_input'),
+                  controller: _joinCodeController,
+                  maxLength: 6,
+                  textFontSize: 22.0,
+                  textLetterSpacing: 3.0,
+                  inputFormatters: [
+                    _RoomCodeInputFormatter(),
+                  ],
+                  onSubmitted: (_) {
+                    if (_canJoinWithCode) _submitJoinCode();
+                  },
                 ),
               ),
               const SizedBox(width: AppDimens.space10),

@@ -35,6 +35,7 @@ abstract final class AppColors {
   static const Color friendInk = Color(0xFF1F4D2F);
   static const Color friendPrimary = Color(0xFF3A8247);
   static const Color friendSubtitle = Color(0xFF3F6B4B);
+  static const Color friendInputHint = Color(0x733F6B4B); // ~45% opaklık
   static const Color friendBlue = Color(0xFF386FD4);
   static const Color friendAmberBadge = Color(0xFFF2B632);
 }

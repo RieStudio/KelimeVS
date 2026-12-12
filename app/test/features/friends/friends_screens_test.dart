@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/theme/app_colors.dart';
 import 'package:app/core/widgets/primary_button.dart';
 import 'package:app/features/auth/application/auth_notifier.dart';
 import 'package:app/features/auth/domain/auth_link_result.dart';
@@ -568,6 +569,61 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('100'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+      addTearDown(tester.view.reset);
+    });
+
+    testWidgets('(j) İki ekrandaki kod giriş alanları aynı hint metni, stil, dikey ortalama ve taşmasız düzeni paylaşır', (tester) async {
+      final api = _FakeFriendsApiClient();
+
+      // 1. FriendsHubScreen kod giriş alanı
+      await tester.pumpWidget(_wrapApp(home: const FriendsHubScreen(), api: api));
+      await tester.pumpAndSettle();
+
+      final hubField = tester.widget<TextField>(
+        find.byKey(const ValueKey('friends_hub_join_code_input')),
+      );
+
+      // 2. AddFriendScreen kod giriş alanı
+      await tester.pumpWidget(_wrapApp(home: const AddFriendScreen(), api: api));
+      await tester.pumpAndSettle();
+
+      final addField = tester.widget<TextField>(
+        find.byKey(const ValueKey('add_friend_code_input')),
+      );
+
+      // Hint metni ve stili birebir aynı
+      expect(hubField.decoration?.hintText, AppStrings.friendsAddByCodePlaceholder);
+      expect(addField.decoration?.hintText, AppStrings.friendsAddByCodePlaceholder);
+      expect(hubField.decoration?.hintStyle, equals(addField.decoration?.hintStyle));
+      expect(hubField.decoration?.hintStyle?.color, AppColors.friendInputHint);
+      expect(hubField.decoration?.hintStyle?.fontSize, 15.0);
+      expect(hubField.decoration?.hintStyle?.letterSpacing, 0.0);
+
+      // Dikey ve yatay hizalama tutarlı
+      expect(hubField.textAlignVertical, TextAlignVertical.center);
+      expect(addField.textAlignVertical, TextAlignVertical.center);
+      expect(hubField.textAlign, TextAlign.start);
+      expect(addField.textAlign, TextAlign.start);
+      expect(hubField.decoration?.isDense, isTrue);
+      expect(addField.decoration?.isDense, isTrue);
+      expect(
+        hubField.decoration?.contentPadding,
+        equals(addField.decoration?.contentPadding),
+      );
+
+      // 320 dp ve 390 dp genişliklerde taşma yok
+      for (final width in [320.0, 390.0]) {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(_wrapApp(home: const FriendsHubScreen(), api: api));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(_wrapApp(home: const AddFriendScreen(), api: api));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
       addTearDown(tester.view.reset);
