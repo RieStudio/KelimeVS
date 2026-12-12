@@ -137,8 +137,19 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Kod ekranda görünür, ipucu kartı bulunmaz
-      expect(find.text('K7M9P2'), findsOneWidget);
+      // Kod 6 karakterlik kutularda görünür, ipucu kartı bulunmaz
+      const expectedCode = 'K7M9P2';
+      for (int i = 0; i < expectedCode.length; i++) {
+        final boxFinder = find.byKey(Key('room_code_box_$i'));
+        expect(boxFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: boxFinder,
+            matching: find.text(expectedCode[i]),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(find.text(AppStrings.shareCode), findsOneWidget);
       expect(find.text(AppStrings.waitingForOpponent), findsOneWidget);
       expect(find.byType(MatchTipCard), findsNothing);

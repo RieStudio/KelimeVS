@@ -11,8 +11,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/app_icon_button.dart';
+import '../../../core/widgets/player_avatar.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
+import '../../friends/application/friends_notifier.dart';
 import '../../friends/application/room_invites_notifier.dart';
 import '../../friends/domain/friends_models.dart';
 import '../../profile/application/profile_notifier.dart';
@@ -50,6 +52,8 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
   String? _errorMessage;
   bool _isMatched = false;
   bool _autoInviteSent = false;
+  final Set<String> _invitedUids = <String>{};
+  final Set<String> _invitingUids = <String>{};
   late final BannerSuppressionNotifier _suppressionNotifier;
   late final PresenceController _presenceController;
 
@@ -151,29 +155,54 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
     final targetUid = widget.autoInviteUid?.trim();
     if (_autoInviteSent || targetUid == null || targetUid.isEmpty) return;
     _autoInviteSent = true;
+    await _inviteFriend(targetUid, roomCode: roomCode);
+  }
+
+  Future<void> _inviteFriend(String targetUid, {String? roomCode}) async {
+    final code = roomCode ?? _code;
+    if (code == null ||
+        targetUid.isEmpty ||
+        _invitedUids.contains(targetUid) ||
+        _invitingUids.contains(targetUid)) {
+      return;
+    }
+
+    setState(() {
+      _invitingUids.add(targetUid);
+    });
 
     final result = await ref
         .read(roomInvitesProvider.notifier)
-        .sendRoomInvite(toUid: targetUid, roomCode: roomCode);
+        .sendRoomInvite(toUid: targetUid, roomCode: code);
     if (!mounted) return;
+
+    setState(() {
+      _invitingUids.remove(targetUid);
+      if (result is RoomInviteSent) {
+        _invitedUids.add(targetUid);
+      }
+    });
 
     final message = switch (result) {
       RoomInviteSent _ => AppStrings.friendsInviteSentToast,
       RoomInviteFailed(:final message) => message,
     };
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(
-            fontFamily: AppTextStyles.fontNunito,
-            fontWeight: FontWeight.w700,
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            message,
+            style: const TextStyle(
+              color: AppColors.card,
+              fontFamily: AppTextStyles.fontNunito,
+              fontWeight: FontWeight.w700,
+            ),
           ),
+          backgroundColor: AppColors.ink,
         ),
-        backgroundColor: AppColors.ink,
-      ),
-    );
+      );
   }
 
   void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid, String opponentAvatarId = 'm1', String? opponentPhotoUrl]) {
@@ -327,9 +356,351 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
     );
   }
 
+  Widget _buildCodeBoxes(String code) {
+    final padded = code.padRight(6, '-');
+    return Semantics(
+      label: '${AppStrings.yourInviteCode}: $code',
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(6, (index) {
+            final char = padded[index];
+            return Padding(
+              padding: EdgeInsets.only(
+                right: index < 5 ? AppDimens.roomCodeBoxGap : 0,
+              ),
+              child: Container(
+                key: Key('room_code_box_$index'),
+                width: AppDimens.roomCodeBoxWidth,
+                height: AppDimens.roomCodeBoxHeight,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(
+                    AppDimens.roomCodeBoxRadius,
+                  ),
+                  border: Border.all(
+                    color: AppColors.friendInk,
+                    width: AppDimens.borderThick,
+                  ),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: AppColors.friendInk,
+                      offset: Offset(0, 3),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                child: Text(
+                  char,
+                  style: const TextStyle(
+                    fontFamily: AppTextStyles.fontFredoka,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.friendInk,
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVersusSlots(bool disableAnimations) {
+    final profile = ref.watch(profileProvider);
+    final selfName = (profile.nickname != null && profile.nickname!.trim().isNotEmpty)
+        ? profile.nickname!.trim()
+        : AppStrings.friendHostYouSlot;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimens.space16,
+        vertical: AppDimens.space14,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: AppDimens.borderRadiusListCard,
+        border: Border.all(
+          color: AppColors.friendInk,
+          width: AppDimens.borderThick,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.friendInk,
+            offset: Offset(0, 3),
+            blurRadius: 0,
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    PlayerAvatar.selfMatch(
+                      name: selfName,
+                      frame: profile.equippedFrame,
+                      avatarId: profile.avatarId,
+                      photoUrl: profile.useGooglePhoto ? profile.photoUrl : null,
+                      size: 48,
+                      includeFramePadding: false,
+                    ),
+                    const SizedBox(height: AppDimens.space6),
+                    const Text(
+                      AppStrings.friendHostYouSlot,
+                      style: TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.friendInk,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppDimens.space8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppDimens.space10,
+                    vertical: AppDimens.space4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.friendAmberBadge,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.friendInk,
+                      width: AppDimens.borderThin,
+                    ),
+                  ),
+                  child: const Text(
+                    'VS',
+                    style: TextStyle(
+                      fontFamily: AppTextStyles.fontFredoka,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.friendInk,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.friendSubtitle,
+                          width: AppDimens.borderThin,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.person_outline_rounded,
+                        color: AppColors.friendSubtitle,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(height: AppDimens.space6),
+                    const Text(
+                      AppStrings.friendHostWaitingSlot,
+                      style: TextStyle(
+                        fontFamily: AppTextStyles.fontNunito,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.friendSubtitle,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppDimens.space10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  AppStrings.waitingForOpponent,
+                  style: AppTextStyles.bodyText.copyWith(
+                    color: AppColors.friendSubtitle,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: AppDimens.space8),
+              ...List.generate(3, (index) {
+                final isActive = !disableAnimations && index == _activeDotIndex;
+                return AnimatedContainer(
+                  duration: disableAnimations
+                      ? Duration.zero
+                      : const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: isActive ? 10 : 7,
+                  height: isActive ? 10 : 7,
+                  decoration: BoxDecoration(
+                    color: index == 0
+                        ? AppColors.primary
+                        : index == 1
+                            ? AppColors.bright
+                            : AppColors.mint,
+                    shape: BoxShape.circle,
+                  ),
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInviteFriendsSection(List<Friend> visibleFriends) {
+    return Column(
+      key: const Key('host_invite_friends_section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          AppStrings.friendHostInviteSectionTitle,
+          style: TextStyle(
+            fontFamily: AppTextStyles.fontFredoka,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.friendInk,
+          ),
+        ),
+        const SizedBox(height: AppDimens.space10),
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: AppDimens.borderRadiusListCard,
+            border: Border.all(
+              color: AppColors.friendInk,
+              width: AppDimens.borderThick,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: AppColors.friendInk,
+                offset: Offset(0, 4),
+                blurRadius: 0,
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              for (int i = 0; i < visibleFriends.length; i++) ...[
+                _buildInviteFriendRow(visibleFriends[i]),
+                if (i < visibleFriends.length - 1)
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: AppColors.stageEdge,
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInviteFriendRow(Friend friend) {
+    final isInvited = _invitedUids.contains(friend.uid);
+    final isInviting = _invitingUids.contains(friend.uid);
+
+    return Padding(
+      key: Key('host_invite_row_${friend.uid}'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppDimens.space12,
+        vertical: AppDimens.space10,
+      ),
+      child: Row(
+        children: [
+          PlayerAvatar.opponent(
+            name: friend.nickname,
+            frame: friend.frame,
+            avatarId: friend.avatarId,
+            photoUrl: friend.photoUrl,
+            size: 40,
+            includeFramePadding: false,
+          ),
+          const SizedBox(width: AppDimens.space10),
+          Expanded(
+            child: Text(
+              friend.nickname,
+              style: const TextStyle(
+                fontFamily: AppTextStyles.fontNunito,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.friendInk,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: AppDimens.space8),
+          if (isInvited)
+            SecondaryButton(
+              key: Key('host_invite_button_${friend.uid}'),
+              text: AppStrings.friendHostInvitedLabel,
+              width: AppDimens.hostInviteButtonWidth,
+              height: AppDimens.hostInviteButtonHeight,
+              horizontalPadding: AppDimens.space6,
+              backgroundColor: AppColors.checkboxDisabledFill,
+              borderColor: AppColors.checkboxDisabledBorder,
+              textColor: AppColors.friendSubtitle,
+              boxShadow: const [],
+              onPressed: null,
+            )
+          else
+            PrimaryButton(
+              key: Key('host_invite_button_${friend.uid}'),
+              text: AppStrings.friendsInviteAction,
+              width: AppDimens.hostInviteButtonWidth,
+              height: AppDimens.hostInviteButtonHeight,
+              fontSize: 13,
+              horizontalPadding: AppDimens.space8,
+              backgroundColor: AppColors.friendBlue,
+              shadowColor: AppColors.actionBlueShadow,
+              onPressed:
+                  isInviting ? null : () => _inviteFriend(friend.uid),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isWarningTime = _remainingSeconds <= 60;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final friendsState = ref.watch(friendsProvider);
+    final showInviteFriends =
+        friendsState.status != FriendsStatus.unavailableGuest &&
+        friendsState.snapshot.friends.isNotEmpty;
+    final visibleFriends = showInviteFriends
+        ? friendsState.snapshot.friends.take(20).toList(growable: false)
+        : const <Friend>[];
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -343,7 +714,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
                   AppDimens.screenPaddingHorizontal,
                   0,
                   AppDimens.screenPaddingHorizontal,
-                  AppDimens.space16,
+                  AppDimens.space12,
                 ),
                 child: _isLoading
                     ? const Center(
@@ -386,155 +757,120 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              const SizedBox(height: AppDimens.space12),
-
-                              // 1. Davet Kodu Kartı
-                              Container(
-                                padding: const EdgeInsets.all(AppDimens.space24),
-                                decoration: BoxDecoration(
-                                  color: AppColors.card,
-                                  borderRadius: AppDimens.borderRadiusListCard,
-                                  border: Border.all(
-                                    color: AppColors.ink,
-                                    width: AppDimens.borderThin,
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.only(
+                                    top: AppDimens.space8,
+                                    bottom: AppDimens.space16,
                                   ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: AppColors.ink,
-                                      offset: Offset(0, 4),
-                                      blurRadius: 0,
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      AppStrings.yourInviteCode,
-                                      style: AppTextStyles.sectionLabel.copyWith(
-                                        fontSize: 13,
-                                        letterSpacing: 1.2,
-                                        color: AppColors.muted,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      // 1. 6 Haneli Oda Kodu + Kopyala / Paylaş
+                                      Text(
+                                        AppStrings.yourInviteCode,
+                                        textAlign: TextAlign.center,
+                                        style: AppTextStyles.sectionLabel
+                                            .copyWith(
+                                          fontSize: 13,
+                                          letterSpacing: 1.2,
+                                          color: AppColors.friendSubtitle,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(height: AppDimens.space12),
-
-                                    // 6 Haneli Kod
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          _code ?? '------',
-                                          style: const TextStyle(
-                                            fontFamily: AppTextStyles.fontFredoka,
-                                            fontSize: 38,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 6,
-                                            color: AppColors.ink,
-                                          ),
-                                        ),
-                                        const SizedBox(width: AppDimens.space12),
-                                        IconButton(
-                                          key: const Key('copy_invite_code_button'),
-                                          icon: const Icon(
-                                            Icons.copy_rounded,
-                                            color: AppColors.primary,
-                                            size: 26,
-                                          ),
-                                          tooltip: AppStrings.copyCode,
-                                          onPressed: _copyCode,
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: AppDimens.space16),
-
-                                    // Geri Sayım Sayacı
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.timer_outlined,
-                                          size: 16,
-                                          color: isWarningTime
-                                              ? AppColors.danger
-                                              : AppColors.muted,
-                                        ),
-                                        const SizedBox(width: AppDimens.space6),
-                                        Text(
-                                          '${AppStrings.codeValidity} ${_formatDuration(_remainingSeconds)}',
-                                          style: AppTextStyles.bodyText.copyWith(
+                                      const SizedBox(height: AppDimens.space10),
+                                      _buildCodeBoxes(_code ?? '------'),
+                                      const SizedBox(height: AppDimens.space10),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.timer_outlined,
+                                            size: 16,
                                             color: isWarningTime
                                                 ? AppColors.danger
-                                                : AppColors.muted,
-                                            fontWeight: isWarningTime
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            fontSize: 14,
+                                                : AppColors.friendSubtitle,
                                           ),
+                                          const SizedBox(
+                                            width: AppDimens.space6,
+                                          ),
+                                          Flexible(
+                                            child: Text(
+                                              '${AppStrings.codeValidity} ${_formatDuration(_remainingSeconds)}',
+                                              style: AppTextStyles.bodyText
+                                                  .copyWith(
+                                                color: isWarningTime
+                                                    ? AppColors.danger
+                                                    : AppColors.friendSubtitle,
+                                                fontWeight: isWarningTime
+                                                    ? FontWeight.w800
+                                                    : FontWeight.w600,
+                                                fontSize: 14,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: AppDimens.space14),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: SecondaryButton(
+                                              key: const Key(
+                                                'copy_invite_code_button',
+                                              ),
+                                              text: AppStrings.friendsCopyAction,
+                                              height: AppDimens.minTouchTarget,
+                                              onPressed: _copyCode,
+                                            ),
+                                          ),
+                                          const SizedBox(
+                                            width: AppDimens.space10,
+                                          ),
+                                          Expanded(
+                                            child: PrimaryButton(
+                                              key: const Key(
+                                                'share_invite_code_button',
+                                              ),
+                                              text: AppStrings.shareCode,
+                                              height: AppDimens.minTouchTarget,
+                                              backgroundColor:
+                                                  AppColors.friendBlue,
+                                              shadowColor:
+                                                  AppColors.actionBlueShadow,
+                                              onPressed: _shareCode,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: AppDimens.space16),
+
+                                      // 2. "Sen" vs "Bekleniyor" Yuvaları
+                                      _buildVersusSlots(disableAnimations),
+
+                                      // 3. "Arkadaşını davet et" Bölümü
+                                      if (showInviteFriends) ...[
+                                        const SizedBox(
+                                          height: AppDimens.space20,
+                                        ),
+                                        _buildInviteFriendsSection(
+                                          visibleFriends,
                                         ),
                                       ],
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: AppDimens.space20),
-
-                              // 2. "Paylaş" Butonu
-                              PrimaryButton(
-                                key: const Key('share_invite_code_button'),
-                                text: AppStrings.shareCode,
-                                isLarge: true,
-                                onPressed: _shareCode,
-                              ),
-
-                              const Spacer(),
-
-                              // 3. Bekleme Göstergesi ve 3 Nokta
-                              Center(
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      AppStrings.waitingForOpponent,
-                                      style: AppTextStyles.bodyText.copyWith(
-                                        color: AppColors.ink,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                    const SizedBox(height: AppDimens.space12),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: List.generate(3, (index) {
-                                        final isActive = index == _activeDotIndex;
-                                        return AnimatedContainer(
-                                          duration: const Duration(milliseconds: 250),
-                                          margin: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                          ),
-                                          width: isActive ? 12 : 8,
-                                          height: isActive ? 12 : 8,
-                                          decoration: BoxDecoration(
-                                            color: index == 0
-                                                ? AppColors.primary
-                                                : index == 1
-                                                    ? AppColors.bright
-                                                    : AppColors.mint,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        );
-                                      }),
-                                    ),
-                                  ],
-                                ),
-                              ),
-
-                              const Spacer(),
-
+                              const SizedBox(height: AppDimens.space8),
                               // 4. "Odayı Kapat" Butonu
                               SecondaryButton(
-                                text: AppStrings.cancelRoom,
+                                key: const Key('friend_host_close_room_button'),
+                                text: AppStrings.friendHostCloseRoom,
                                 onPressed: _cancelAndExit,
                               ),
-                              const SizedBox(height: AppDimens.space10),
                             ],
                           ),
               ),

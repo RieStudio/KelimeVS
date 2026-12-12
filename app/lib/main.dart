@@ -23,6 +23,7 @@ import 'core/widgets/app_widgets.dart';
 import 'core/widgets/avatar_frame_registry.dart';
 import 'features/auth/application/auth_notifier.dart';
 import 'features/auth/presentation/welcome_screen.dart';
+import 'features/friends/presentation/friends_notification_overlay.dart';
 import 'features/game/application/match_providers.dart';
 import 'features/home/presentation/home_screen.dart';
 import 'features/leaderboard/application/leaderboard_providers.dart';
@@ -116,7 +117,9 @@ class KelimeVSApp extends ConsumerWidget {
           );
         }
 
-        return GlobalMatchRequestOverlay(child: appWidget);
+        return GlobalMatchRequestOverlay(
+          child: FriendsNotificationOverlay(child: appWidget),
+        );
       },
       home: SplashGate(
         child: MainShell(initialAuthError: authError),

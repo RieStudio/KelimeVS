@@ -1013,4 +1013,36 @@ abstract final class AppStrings {
       count > 9
           ? 'Arkadaşınla Oyna, 9\'dan fazla bekleyen istek'
           : 'Arkadaşınla Oyna, $count bekleyen istek';
+
+  // Oda Bekleme Ekranı & Arkadaş Davet Listesi
+  static const String friendHostYouSlot = 'Sen';
+  static const String friendHostWaitingSlot = 'Bekleniyor';
+  static const String friendHostInviteSectionTitle = 'Arkadaşını davet et';
+  static const String friendHostInvitedLabel = 'Davet gitti';
+  static const String friendHostCloseRoom = 'Odayı Kapat';
+
+  // Gelen Oda Daveti & Canlı Arkadaşlık İsteği Bildirimleri
+  static String roomInviteBannerTitle(String nickname) =>
+      '$nickname seni oyuna davet ediyor';
+  static String friendRequestBannerTitle(String nickname) =>
+      '$nickname sana arkadaşlık isteği gönderdi';
+  static const String roomInviteDismissSemantic = 'Daveti kapat';
+
+  // Profil Ekranı Arkadaşlık Aksiyonları
+  static const String profileAddFriendAction = 'Arkadaş Ekle';
+  static const String profileRequestSentLabel = 'İstek Gönderildi';
+  static const String profileAcceptFriendAction = 'Kabul Et';
+  static const String profileFriendsBadgeLabel = 'Arkadaşsınız';
+  static const String profileWithdrawRequestTitle = 'İsteği geri çek';
+  static const String profileWithdrawRequestMessage =
+      'Gönderdiğin arkadaşlık isteğini geri çekmek istiyor musun?';
+  static const String profileWithdrawRequestConfirm = 'İsteği geri çek';
+  static const String profileDismissAction = 'Vazgeç';
+  static const String profileRequestWithdrawnToast = 'İstek geri çekildi';
+  static const String profileRemoveFriendAction = 'Arkadaşlıktan Çıkar';
+  static String profileRemoveFriendDialogMessage(String nickname) =>
+      '$nickname ile arkadaşlığı bitirmek istiyor musun?';
+  static const String profileRemoveFriendConfirm = 'Çıkar';
+  static const String profileFriendRemovedToast = 'Arkadaşlıktan çıkarıldı';
+  static const String profileRequestDeclinedToast = 'İstek reddedildi';
 }

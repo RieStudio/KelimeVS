@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_notifier.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../match_request/data/match_request_messages.dart';
 import '../../match_request/data/user_inbox_client.dart';
 import '../data/friends_api_client.dart';
@@ -71,6 +72,14 @@ class FriendsNotifier extends Notifier<FriendsState> {
   UserInboxClient? _attachedClient;
   bool _wasConnected = false;
   bool _isDisposed = false;
+  StreamController<FriendRequestIn>? _liveIncomingController;
+
+  /// Yalnızca canlı `/ws/user` `friend_request_received` olaylarında tetiklenir
+  /// (ilk yükleme veya ön plan senkronizasyonunda asla tetiklenmez).
+  Stream<FriendRequestIn> get liveIncomingRequests {
+    _liveIncomingController ??= StreamController<FriendRequestIn>.broadcast();
+    return _liveIncomingController!.stream;
+  }
 
   @visibleForTesting
   void setClockForTesting(int Function() clock) {
@@ -78,6 +87,19 @@ class FriendsNotifier extends Notifier<FriendsState> {
   }
 
   AuthUiState? _tryReadAuth() {
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      try {
+        // Kısmi sahte AuthRepository kullanan eski testlerde AuthNotifier.build
+        // tetiklenmeden önce NoSuchMethodError'u yakala.
+        final _ = repo.isGoogleLinked;
+      } on NoSuchMethodError {
+        return null;
+      }
+    } catch (_) {
+      // authRepositoryProvider başlatılamadıysa (örn. yalnızca authNotifierProvider
+      // override edilen testler) doğrudan authNotifierProvider'ı dene.
+    }
     try {
       return ref.read(authNotifierProvider);
     } catch (_) {
@@ -105,6 +127,8 @@ class FriendsNotifier extends Notifier<FriendsState> {
       _inboxMessagesSub = null;
       _inboxConnectionSub = null;
       _attachedClient = null;
+      _liveIncomingController?.close();
+      _liveIncomingController = null;
     });
 
     final auth = _tryReadAuth();
@@ -435,6 +459,9 @@ class FriendsNotifier extends Notifier<FriendsState> {
           : state.status,
       snapshot: state.snapshot.copyWith(incoming: updatedIn),
     );
+    if (_liveIncomingController != null && !_liveIncomingController!.isClosed) {
+      _liveIncomingController!.add(request);
+    }
   }
 
   /// `/ws/user` `friend_request_accepted` olayını işler.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +17,8 @@ import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/stat_card.dart';
 import '../../achievements/domain/achievement_ui_manifest.dart';
 import '../../achievements/presentation/widgets/achievement_badges_row.dart';
+import '../../friends/application/friends_notifier.dart';
+import '../../friends/domain/friends_models.dart';
 import '../../game/application/bot_rematch_controller.dart';
 import '../../game/application/match_end_rematch_state.dart';
 import '../../game/domain/bot/bot_profile_generator.dart';
@@ -53,6 +57,9 @@ class PublicProfileScreen extends ConsumerStatefulWidget {
 class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
   bool? _localBlockedState;
   bool _isBusy = false;
+  FriendshipStatus? _localFriendshipStatus;
+  String? _localRequestId;
+  bool _isFriendshipBusy = false;
   BotRematchController? _botRequestController;
 
   bool get _isBotProfile => BotProfileGenerator.isBotProfileUid(widget.uid);
@@ -188,8 +195,13 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
       if (mounted) {
         setState(() {
           _localBlockedState = true;
+          _localFriendshipStatus = FriendshipStatus.unavailable;
+          _localRequestId = null;
           _isBusy = false;
         });
+        try {
+          unawaited(ref.read(friendsProvider.notifier).loadFriends(force: true));
+        } catch (_) {}
         _showSnackBar(AppStrings.profileBlockedSuccess);
       }
     } catch (e) {
@@ -227,7 +239,388 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     }
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  ({FriendshipStatus status, String? requestId}) _resolveFriendship(
+    PublicProfile profile, {
+    required bool isBlocked,
+    required bool isSelf,
+    required bool isFriendFromStore,
+    required FriendsState friendsState,
+  }) {
+    if (isSelf || _isBotProfile || isBlocked) {
+      return (status: FriendshipStatus.unavailable, requestId: null);
+    }
+    if (friendsState.status == FriendsStatus.unavailableGuest) {
+      return (status: FriendshipStatus.unavailable, requestId: null);
+    }
+
+    final baseStatus = _localFriendshipStatus ?? profile.friendshipStatus;
+    final baseRequestId = _localRequestId ?? profile.requestId;
+
+    if (baseStatus == FriendshipStatus.unavailable) {
+      return (status: FriendshipStatus.unavailable, requestId: null);
+    }
+
+    if (isFriendFromStore) {
+      return (status: FriendshipStatus.friends, requestId: null);
+    }
+
+    if (baseStatus == FriendshipStatus.none) {
+      final outMatch = friendsState.snapshot.outgoing
+          .where((r) => r.toUid == widget.uid)
+          .cast<FriendRequestOut?>()
+          .firstOrNull;
+      if (outMatch != null) {
+        return (status: FriendshipStatus.pendingOut, requestId: outMatch.id);
+      }
+      final inMatch = friendsState.snapshot.incoming
+          .where((r) => r.fromUid == widget.uid)
+          .cast<FriendRequestIn?>()
+          .firstOrNull;
+      if (inMatch != null) {
+        return (status: FriendshipStatus.pendingIn, requestId: inMatch.id);
+      }
+    }
+
+    return (status: baseStatus, requestId: baseRequestId);
+  }
+
+  Future<void> _handleSendFriendRequest(String nickname) async {
+    if (_isFriendshipBusy) return;
+    if (!ensureNetworkConnected(context, ref)) return;
+    setState(() => _isFriendshipBusy = true);
+    try {
+      final result = await ref.read(friendsProvider.notifier).sendRequest(
+            toUid: widget.uid,
+            targetNickname: nickname,
+          );
+      if (!mounted) return;
+      if (result is FriendsSuccess<SendFriendRequestOutcome>) {
+        final outcome = result.data;
+        if (outcome is SendFriendRequestAutoAccepted) {
+          setState(() {
+            _localFriendshipStatus = FriendshipStatus.friends;
+            _localRequestId = null;
+          });
+          _showSnackBar(AppStrings.friendsAutoAcceptedToast);
+        } else if (outcome is SendFriendRequestPending) {
+          setState(() {
+            _localFriendshipStatus = FriendshipStatus.pendingOut;
+            _localRequestId = outcome.id;
+          });
+          _showSnackBar(AppStrings.friendsRequestSentToast);
+        }
+      } else if (result is FriendsError<SendFriendRequestOutcome>) {
+        _showSnackBar(result.failure.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFriendshipBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleWithdrawFriendRequest(String? requestId) async {
+    if (_isFriendshipBusy || requestId == null || requestId.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('public_profile_withdraw_request_dialog'),
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppDimens.borderRadiusDialog,
+            side: const BorderSide(
+              color: AppColors.ink,
+              width: AppDimens.borderThick,
+            ),
+          ),
+          title: const Text(
+            AppStrings.profileWithdrawRequestTitle,
+            style: AppTextStyles.cardTitle,
+          ),
+          content: const Text(
+            AppStrings.profileWithdrawRequestMessage,
+            style: AppTextStyles.bodyText,
+          ),
+          actions: [
+            PrimaryButton(
+              key: const Key('public_profile_withdraw_confirm_button'),
+              text: AppStrings.profileWithdrawRequestConfirm,
+              backgroundColor: AppColors.danger,
+              shadowColor: AppColors.dangerDark,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+            const SizedBox(height: AppDimens.space8),
+            SecondaryButton(
+              key: const Key('public_profile_withdraw_cancel_button'),
+              text: AppStrings.profileDismissAction,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    if (!ensureNetworkConnected(context, ref)) return;
+
+    setState(() => _isFriendshipBusy = true);
+    try {
+      final result =
+          await ref.read(friendsProvider.notifier).cancelRequest(requestId);
+      if (!mounted) return;
+      if (result is FriendsSuccess<void>) {
+        setState(() {
+          _localFriendshipStatus = FriendshipStatus.none;
+          _localRequestId = null;
+        });
+        _showSnackBar(AppStrings.profileRequestWithdrawnToast);
+      } else if (result is FriendsError<void>) {
+        _showSnackBar(result.failure.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFriendshipBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleAcceptFriendRequest(String? requestId) async {
+    if (_isFriendshipBusy || requestId == null || requestId.isEmpty) return;
+    if (!ensureNetworkConnected(context, ref)) return;
+
+    setState(() => _isFriendshipBusy = true);
+    try {
+      final result =
+          await ref.read(friendsProvider.notifier).acceptRequest(requestId);
+      if (!mounted) return;
+      if (result is FriendsSuccess<Friend>) {
+        setState(() {
+          _localFriendshipStatus = FriendshipStatus.friends;
+          _localRequestId = null;
+        });
+        _showSnackBar(AppStrings.friendsAutoAcceptedToast);
+      } else if (result is FriendsError<Friend>) {
+        _showSnackBar(result.failure.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFriendshipBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleDeclineFriendRequest(String? requestId) async {
+    if (_isFriendshipBusy || requestId == null || requestId.isEmpty) return;
+    if (!ensureNetworkConnected(context, ref)) return;
+
+    setState(() => _isFriendshipBusy = true);
+    try {
+      final result =
+          await ref.read(friendsProvider.notifier).declineRequest(requestId);
+      if (!mounted) return;
+      if (result is FriendsSuccess<void>) {
+        setState(() {
+          _localFriendshipStatus = FriendshipStatus.none;
+          _localRequestId = null;
+        });
+        _showSnackBar(AppStrings.profileRequestDeclinedToast);
+      } else if (result is FriendsError<void>) {
+        _showSnackBar(result.failure.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFriendshipBusy = false);
+      }
+    }
+  }
+
+  Future<void> _handleRemoveFriend(String nickname) async {
+    if (_isFriendshipBusy) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          key: const Key('public_profile_remove_friend_dialog'),
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppDimens.borderRadiusDialog,
+            side: const BorderSide(
+              color: AppColors.ink,
+              width: AppDimens.borderThick,
+            ),
+          ),
+          title: const Text(
+            AppStrings.profileRemoveFriendAction,
+            style: AppTextStyles.cardTitle,
+          ),
+          content: Text(
+            AppStrings.profileRemoveFriendDialogMessage(nickname),
+            style: AppTextStyles.bodyText,
+          ),
+          actions: [
+            PrimaryButton(
+              key: const Key('public_profile_remove_friend_confirm_button'),
+              text: AppStrings.profileRemoveFriendConfirm,
+              backgroundColor: AppColors.danger,
+              shadowColor: AppColors.dangerDark,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+            ),
+            const SizedBox(height: AppDimens.space8),
+            SecondaryButton(
+              key: const Key('public_profile_remove_friend_cancel_button'),
+              text: AppStrings.profileDismissAction,
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+    if (!ensureNetworkConnected(context, ref)) return;
+
+    setState(() => _isFriendshipBusy = true);
+    try {
+      final result =
+          await ref.read(friendsProvider.notifier).removeFriend(widget.uid);
+      if (!mounted) return;
+      if (result is FriendsSuccess<void>) {
+        setState(() {
+          _localFriendshipStatus = FriendshipStatus.none;
+          _localRequestId = null;
+        });
+        _showSnackBar(AppStrings.profileFriendRemovedToast);
+      } else if (result is FriendsError<void>) {
+        _showSnackBar(result.failure.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isFriendshipBusy = false);
+      }
+    }
+  }
+
+  Widget _buildFriendshipAction({
+    required FriendshipStatus status,
+    required String? requestId,
+    required String nickname,
+  }) {
+    switch (status) {
+      case FriendshipStatus.unavailable:
+        return const SizedBox.shrink();
+
+      case FriendshipStatus.none:
+        return PrimaryButton(
+          key: const Key('public_profile_add_friend_button'),
+          text: AppStrings.profileAddFriendAction,
+          height: AppDimens.profileFriendshipButtonHeight,
+          backgroundColor: AppColors.friendBlue,
+          shadowColor: AppColors.actionBlueShadow,
+          leadingIcon: const AppIcon(
+            AppIcons.personAdd,
+            size: 22,
+            color: AppColors.card,
+          ),
+          onPressed: _isFriendshipBusy
+              ? null
+              : () => _handleSendFriendRequest(nickname),
+        );
+
+      case FriendshipStatus.pendingOut:
+        return SecondaryButton(
+          key: const Key('public_profile_request_sent_button'),
+          text: AppStrings.profileRequestSentLabel,
+          height: AppDimens.profileFriendshipButtonHeight,
+          backgroundColor: AppColors.checkboxDisabledFill,
+          borderColor: AppColors.checkboxDisabledBorder,
+          textColor: AppColors.friendSubtitle,
+          boxShadow: const [],
+          onPressed: _isFriendshipBusy
+              ? null
+              : () => _handleWithdrawFriendRequest(requestId),
+        );
+
+      case FriendshipStatus.pendingIn:
+        return Row(
+          key: const Key('public_profile_pending_in_actions'),
+          children: [
+            Expanded(
+              child: PrimaryButton(
+                key: const Key('public_profile_accept_friend_button'),
+                text: AppStrings.profileAcceptFriendAction,
+                height: AppDimens.profileFriendshipButtonHeight,
+                backgroundColor: AppColors.friendPrimary,
+                shadowColor: AppColors.ink,
+                onPressed: _isFriendshipBusy
+                    ? null
+                    : () => _handleAcceptFriendRequest(requestId),
+              ),
+            ),
+            const SizedBox(width: AppDimens.space10),
+            AppIconButton(
+              key: const Key('public_profile_decline_friend_button'),
+              icon: AppIcons.close,
+              semanticLabel: AppStrings.friendsDeclineSemantic,
+              size: AppDimens.profileFriendshipButtonHeight,
+              borderColor: AppColors.ink,
+              borderWidth: AppDimens.borderThick,
+              boxShadow: AppDimens.shadowSecondaryButton,
+              onTap: _isFriendshipBusy
+                  ? null
+                  : () => _handleDeclineFriendRequest(requestId),
+            ),
+          ],
+        );
+
+      case FriendshipStatus.friends:
+        return Semantics(
+          label: AppStrings.profileFriendsBadgeLabel,
+          child: Container(
+            key: const Key('public_profile_friends_badge'),
+            height: AppDimens.profileFriendshipButtonHeight,
+            decoration: BoxDecoration(
+              color: AppColors.mint,
+              borderRadius: AppDimens.borderRadiusButton,
+              border: Border.all(
+                color: AppColors.friendInk,
+                width: AppDimens.borderThick,
+              ),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AppIcon(
+                  AppIcons.check,
+                  size: 20,
+                  color: AppColors.friendInk,
+                ),
+                SizedBox(width: AppDimens.space8),
+                Text(
+                  AppStrings.profileFriendsBadgeLabel,
+                  style: TextStyle(
+                    fontFamily: AppTextStyles.fontFredoka,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.friendInk,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    }
+  }
+
+  Widget _buildTopBar(
+    BuildContext context, {
+    bool canRemoveFriend = false,
+    String? nickname,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimens.screenPaddingHorizontal,
@@ -259,7 +652,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                 key: const Key('public_profile_more_button'),
                 icon: AppIcons.more,
                 semanticLabel: AppStrings.more,
-                onTap: () => _showMoreMenu(context),
+                onTap: () => _showMoreMenu(
+                  context,
+                  canRemoveFriend: canRemoveFriend,
+                  nickname: nickname,
+                ),
               ),
             )
           else
@@ -269,7 +666,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     );
   }
 
-  void _showMoreMenu(BuildContext context) {
+  void _showMoreMenu(
+    BuildContext context, {
+    bool canRemoveFriend = false,
+    String? nickname,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.card,
@@ -287,6 +688,25 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (canRemoveFriend)
+                  ListTile(
+                    key: const Key('public_profile_remove_friend_action'),
+                    leading: const Icon(
+                      Icons.person_remove_outlined,
+                      color: AppColors.dangerText,
+                    ),
+                    title: Text(
+                      AppStrings.profileRemoveFriendAction,
+                      style: AppTextStyles.bodyText.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.dangerText,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _handleRemoveFriend(nickname ?? '');
+                    },
+                  ),
                 ListTile(
                   key: const Key('public_profile_report_action'),
                   leading: const Icon(
@@ -512,13 +932,28 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             );
 
             final isBlocked = _localBlockedState ?? profile.isBlocked;
+            final isSelf = ref.watch(isCurrentUserProvider(widget.uid));
+            final isFriendFromStore = ref.watch(isFriendProvider(widget.uid));
+            final friendsState = ref.watch(friendsProvider);
+            final friendship = _resolveFriendship(
+              profile,
+              isBlocked: isBlocked,
+              isSelf: isSelf,
+              isFriendFromStore: isFriendFromStore,
+              friendsState: friendsState,
+            );
 
             return SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: AppDimens.space24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildTopBar(context),
+                  _buildTopBar(
+                    context,
+                    canRemoveFriend:
+                        friendship.status == FriendshipStatus.friends,
+                    nickname: nickname,
+                  ),
                   const SizedBox(height: AppDimens.space24),
 
                   // Büyük Avatar (Rakip/Diğer oyuncu için PlayerAvatar.opponent)
@@ -660,6 +1095,17 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                             ),
                           ),
                         ] else ...[
+                          // Arkadaşlık Aksiyonu (istatistiklerin altında, maç isteği/Engelle üstünde)
+                          if (friendship.status !=
+                              FriendshipStatus.unavailable) ...[
+                            _buildFriendshipAction(
+                              status: friendship.status,
+                              requestId: friendship.requestId,
+                              nickname: nickname,
+                            ),
+                            const SizedBox(height: AppDimens.space12),
+                          ],
+
                           // Maç İsteği Alanı
                           if (_isBotProfile) ...[
                             if (_botRequestController?.state

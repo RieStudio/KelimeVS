@@ -20,6 +20,7 @@ class PrimaryButton extends StatelessWidget {
   final double? horizontalPadding;
   final Color? backgroundColor;
   final Color? shadowColor;
+  final Widget? leadingIcon;
   final GameSoundEvent? feedbackEvent;
 
   const PrimaryButton({
@@ -34,6 +35,7 @@ class PrimaryButton extends StatelessWidget {
     this.horizontalPadding,
     this.backgroundColor,
     this.shadowColor,
+    this.leadingIcon,
     this.feedbackEvent = GameSoundEvent.tap,
   });
 
@@ -133,14 +135,24 @@ class PrimaryButton extends StatelessWidget {
                                   )
                                 : FittedBox(
                                     fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      text,
-                                      style: (isLarge
-                                              ? AppTextStyles.primaryButtonLarge
-                                              : AppTextStyles.primaryButton)
-                                          .copyWith(fontSize: fontSize),
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (leadingIcon != null) ...[
+                                          leadingIcon!,
+                                          const SizedBox(width: AppDimens.space8),
+                                        ],
+                                        Text(
+                                          text,
+                                          style: (isLarge
+                                                  ? AppTextStyles
+                                                      .primaryButtonLarge
+                                                  : AppTextStyles.primaryButton)
+                                              .copyWith(fontSize: fontSize),
+                                          textAlign: TextAlign.center,
+                                          maxLines: 1,
+                                        ),
+                                      ],
                                     ),
                                   ),
                           ),

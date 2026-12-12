@@ -155,5 +155,17 @@ abstract final class AppDimens {
       spreadRadius: 0,
     ),
   ];
+
+  // Arkadaş Odası & Profil Arkadaşlık Ölçüleri
+  static const double roomCodeBoxWidth = 46.0;
+  static const double roomCodeBoxHeight = 62.0;
+  static const double roomCodeBoxRadius = 13.0;
+  static const double roomCodeBoxGap = 6.0;
+  static const double hostInviteButtonWidth = 100.0;
+  static const double hostInviteButtonHeight = 40.0;
+  static const double profileFriendshipButtonHeight = 56.0;
+  static const double friendBannerProgressHeight = 4.0;
+  static const double friendBannerRadius = 16.0;
+  static const double friendBannerMaxWidth = 520.0;
 }
 
