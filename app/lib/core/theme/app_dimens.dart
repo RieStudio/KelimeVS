@@ -66,6 +66,19 @@ abstract final class AppDimens {
   static const double iconButtonSize = 44.0;
   static const double inputHeight = 54.0;
 
+  // Arkadaşlık ekranı ölçüleri
+  static const double friendsTopBarButtonSize = 48.0;
+  static const double friendsActionCardMinHeight = 96.0;
+  static const double friendsActionIconSize = 64.0;
+  static const double friendsInlineCodeHeight = 50.0;
+  static const double friendsJoinButtonWidth = 96.0;
+  static const double friendsRowMinHeight = 64.0;
+  static const double friendsRowAvatarSize = 44.0;
+  static const double friendsAcceptButtonWidth = 78.0;
+  static const double friendsSmallButtonHeight = 40.0;
+  static const double friendsDeclineButtonSize = 40.0;
+  static const double friendsInviteButtonWidth = 92.0;
+
   static const double avatarHome = 44.0;
   static const double avatarList = 40.0;
   static const double avatarMatch = 34.0;

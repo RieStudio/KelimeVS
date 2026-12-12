@@ -77,12 +77,20 @@ class FriendsNotifier extends Notifier<FriendsState> {
     _clock = clock;
   }
 
-  bool get _isGuest {
-    final auth = ref.read(authNotifierProvider);
-    return !auth.isGoogleLinked;
+  AuthUiState? _tryReadAuth() {
+    try {
+      return ref.read(authNotifierProvider);
+    } catch (_) {
+      return null;
+    }
   }
 
-  bool get _isAuthenticated => ref.read(authNotifierProvider).isAuthenticated;
+  bool get _isGuest {
+    final auth = _tryReadAuth();
+    return auth == null || !auth.isGoogleLinked;
+  }
+
+  bool get _isAuthenticated => _tryReadAuth()?.isAuthenticated ?? false;
 
   @override
   FriendsState build() {
@@ -99,8 +107,8 @@ class FriendsNotifier extends Notifier<FriendsState> {
       _attachedClient = null;
     });
 
-    final auth = ref.read(authNotifierProvider);
-    if (!auth.isAuthenticated) {
+    final auth = _tryReadAuth();
+    if (auth == null || !auth.isAuthenticated) {
       return const FriendsState(status: FriendsStatus.loading);
     }
     if (!auth.isGoogleLinked) {

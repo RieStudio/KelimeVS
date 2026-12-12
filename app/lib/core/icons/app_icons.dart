@@ -138,6 +138,11 @@ abstract final class AppIcons {
   static const AppIconData edit = AppIconData(
     'M15.2 4.8l4 4L8 20H4v-4z',
   );
+
+  // 18. Arkadaş ekle (kişi + artı)
+  static const AppIconData personAdd = AppIconData(
+    'M15 19v-1a4 4 0 00-4-4H6a4 4 0 00-4 4v1M8.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7M19 8v6M16 11h6',
+  );
 }
 
 /// DESIGN.md Bölüm 5 standartlarına uygun İkon Widget'ı

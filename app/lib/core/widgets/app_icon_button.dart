@@ -10,6 +10,11 @@ class AppIconButton extends StatelessWidget {
   final VoidCallback? onTap;
   final String? semanticLabel;
   final Color iconColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final double? size;
+  final double? borderWidth;
+  final List<BoxShadow>? boxShadow;
 
   const AppIconButton({
     super.key,
@@ -17,10 +22,16 @@ class AppIconButton extends StatelessWidget {
     this.onTap,
     this.semanticLabel,
     this.iconColor = AppColors.ink,
+    this.backgroundColor,
+    this.borderColor,
+    this.size,
+    this.borderWidth,
+    this.boxShadow,
   });
 
   @override
   Widget build(BuildContext context) {
+    final effectiveSize = size ?? AppDimens.iconButtonSize;
     return Semantics(
       button: true,
       enabled: onTap != null,
@@ -35,15 +46,16 @@ class AppIconButton extends StatelessWidget {
           ),
           child: Center(
             child: Container(
-              width: AppDimens.iconButtonSize,
-              height: AppDimens.iconButtonSize,
+              width: effectiveSize,
+              height: effectiveSize,
               decoration: BoxDecoration(
-                color: AppColors.card,
+                color: backgroundColor ?? AppColors.card,
                 borderRadius: AppDimens.borderRadiusIconBtn,
                 border: Border.all(
-                  color: AppColors.ink,
-                  width: AppDimens.borderThin,
+                  color: borderColor ?? AppColors.ink,
+                  width: borderWidth ?? AppDimens.borderThin,
                 ),
+                boxShadow: boxShadow,
               ),
               alignment: Alignment.center,
               child: AppIcon(

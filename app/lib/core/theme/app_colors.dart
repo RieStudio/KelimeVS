@@ -30,5 +30,12 @@ abstract final class AppColors {
   // Soru önizleme etiketi rengi (ink %80 opaklık)
   static const double questionPreviewLabelOpacity = 0.80;
   static const Color questionPreviewLabel = Color(0xCC14532D);
+
+  // Arkadaşlık ekranı renkleri
+  static const Color friendInk = Color(0xFF1F4D2F);
+  static const Color friendPrimary = Color(0xFF3A8247);
+  static const Color friendSubtitle = Color(0xFF3F6B4B);
+  static const Color friendBlue = Color(0xFF386FD4);
+  static const Color friendAmberBadge = Color(0xFFF2B632);
 }
 

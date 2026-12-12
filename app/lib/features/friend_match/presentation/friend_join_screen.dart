@@ -19,10 +19,14 @@ import 'friend_reveal_screen.dart';
 /// "Koda Katıl" ekranı: Arkadaşının paylaştığı 6 haneli kodu girmesini sağlar.
 class FriendJoinScreen extends ConsumerStatefulWidget {
   final FriendMatchClient? client;
+  final String? initialCode;
+  final bool autoSubmit;
 
   const FriendJoinScreen({
     super.key,
     this.client,
+    this.initialCode,
+    this.autoSubmit = false,
   });
 
   @override
@@ -56,6 +60,23 @@ class _FriendJoinScreenState extends ConsumerState<FriendJoinScreen> {
     _controller.addListener(() {
       if (mounted) setState(() {});
     });
+
+    final rawInitial = widget.initialCode;
+    if (rawInitial != null && rawInitial.isNotEmpty) {
+      final clean = rawInitial
+          .toUpperCase()
+          .replaceAll(RegExp(r'[^2-9B-DF-HJ-NP-TV-Z]'), '');
+      final trimmed = clean.length > 6 ? clean.substring(0, 6) : clean;
+      _controller.text = trimmed;
+      _controller.selection = TextSelection.collapsed(offset: trimmed.length);
+      if (widget.autoSubmit && trimmed.length == 6) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _submitCode();
+          }
+        });
+      }
+    }
   }
 
   void _handleEvent(FriendMatchEvent event) {

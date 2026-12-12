@@ -15,6 +15,9 @@ class PrimaryButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool isLarge;
   final double? width;
+  final double? height;
+  final double? fontSize;
+  final double? horizontalPadding;
   final Color? backgroundColor;
   final Color? shadowColor;
   final GameSoundEvent? feedbackEvent;
@@ -26,6 +29,9 @@ class PrimaryButton extends StatelessWidget {
     this.onPressed,
     this.isLarge = false,
     this.width,
+    this.height,
+    this.fontSize,
+    this.horizontalPadding,
     this.backgroundColor,
     this.shadowColor,
     this.feedbackEvent = GameSoundEvent.tap,
@@ -33,15 +39,18 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final height = isLarge
-        ? AppDimens.primaryButtonLargeHeight
-        : AppDimens.primaryButtonHeight;
-
-    final double pressOffset = AppDimens.primaryButtonPressOffset;
+    final effectiveHeight = height ??
+        (isLarge
+            ? AppDimens.primaryButtonLargeHeight
+            : AppDimens.primaryButtonHeight);
+    final bool isDisabled = onPressed == null;
+    final double pressOffset = effectiveHeight <= 44
+        ? AppDimens.secondaryButtonPressOffset
+        : AppDimens.primaryButtonPressOffset;
 
     return Semantics(
       button: true,
-      enabled: onPressed != null,
+      enabled: !isDisabled,
       label: subtitle != null
           ? '$text, $subtitle'
           : text,
@@ -52,6 +61,7 @@ class PrimaryButton extends StatelessWidget {
         ensureMinTouchTarget: false,
         feedbackEvent: feedbackEvent,
         builder: (context, isPressed) {
+          final effectivePressed = isPressed && !isDisabled;
           return ConstrainedBox(
             constraints: const BoxConstraints(
               minWidth: AppDimens.minTouchTarget,
@@ -59,73 +69,81 @@ class PrimaryButton extends StatelessWidget {
             ),
             child: SizedBox(
               width: width ?? double.infinity,
-              height: height + pressOffset,
+              height: effectiveHeight + pressOffset,
               child: Stack(
                 children: [
                   AnimatedPositioned(
                     duration: const Duration(milliseconds: 90),
                     curve: Curves.easeOut,
-                    top: isPressed ? pressOffset : 0,
+                    top: effectivePressed ? pressOffset : 0,
                     left: 0,
                     right: 0,
-                    child: Container(
-                      height: height,
-                      decoration: BoxDecoration(
-                        color: backgroundColor ?? AppColors.primary,
-                        borderRadius: isLarge
-                            ? AppDimens.borderRadiusButtonLarge
-                            : AppDimens.borderRadiusButton,
-                        boxShadow: isPressed
-                            ? const []
-                            : (shadowColor != null
-                                ? [
-                                    BoxShadow(
-                                      color: shadowColor!,
-                                      offset: const Offset(0, 5),
-                                      blurRadius: 0,
+                    child: Opacity(
+                      opacity: isDisabled ? 0.55 : 1.0,
+                      child: Container(
+                        height: effectiveHeight,
+                        decoration: BoxDecoration(
+                          color: backgroundColor ?? AppColors.primary,
+                          borderRadius: isLarge
+                              ? AppDimens.borderRadiusButtonLarge
+                              : AppDimens.borderRadiusButton,
+                          boxShadow: effectivePressed
+                              ? const []
+                              : (shadowColor != null
+                                  ? [
+                                      BoxShadow(
+                                        color: shadowColor!,
+                                        offset: Offset(0, pressOffset),
+                                        blurRadius: 0,
+                                      ),
+                                    ]
+                                  : AppDimens.shadowPrimaryButton),
+                        ),
+                        child: Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: horizontalPadding ??
+                                  (width != null && width! <= 100
+                                      ? AppDimens.space8
+                                      : AppDimens.space16),
+                            ),
+                            child: subtitle != null
+                                ? FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          text,
+                                          style: (isLarge
+                                                  ? AppTextStyles.primaryButtonLarge
+                                                  : AppTextStyles.primaryButton)
+                                              .copyWith(fontSize: fontSize),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: AppDimens.space4),
+                                        Text(
+                                          subtitle!,
+                                          style:
+                                              AppTextStyles.primaryButtonSubtitle,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
                                     ),
-                                  ]
-                                : AppDimens.shadowPrimaryButton),
-                      ),
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppDimens.space16,
+                                  )
+                                : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      text,
+                                      style: (isLarge
+                                              ? AppTextStyles.primaryButtonLarge
+                                              : AppTextStyles.primaryButton)
+                                          .copyWith(fontSize: fontSize),
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                    ),
+                                  ),
                           ),
-                          child: subtitle != null
-                              ? FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        text,
-                                        style: isLarge
-                                            ? AppTextStyles.primaryButtonLarge
-                                            : AppTextStyles.primaryButton,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                      const SizedBox(height: AppDimens.space4),
-                                      Text(
-                                        subtitle!,
-                                        style:
-                                            AppTextStyles.primaryButtonSubtitle,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    text,
-                                    style: isLarge
-                                        ? AppTextStyles.primaryButtonLarge
-                                        : AppTextStyles.primaryButton,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                  ),
-                                ),
                         ),
                       ),
                     ),

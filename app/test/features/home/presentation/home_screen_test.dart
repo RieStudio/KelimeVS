@@ -25,6 +25,7 @@ import 'package:app/features/game/application/match_history_provider.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
 import 'package:app/features/game/domain/history/match_history_repository.dart';
+import 'package:app/features/friends/presentation/friends_hub_screen.dart';
 import 'package:app/features/home/presentation/home_screen.dart';
 import 'package:app/features/matchmaking/presentation/matchmaking_screen.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
@@ -228,19 +229,20 @@ void main() {
     expect(find.byType(MatchmakingScreen), findsOneWidget);
   });
 
-  testWidgets('4. "Arkadaşınla Oyna" butonuna basıldığında arkadaşla düello penceresi açılır', (tester) async {
+  testWidgets('4. "Arkadaşınla Oyna" butonuna basıldığında FriendsHubScreen açılır', (tester) async {
     final repo = FakeMatchHistoryRepository([]);
 
     await tester.pumpWidget(_buildTestApp(repo));
     await tester.pumpAndSettle();
 
-    expect(find.text(AppStrings.createRoom), findsNothing);
+    expect(find.byType(FriendsHubScreen), findsNothing);
 
     await tester.tap(find.widgetWithText(SecondaryButton, AppStrings.playWithFriend));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    // FriendDuelBottomSheet açılmalı
-    expect(find.text(AppStrings.friendDuel), findsOneWidget);
+    // FriendsHubScreen açılmalı (eski bottom sheet değil)
+    expect(find.byType(FriendsHubScreen), findsOneWidget);
     expect(find.text(AppStrings.createRoom), findsOneWidget);
     expect(find.text(AppStrings.joinRoom), findsOneWidget);
   });

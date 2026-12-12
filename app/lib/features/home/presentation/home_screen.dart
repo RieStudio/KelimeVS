@@ -22,7 +22,8 @@ import '../../../core/widgets/secondary_button.dart';
 import '../../../core/widgets/section_label.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../../../main.dart';
-import '../../friend_match/presentation/friend_duel_bottom_sheet.dart';
+import '../../friends/application/friends_notifier.dart';
+import '../../friends/presentation/friends_hub_screen.dart';
 import '../../game/application/match_history_provider.dart';
 import '../../match_detail/presentation/match_detail_screen.dart';
 import '../../matchmaking/presentation/matchmaking_screen.dart';
@@ -532,19 +533,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
               const SizedBox(height: AppDimens.space10),
 
-              // 4. "Arkadaşınla Oyna" İkincil Butonu
-              SecondaryButton(
-                text: AppStrings.playWithFriend,
-                onPressed: () {
-                  if (!ensureNetworkConnected(context, ref)) return;
+              // 4. "Arkadaşınla Oyna" İkincil Butonu + Gelen İstek Rozeti
+              Builder(
+                builder: (context) {
+                  final incomingCount = ref.watch(incomingRequestCountProvider);
+                  final badgeText = incomingCount > 9 ? '9+' : '$incomingCount';
+                  final button = SecondaryButton(
+                    text: AppStrings.playWithFriend,
+                    onPressed: () {
+                      if (!ensureNetworkConnected(context, ref)) return;
 
-                  showModalBottomSheet<void>(
-                    context: context,
-                    isScrollControlled: true,
-                    isDismissible: true,
-                    enableDrag: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => const FriendDuelBottomSheet(),
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const FriendsHubScreen(),
+                        ),
+                      );
+                    },
+                  );
+
+                  if (incomingCount <= 0) {
+                    return button;
+                  }
+
+                  return Semantics(
+                    container: true,
+                    label: AppStrings.playWithFriendBadgeSemantic(incomingCount),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        button,
+                        Positioned(
+                          top: -6,
+                          right: 8,
+                          child: ExcludeSemantics(
+                            child: Container(
+                              key: const ValueKey('home_friends_request_badge'),
+                              constraints: const BoxConstraints(
+                                minWidth: 24,
+                                minHeight: 24,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppDimens.space6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.friendAmberBadge,
+                                borderRadius: AppDimens.borderRadiusFull,
+                                border: Border.all(
+                                  color: AppColors.friendInk,
+                                  width: AppDimens.borderThin,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                badgeText,
+                                style: const TextStyle(
+                                  fontFamily: AppTextStyles.fontFredoka,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.friendInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   );
                 },
               ),

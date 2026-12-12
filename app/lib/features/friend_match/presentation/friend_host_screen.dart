@@ -13,6 +13,8 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
+import '../../friends/application/room_invites_notifier.dart';
+import '../../friends/domain/friends_models.dart';
 import '../../profile/application/profile_notifier.dart';
 import '../data/friend_match_client.dart';
 import '../../match_request/application/presence_controller.dart';
@@ -22,10 +24,12 @@ import 'friend_reveal_screen.dart';
 /// ve rakip katıldığında maça yönlendirir.
 class FriendHostScreen extends ConsumerStatefulWidget {
   final FriendMatchClient? client;
+  final String? autoInviteUid;
 
   const FriendHostScreen({
     super.key,
     this.client,
+    this.autoInviteUid,
   });
 
   @override
@@ -45,6 +49,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
   bool _isLoading = true;
   String? _errorMessage;
   bool _isMatched = false;
+  bool _autoInviteSent = false;
   late final BannerSuppressionNotifier _suppressionNotifier;
   late final PresenceController _presenceController;
 
@@ -123,6 +128,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
         _code = event.code;
       });
       _startCountdown(event.expiresAt);
+      _maybeSendAutoInvite(event.code);
     } else if (event is FriendMatchRoomResumed) {
       setState(() {
         _isLoading = false;
@@ -139,6 +145,35 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
         _errorMessage = event.message;
       });
     }
+  }
+
+  Future<void> _maybeSendAutoInvite(String roomCode) async {
+    final targetUid = widget.autoInviteUid?.trim();
+    if (_autoInviteSent || targetUid == null || targetUid.isEmpty) return;
+    _autoInviteSent = true;
+
+    final result = await ref
+        .read(roomInvitesProvider.notifier)
+        .sendRoomInvite(toUid: targetUid, roomCode: roomCode);
+    if (!mounted) return;
+
+    final message = switch (result) {
+      RoomInviteSent _ => AppStrings.friendsInviteSentToast,
+      RoomInviteFailed(:final message) => message,
+    };
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: const TextStyle(
+            fontFamily: AppTextStyles.fontNunito,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        backgroundColor: AppColors.ink,
+      ),
+    );
   }
 
   void _onMatched(String matchId, String opponentName, String opponentFrame, [String? opponentUid, String opponentAvatarId = 'm1', String? opponentPhotoUrl]) {

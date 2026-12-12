@@ -970,4 +970,47 @@ abstract final class AppStrings {
       'Bağlantı yok. İnternetini kontrol edip tekrar dene.';
   static const String roomInviteTimeoutError =
       'Davet yanıtı alınamadı. Lütfen tekrar dene.';
+
+  // Arkadaşınla Oyna ve Arkadaş Ekle Ekranları
+  static const String friendsAddButtonSemantic = 'Arkadaş ekle';
+  static const String friendsCreateRoomDescription =
+      'Bir davet kodu oluştur ve arkadaşına gönder';
+  static const String friendsJoinRoomDescription =
+      'Arkadaşının paylaştığı 6 haneli kodu gir';
+  static const String friendsJoinAction = 'Katıl';
+  static const String friendsCodeInputHint = 'KODU GİR';
+  static const String friendsRequestsSectionTitle = 'İstekler';
+  static const String friendsAddedYouSubtitle = 'seni ekledi';
+  static const String friendsAcceptAction = 'Kabul';
+  static const String friendsDeclineSemantic = 'Reddet';
+  static const String friendsListSectionTitle = 'Arkadaşlar';
+  static String friendsWinsCount(int wins) => '$wins galibiyet';
+  static const String friendsInviteAction = 'Davet et';
+  static const String friendsInviteSentToast = 'Davet gönderildi';
+  static const String friendsGuestCardMessage =
+      'Arkadaş eklemek için Google ile giriş yap';
+  static const String friendsEmptyMessage =
+      'Henüz arkadaşın yok. Kodunu paylaş ya da profillerden arkadaş ekle.';
+  static const String friendsAddFriendTitle = 'Arkadaş Ekle';
+  static const String friendsYourCodeTitle = 'Senin arkadaş kodun';
+  static const String friendsYourCodeDescription =
+      'Arkadaşların bu kodu yazarak sana istek gönderebilir.';
+  static const String friendsCopyAction = 'Kopyala';
+  static const String friendsCopiedToast = 'Kopyalandı';
+  static const String friendsShareAction = 'Paylaş';
+  static String friendsShareCodeMessage(String code) =>
+      'KelimeVS\'de beni arkadaş olarak ekle: $code';
+  static const String friendsOrDivider = 'ya da';
+  static const String friendsAddByCodeTitle = 'Kod ile ekle';
+  static const String friendsAddByCodePlaceholder = 'Arkadaşının kodu';
+  static const String friendsAddAction = 'Ekle';
+  static const String friendsRequestSentToast = 'İstek gönderildi';
+  static const String friendsAutoAcceptedToast = 'Artık arkadaşsınız';
+  static const String friendsOutgoingSectionTitle = 'Gönderilen istekler';
+  static const String friendsOutgoingWaitingLabel = 'Bekliyor';
+  static const String friendsCancelAction = 'İptal';
+  static String playWithFriendBadgeSemantic(int count) =>
+      count > 9
+          ? 'Arkadaşınla Oyna, 9\'dan fazla bekleyen istek'
+          : 'Arkadaşınla Oyna, $count bekleyen istek';
 }
