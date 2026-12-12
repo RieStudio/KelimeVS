@@ -95,12 +95,13 @@ class PlayerCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppDimens.space6,
-                vertical: AppDimens.space8,
               ),
-              child: Row(
-                children: [
-                  avatar,
-                  const SizedBox(width: AppDimens.space4),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 58),
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: AppDimens.space6),
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -166,6 +167,7 @@ class PlayerCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ],
         ),

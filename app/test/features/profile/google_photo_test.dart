@@ -379,9 +379,12 @@ void main() {
               padding: const EdgeInsets.symmetric(
                 horizontal: AppDimens.screenPaddingHorizontal,
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: const [
                   Expanded(
                     child: PlayerCard(
                       name: 'ÇokUzunBirOyuncuTakmaAdı123',
@@ -394,6 +397,7 @@ void main() {
                         frame: 'classic',
                         avatarId: 'm1',
                         size: AppDimens.avatarMatchCard,
+                        includeFramePadding: true,
                       ),
                     ),
                   ),
@@ -404,14 +408,17 @@ void main() {
                       score: 88,
                       avatar: PlayerAvatar.opponent(
                         name: 'DiğerÇokUzunRakipAdı456',
-                        frame: 'gold',
+                        frame: 'vine',
                         avatarId: 'f3',
                         size: AppDimens.avatarMatchCard,
+                        includeFramePadding: true,
                       ),
                     ),
                   ),
                 ],
               ),
+              ],
+            ),
             ),
           ),
         ),
@@ -432,6 +439,31 @@ void main() {
       );
       expect(selfAvatar.size, AppDimens.avatarMatchCard);
       expect(oppAvatar.size, AppDimens.avatarMatchCard);
+
+      final selfAvatarFinder = find.byWidgetPredicate(
+        (w) => w is PlayerAvatar && w.variant == PlayerAvatarVariant.selfMatch,
+      );
+      final oppAvatarFinder = find.byWidgetPredicate(
+        (w) => w is PlayerAvatar && w.variant == PlayerAvatarVariant.opponent,
+      );
+      final selfRect = tester.getRect(selfAvatarFinder);
+      final oppRect = tester.getRect(oppAvatarFinder);
+      expect(selfRect.width, AppDimens.avatarMatchCard);
+      expect(oppRect.width, closeTo(AppDimens.avatarMatchCard * 1.3, 0.01));
+
+      final selfNameRect =
+          tester.getRect(find.text('ÇokUzunBirOyuncuTakmaAdı123'));
+      final oppNameRect = tester.getRect(find.text('DiğerÇokUzunRakipAdı456'));
+      expect(selfNameRect.left - selfRect.right, greaterThanOrEqualTo(6.0));
+      expect(oppNameRect.left - oppRect.right, greaterThanOrEqualTo(6.0));
+
+      final cards = tester.widgetList<PlayerCard>(find.byType(PlayerCard)).toList();
+      expect(cards.length, 2);
+      final cardRect0 = tester.getRect(find.byType(PlayerCard).at(0));
+      final cardRect1 = tester.getRect(find.byType(PlayerCard).at(1));
+      expect(cardRect0.height, 64.0);
+      expect(cardRect1.height, 64.0);
+
       expect(find.text('18${AppStrings.secondsSuffix}'), findsOneWidget);
       expect(find.text('99'), findsOneWidget);
       expect(find.text('88'), findsOneWidget);
