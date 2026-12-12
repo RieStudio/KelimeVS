@@ -11,6 +11,18 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
+const mockCodeState = vi.hoisted(() => ({
+  overrideCode: null as string | null,
+}));
+
+vi.mock('../src/protocol', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/protocol')>();
+  return {
+    ...actual,
+    generateFriendCode: () => mockCodeState.overrideCode ?? actual.generateFriendCode(),
+  };
+});
+
 import {
   FRIEND_CODE_ALPHABET,
   generateFriendCode,
@@ -158,6 +170,7 @@ describe('Arkadaş Düellosu - Matchmaker Lobi Yönetimi', () => {
   let mockEnv: any;
 
   beforeEach(() => {
+    mockCodeState.overrideCode = null;
     mockMatchRoomStub = {
       initMatch: vi.fn(async () => {}),
     };
@@ -345,6 +358,233 @@ describe('Arkadaş Düellosu - Matchmaker Lobi Yönetimi', () => {
     await matchmaker.webSocketMessage(wsGuest as any, JSON.stringify({ t: 'join_room', code }));
 
     expect(wsGuest.getLastMessage().code).toBe('room_not_found');
+  });
+
+  it('10a. İki eşzamanlı join_room çağrısında tam olarak bir maç başlar, diğeri room_full alır', async () => {
+    let releaseQuestions!: () => void;
+    const questionsGate = new Promise<void>((resolve) => {
+      releaseQuestions = resolve;
+    });
+    const slowContentProvider = {
+      getQuestions: vi.fn(async () => {
+        await questionsGate;
+        return mockQuestions;
+      }),
+    };
+
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, slowContentProvider as any);
+
+    const wsHost = new FakeWebSocket();
+    sockets.set('user_host', [wsHost]);
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const code = wsHost.getLastMessage().code;
+
+    const wsGuest1 = new FakeWebSocket();
+    const wsGuest2 = new FakeWebSocket();
+    sockets.set('user_guest_1', [wsGuest1]);
+    sockets.set('user_guest_2', [wsGuest2]);
+
+    const join1 = matchmaker.webSocketMessage(
+      wsGuest1 as any,
+      JSON.stringify({ t: 'join_room', code })
+    );
+    const join2 = matchmaker.webSocketMessage(
+      wsGuest2 as any,
+      JSON.stringify({ t: 'join_room', code })
+    );
+
+    // İki istek de ilk await'lere ulaştıktan sonra soru havuzunu serbest bırak
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseQuestions();
+    await Promise.all([join1, join2]);
+
+    expect(mockMatchRoomStub.initMatch).toHaveBeenCalledTimes(1);
+    expect(wsGuest1.getLastMessage().t).toBe('matched');
+    expect(wsGuest2.getLastMessage().t).toBe('error');
+    expect(wsGuest2.getLastMessage().code).toBe('room_full');
+  });
+
+  it('10b. join_room sırasında bir adım başarısız olursa oda waiting_for_guest durumuna ve aynı expiresAt ile geri döner', async () => {
+    let shouldFailInit = true;
+    mockMatchRoomStub.initMatch = vi.fn(async () => {
+      if (shouldFailInit) {
+        throw new Error('init_failed');
+      }
+    });
+
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, createMockContentProvider() as any);
+
+    const wsHost = new FakeWebSocket();
+    sockets.set('user_host', [wsHost]);
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const { code, expiresAt } = wsHost.getLastMessage();
+
+    const wsGuest1 = new FakeWebSocket();
+    sockets.set('user_guest_1', [wsGuest1]);
+    await matchmaker.webSocketMessage(wsGuest1 as any, JSON.stringify({ t: 'join_room', code }));
+
+    expect(wsGuest1.getLastMessage().t).toBe('error');
+    expect(wsGuest1.getLastMessage().code).toBe('room_unavailable');
+
+    // Oda aynı expiresAt ile tekrar waiting_for_guest olmalı ve başka oyuncu katılabilmeli
+    shouldFailInit = false;
+    const storedRooms = (await state.storage.get('friend_rooms')) as any[];
+    const roomRecord = storedRooms.find((r) => r.code === code);
+    expect(roomRecord.status).toBe('waiting_for_guest');
+    expect(roomRecord.expiresAt).toBe(expiresAt);
+
+    const wsGuest2 = new FakeWebSocket();
+    sockets.set('user_guest_2', [wsGuest2]);
+    await matchmaker.webSocketMessage(wsGuest2 as any, JSON.stringify({ t: 'join_room', code }));
+    expect(wsGuest2.getLastMessage().t).toBe('matched');
+  });
+
+  it('10c. Host joining sırasında (initMatch öncesi) cancel_room gönderirse oda iptal olur ve maç başlamaz', async () => {
+    let releaseQuestions!: () => void;
+    const questionsGate = new Promise<void>((resolve) => {
+      releaseQuestions = resolve;
+    });
+    const slowContentProvider = {
+      getQuestions: vi.fn(async () => {
+        await questionsGate;
+        return mockQuestions;
+      }),
+    };
+
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, slowContentProvider as any);
+
+    const wsHost = new FakeWebSocket();
+    sockets.set('user_host', [wsHost]);
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const code = wsHost.getLastMessage().code;
+
+    const wsGuest = new FakeWebSocket();
+    sockets.set('user_guest', [wsGuest]);
+    const joinPromise = matchmaker.webSocketMessage(
+      wsGuest as any,
+      JSON.stringify({ t: 'join_room', code })
+    );
+
+    // Join getQuestions'ta beklerken host iptal eder
+    await Promise.resolve();
+    await Promise.resolve();
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'cancel_room', code }));
+
+    releaseQuestions();
+    await joinPromise;
+
+    expect(mockMatchRoomStub.initMatch).not.toHaveBeenCalled();
+    expect(wsHost.getLastMessage().t).toBe('cancelled');
+    expect(wsGuest.getLastMessage().t).toBe('error');
+    expect(wsGuest.getLastMessage().code).toBe('room_not_found');
+  });
+
+  it('10d. Süre dolumu (alarm) joining durumundaki odayı silmez; join tamamlanınca maç başlar', async () => {
+    let releaseQuestions!: () => void;
+    const questionsGate = new Promise<void>((resolve) => {
+      releaseQuestions = resolve;
+    });
+    const slowContentProvider = {
+      getQuestions: vi.fn(async () => {
+        await questionsGate;
+        return mockQuestions;
+      }),
+    };
+
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, slowContentProvider as any);
+
+    const wsHost = new FakeWebSocket();
+    sockets.set('user_host', [wsHost]);
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const code = wsHost.getLastMessage().code;
+
+    const wsGuest = new FakeWebSocket();
+    sockets.set('user_guest', [wsGuest]);
+    const joinPromise = matchmaker.webSocketMessage(
+      wsGuest as any,
+      JSON.stringify({ t: 'join_room', code })
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Odanın süresi dolmuş gibi ayarla ve alarm tetikle
+    const internalRooms = (matchmaker as any).friendRooms as Map<string, any>;
+    internalRooms.get(code).expiresAt = Date.now() - 1000;
+    await matchmaker.alarm();
+
+    // Alarm joining odayı silmemiş ve room_expired göndermemiş olmalı
+    expect(internalRooms.has(code)).toBe(true);
+    expect(wsHost.sent.some((s) => JSON.parse(s).t === 'room_expired')).toBe(false);
+
+    releaseQuestions();
+    await joinPromise;
+
+    expect(mockMatchRoomStub.initMatch).toHaveBeenCalledTimes(1);
+    expect(wsGuest.getLastMessage().t).toBe('matched');
+    expect(wsHost.getLastMessage().t).toBe('matched');
+  });
+
+  it('10e. Silinmiş (tombstone) kurucunun odasına katılma girişimi room_not_found ile reddedilir', async () => {
+    const deletedUids = new Set<string>();
+    mockEnv.USER_PROFILE = {
+      get: vi.fn((id: any) => {
+        const uid = id.toString();
+        return {
+          ...mockUserProfileStub,
+          isDeleted: vi.fn(async () => deletedUids.has(uid)),
+        };
+      }),
+      idFromName: vi.fn((name: string) => ({ toString: () => name })),
+    };
+
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, createMockContentProvider() as any);
+
+    const wsHost = new FakeWebSocket();
+    sockets.set('user_host', [wsHost]);
+    await matchmaker.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const code = wsHost.getLastMessage().code;
+
+    // Kurucu silinmiş olarak işaretlenir
+    deletedUids.add('user_host');
+
+    const wsGuest = new FakeWebSocket();
+    sockets.set('user_guest', [wsGuest]);
+    await matchmaker.webSocketMessage(wsGuest as any, JSON.stringify({ t: 'join_room', code }));
+
+    expect(wsGuest.getLastMessage().t).toBe('error');
+    expect(wsGuest.getLastMessage().code).toBe('room_not_found');
+    expect(mockMatchRoomStub.initMatch).not.toHaveBeenCalled();
+  });
+
+  it('10f. Boş kod bulunamazsa mevcut odanın üzerine yazılmaz ve lobby_busy döner', async () => {
+    const { state, sockets } = createMockMatchmakerState();
+    const matchmaker = new Matchmaker(state as any, mockEnv, createMockContentProvider() as any);
+
+    mockCodeState.overrideCode = 'K7M9P2';
+    const wsHost1 = new FakeWebSocket();
+    sockets.set('user_host_1', [wsHost1]);
+    await matchmaker.webSocketMessage(wsHost1 as any, JSON.stringify({ t: 'create_room' }));
+    expect(wsHost1.getLastMessage().t).toBe('room_created');
+    expect(wsHost1.getLastMessage().code).toBe('K7M9P2');
+
+    // İkinci kurucu da hep aynı çakışan kodu üretir
+    const wsHost2 = new FakeWebSocket();
+    sockets.set('user_host_2', [wsHost2]);
+    await matchmaker.webSocketMessage(wsHost2 as any, JSON.stringify({ t: 'create_room' }));
+
+    expect(wsHost2.getLastMessage().t).toBe('error');
+    expect(wsHost2.getLastMessage().code).toBe('lobby_busy');
+
+    // İlk kurucunun odası korunmuş olmalı
+    const internalRooms = (matchmaker as any).friendRooms as Map<string, any>;
+    expect(internalRooms.get('K7M9P2')?.hostUid).toBe('user_host_1');
   });
 });
 

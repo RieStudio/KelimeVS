@@ -139,7 +139,9 @@ export interface StoredFriendRoom {
   readonly hostPhotoUrl?: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
-  status: 'waiting_for_guest' | 'matched' | 'expired';
+  status: 'waiting_for_guest' | 'joining' | 'matched' | 'expired';
+  joiningUid?: string;
+  matchStarted?: boolean;
   matchedMatchId?: string;
   matchedOpponentName?: string;
   matchedOpponentFrame?: string;
@@ -161,6 +163,7 @@ interface IpRateLimitEntry {
 }
 
 const MAX_ACTIVE_FRIEND_ROOMS = 1000;
+const MAX_FRIEND_CODE_ATTEMPTS = 30;
 const IP_RATE_LIMIT_PER_MINUTE = 30;
 const UID_RATE_LIMIT_PER_MINUTE = 5;
 const UID_RATE_LIMIT_PER_HOUR = 15;
@@ -190,6 +193,11 @@ export class Matchmaker extends DurableObject<Env> {
         const now = Date.now();
         for (const r of storedRooms) {
           if (r.expiresAt > now) {
+            if (r.status === 'joining') {
+              r.status = 'waiting_for_guest';
+              r.joiningUid = undefined;
+              r.matchStarted = undefined;
+            }
             this.friendRooms.set(r.code, r);
           }
         }
@@ -415,11 +423,28 @@ export class Matchmaker extends DurableObject<Env> {
     this.prewarmContent();
 
     // 5. Çakışmayan 6 karakterlik davet kodu üret
-    let code = generateFriendCode();
-    let attempts = 0;
-    while (this.friendRooms.has(code) && attempts < 10) {
-      code = generateFriendCode();
-      attempts++;
+    let code: string | null = null;
+    for (let attempt = 0; attempt < MAX_FRIEND_CODE_ATTEMPTS; attempt++) {
+      const candidate = generateFriendCode();
+      if (!this.friendRooms.has(candidate)) {
+        code = candidate;
+        break;
+      }
+    }
+
+    if (!code) {
+      try {
+        ws.send(
+          JSON.stringify({
+            t: 'error',
+            code: 'lobby_busy',
+            message: 'Lobi şu anda yoğun. Lütfen birkaç dakika sonra tekrar deneyin.',
+          })
+        );
+      } catch {
+        // yoksay
+      }
+      return;
     }
 
     const now = Date.now();
@@ -593,7 +618,7 @@ export class Matchmaker extends DurableObject<Env> {
       return;
     }
 
-    // 4. Oda durumu kontrolü
+    // 4. Oda durumu kontrolü (waiting_for_guest değilse -> joining veya matched -> room_full)
     if (room.status !== 'waiting_for_guest') {
       this.recordFailedAttempt(uid, ip);
       ws.send(
@@ -618,7 +643,45 @@ export class Matchmaker extends DurableObject<Env> {
       return;
     }
 
-    // 6. Karşılıklı engelleme kontrolü
+    // 6. İlk await'ten ÖNCE senkron olarak odayı talep et (yarış önlemi)
+    room.status = 'joining';
+    room.joiningUid = uid;
+    room.matchStarted = false;
+
+    const releaseClaim = async () => {
+      if (
+        this.friendRooms.get(parsed.code) === room &&
+        room.status === 'joining' &&
+        room.joiningUid === uid
+      ) {
+        room.status = 'waiting_for_guest';
+        room.joiningUid = undefined;
+        room.matchStarted = false;
+        if (room.expiresAt <= Date.now()) {
+          await this.pruneExpiredFriendRooms();
+          await this.scheduleCombinedAlarm();
+        }
+      }
+    };
+
+    // 7. Savunmacı kontrol: Kurucu hesabı silinmiş mi (Tombstone)?
+    if (await this.isAccountDeleted(room.hostUid)) {
+      if (this.friendRooms.get(parsed.code) === room) {
+        this.friendRooms.delete(parsed.code);
+        await this.persistFriendRooms();
+      }
+      this.recordFailedAttempt(uid, ip);
+      ws.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'room_not_found',
+          message: 'Bu oda bulunamadı veya süresi dolmuş.',
+        })
+      );
+      return;
+    }
+
+    // 8. Karşılıklı engelleme kontrolü
     let hostBlocked: string[] = [];
     let guestBlocked: string[] = [];
     try {
@@ -635,6 +698,7 @@ export class Matchmaker extends DurableObject<Env> {
     } catch {}
 
     if (hostBlocked.includes(uid) || guestBlocked.includes(room.hostUid)) {
+      await releaseClaim();
       this.recordFailedAttempt(uid, ip);
       ws.send(
         JSON.stringify({
@@ -646,7 +710,7 @@ export class Matchmaker extends DurableObject<Env> {
       return;
     }
 
-    // 7. Soru havuzu kontrolü
+    // 9. Soru havuzu kontrolü
     let allQuestions: Question[];
     try {
       allQuestions = await this.contentProvider.getQuestions();
@@ -654,6 +718,7 @@ export class Matchmaker extends DurableObject<Env> {
       allQuestions = [];
     }
     if (!allQuestions || allQuestions.length < 8) {
+      await releaseClaim();
       ws.send(
         JSON.stringify({
           t: 'error',
@@ -664,24 +729,55 @@ export class Matchmaker extends DurableObject<Env> {
       return;
     }
 
-    // Başarılı katılım: Hatalı deneme sayacını temizle
-    this.clearFailedAttempts(uid);
-
     const guestInfo = await this.getPlayerInfo(uid, parsed.name);
+
+    // Oda bu arada host tarafından iptal edilmiş veya silinmiş olabilir
+    if (
+      this.friendRooms.get(parsed.code) !== room ||
+      room.status !== 'joining' ||
+      room.joiningUid !== uid
+    ) {
+      this.recordFailedAttempt(uid, ip);
+      ws.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'room_not_found',
+          message: 'Bu oda bulunamadı veya süresi dolmuş.',
+        })
+      );
+      return;
+    }
+
     const matchId = crypto.randomUUID();
     const selectedQuestions = selectAndShuffleEightQuestions(allQuestions);
     const questionOrder = selectedQuestions.map((q) => q.id);
 
     // MatchRoom oluştur ve başlat (matchType: 'friendly')
+    room.matchStarted = true;
     const roomStub = this.env.MATCH_ROOM.get(this.env.MATCH_ROOM.idFromName(matchId));
-    await roomStub.initMatch({
-      matchId,
-      p1: { uid: room.hostUid, name: room.hostName, frame: room.hostFrame || 'classic', avatarId: normalizeAvatarId(room.hostAvatarId), photoUrl: normalizeGooglePhotoUrl(room.hostPhotoUrl) },
-      p2: { uid, name: guestInfo.name, frame: guestInfo.frame || 'classic', avatarId: normalizeAvatarId(guestInfo.avatarId), photoUrl: normalizeGooglePhotoUrl(guestInfo.photoUrl) },
-      questions: selectedQuestions,
-      questionOrder,
-      matchType: 'friendly',
-    });
+    try {
+      await roomStub.initMatch({
+        matchId,
+        p1: { uid: room.hostUid, name: room.hostName, frame: room.hostFrame || 'classic', avatarId: normalizeAvatarId(room.hostAvatarId), photoUrl: normalizeGooglePhotoUrl(room.hostPhotoUrl) },
+        p2: { uid, name: guestInfo.name, frame: guestInfo.frame || 'classic', avatarId: normalizeAvatarId(guestInfo.avatarId), photoUrl: normalizeGooglePhotoUrl(guestInfo.photoUrl) },
+        questions: selectedQuestions,
+        questionOrder,
+        matchType: 'friendly',
+      });
+    } catch {
+      await releaseClaim();
+      ws.send(
+        JSON.stringify({
+          t: 'error',
+          code: 'room_unavailable',
+          message: 'Bu odaya şu anda katılınamıyor.',
+        })
+      );
+      return;
+    }
+
+    // Başarılı katılım: Hatalı deneme sayacını temizle
+    this.clearFailedAttempts(uid);
 
     room.status = 'matched';
     room.matchedMatchId = matchId;
@@ -756,8 +852,13 @@ export class Matchmaker extends DurableObject<Env> {
     parsed: { code?: string }
   ): Promise<void> {
     let changed = false;
+    let blockedByStartedMatch = false;
     for (const [code, r] of this.friendRooms.entries()) {
       if (r.hostUid === uid && (!parsed.code || parsed.code === code)) {
+        if (r.status === 'joining' && r.matchStarted) {
+          blockedByStartedMatch = true;
+          continue;
+        }
         this.friendRooms.delete(code);
         changed = true;
       }
@@ -766,15 +867,20 @@ export class Matchmaker extends DurableObject<Env> {
     if (changed) {
       await this.persistFriendRooms();
     }
-    try {
-      ws.send(JSON.stringify({ t: 'cancelled' }));
-    } catch {}
+    if (!blockedByStartedMatch) {
+      try {
+        ws.send(JSON.stringify({ t: 'cancelled' }));
+      } catch {}
+    }
   }
 
   async cancelFriendRoomByHost(uid: string): Promise<void> {
     let changed = false;
     for (const [code, r] of this.friendRooms.entries()) {
       if (r.hostUid === uid) {
+        if (r.status === 'joining' && r.matchStarted) {
+          continue;
+        }
         this.friendRooms.delete(code);
         changed = true;
       }
@@ -911,6 +1017,9 @@ export class Matchmaker extends DurableObject<Env> {
     const now = Date.now();
     let changed = false;
     for (const [code, room] of this.friendRooms.entries()) {
+      if (room.status === 'joining') {
+        continue;
+      }
       if (room.expiresAt <= now) {
         const sockets = this.ctx.getWebSockets(room.hostUid);
         for (const s of sockets) {

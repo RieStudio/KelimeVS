@@ -219,11 +219,11 @@ Arkadaş düellosu da `/ws/matchmaking` WebSocket uç noktası üzerinden yönet
 
 ##### Hata Durumları (`error`)
 - `"room_not_found"`: Oda kodu bulunamadı veya süresi dolmuş.
-- `"room_full"`: Odaya zaten başka bir oyuncu katılmış.
+- `"room_full"`: Odaya zaten başka bir oyuncu katılmış veya katılım işlemi sürüyor.
 - `"cannot_join_own_room"`: Kurucu kendi oluşturduğu koda katılamaz.
 - `"rate_limited"`: Hatalı kod deneme limiti aşıldı (UID için 5/dk veya 15/saat; IP için 30/dk). `retryAfterSeconds` alanı içerir.
 - `"room_unavailable"`: Karşılıklı engelleme durumu var (nedeni sızdırmayan genel gizlilik mesajı).
-- `"lobby_busy"`: Küresel açık lobi üst sınırına (1000 oda) ulaşıldı.
+- `"lobby_busy"`: Küresel açık lobi üst sınırına (1000 oda) ulaşıldı veya benzersiz oda kodu üretilemedi.
 - `"account_deleted"`: Silinmiş hesap (tombstone).
 
 ---
