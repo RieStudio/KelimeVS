@@ -38,6 +38,11 @@ import {
   validateObjectionBody,
   type ObjectionsEnv,
 } from './objections';
+import {
+  FriendDirectory,
+  normalizeFriendCode,
+  type FriendsLimitsEnv,
+} from './friendDirectory';
 
 export {
   Matchmaker,
@@ -45,14 +50,16 @@ export {
   UserProfile,
   Leaderboard,
   ReportStore,
+  FriendDirectory,
 };
 
-export interface Env extends AuthEnv, EnergyEnv, PowerupEnv, AdRewardsEnv, ObjectionsEnv {
+export interface Env extends AuthEnv, EnergyEnv, PowerupEnv, AdRewardsEnv, ObjectionsEnv, FriendsLimitsEnv {
   readonly MATCHMAKER: DurableObjectNamespace<Matchmaker>;
   readonly MATCH_ROOM: DurableObjectNamespace<MatchRoom>;
   readonly USER_PROFILE: DurableObjectNamespace<UserProfile>;
   readonly LEADERBOARD?: DurableObjectNamespace<Leaderboard>;
   readonly REPORT_STORE?: DurableObjectNamespace<ReportStore>;
+  readonly FRIEND_DIRECTORY?: DurableObjectNamespace<FriendDirectory>;
   readonly ADMIN_TOKEN?: string;
   readonly MAX_REPORTS_PER_DAY?: string;
   readonly MAX_BLOCKS_PER_USER?: string;
@@ -1617,8 +1624,35 @@ export default {
         }
       }
 
-      // 3. UserProfile DO verilerini temizle ve 24h tombstone kaydı bırak
+      // 3. Arkadaşlık ve bekleyen istek karşı taraflarını temizle (en fazla 10 eşzamanlı, hata toleranslı)
       const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
+      try {
+        const cleanupTargets = await profileStub.getFriendCleanupTargets();
+        const BATCH_SIZE = 10;
+        for (let i = 0; i < cleanupTargets.length; i += BATCH_SIZE) {
+          const batch = cleanupTargets.slice(i, i + BATCH_SIZE);
+          await Promise.allSettled(
+            batch.map(async (targetUid) => {
+              const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
+              await targetStub.clearRelationshipWith(uid);
+            })
+          );
+        }
+      } catch (friendCleanErr) {
+        console.error('Friend relationship cleanup failed during account deletion:', friendCleanErr);
+      }
+
+      // 4. FriendDirectory içindeki kalıcı arkadaş kodunu sil
+      if (env.FRIEND_DIRECTORY) {
+        try {
+          const dirStub = env.FRIEND_DIRECTORY.get(env.FRIEND_DIRECTORY.idFromName('global'));
+          await dirStub.deleteByUid(uid);
+        } catch (dirErr) {
+          console.error('FriendDirectory deleteByUid failed:', dirErr);
+        }
+      }
+
+      // 5. UserProfile DO verilerini temizle ve 24h tombstone kaydı bırak
       await profileStub.deleteProfile(uid);
 
       return new Response(JSON.stringify({ ok: true, deleted: true }), {
@@ -1902,6 +1936,439 @@ export default {
       });
     }
 
+    // ==================== ARKADAŞLIK SİSTEMİ UÇ NOKTALARI ====================
+
+    // Arkadaş Listesi ve Bekleyen İstekler: GET /friends
+    if (request.method === 'GET' && pathname === '/friends') {
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        const data = await profileStub.getFriendsList(auth.uid);
+        return new Response(JSON.stringify(data), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        if (msg === 'friend_directory_unavailable') {
+          return new Response(
+            JSON.stringify({ error: 'service_unavailable', message: 'Arkadaşlık hizmeti kullanılamıyor' }),
+            { status: 503, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Arkadaşlık İsteği Gönderme: POST /friends/requests
+    if (request.method === 'POST' && pathname === '/friends/requests') {
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      let body: { toUid?: unknown; friendCode?: unknown };
+      try {
+        body = (await request.json()) as { toUid?: unknown; friendCode?: unknown };
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'bad_request', message: 'Geçersiz JSON gövdesi' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      const hasToUid = body?.toUid !== undefined && body?.toUid !== null && body?.toUid !== '';
+      const hasFriendCode =
+        body?.friendCode !== undefined && body?.friendCode !== null && body?.friendCode !== '';
+
+      if ((hasToUid && hasFriendCode) || (!hasToUid && !hasFriendCode)) {
+        return new Response(
+          JSON.stringify({
+            error: 'invalid_request',
+            message: 'toUid veya friendCode alanlarından tam olarak biri gönderilmelidir.',
+          }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        let targetUid: string;
+        if (hasFriendCode) {
+          const normalized = normalizeFriendCode(body.friendCode);
+          if (!normalized) {
+            return new Response(
+              JSON.stringify({
+                error: 'invalid_friend_code',
+                message: 'Geçersiz arkadaş kodu biçimi.',
+              }),
+              { status: 400, headers: jsonHeaders }
+            );
+          }
+
+          const attemptRes = await profileStub.checkAndRecordFriendCodeAttempt();
+          if (!attemptRes.ok) {
+            return new Response(
+              JSON.stringify({
+                error: 'friend_code_rate_limited',
+                message: 'Çok fazla arkadaş kodu denemesi yaptın. Lütfen biraz bekle.',
+                retryAfterSeconds: attemptRes.retryAfterSeconds,
+              }),
+              { status: 429, headers: jsonHeaders }
+            );
+          }
+
+          if (!env.FRIEND_DIRECTORY) {
+            return new Response(
+              JSON.stringify({ error: 'service_unavailable', message: 'Arkadaşlık hizmeti kullanılamıyor' }),
+              { status: 503, headers: jsonHeaders }
+            );
+          }
+
+          const dirStub = env.FRIEND_DIRECTORY.get(env.FRIEND_DIRECTORY.idFromName('global'));
+          const resolvedUid = await dirStub.resolve(normalized);
+          if (!resolvedUid) {
+            return new Response(
+              JSON.stringify({
+                error: 'friend_code_not_found',
+                message: 'Bu arkadaş koduna sahip bir oyuncu bulunamadı.',
+              }),
+              { status: 404, headers: jsonHeaders }
+            );
+          }
+          targetUid = resolvedUid;
+        } else {
+          if (!isValidUid(body.toUid) || body.toUid === 'bot' || body.toUid.startsWith('bot_')) {
+            return new Response(
+              JSON.stringify({ error: 'invalid_uid', message: 'Geçersiz kullanıcı kimliği' }),
+              { status: 400, headers: jsonHeaders }
+            );
+          }
+          targetUid = body.toUid;
+        }
+
+        const res = await profileStub.sendFriendRequest({
+          senderUid: auth.uid,
+          toUid: targetUid,
+        });
+
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({
+              error: res.error,
+              message: res.message,
+              ...(res.retryAfterSeconds !== undefined
+                ? { retryAfterSeconds: res.retryAfterSeconds }
+                : {}),
+            }),
+            { status: res.status, headers: jsonHeaders }
+          );
+        }
+
+        if (res.status === 'accepted') {
+          return new Response(
+            JSON.stringify({ status: 'accepted', friend: res.friend }),
+            { status: 200, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ id: res.id, status: 'pending' }),
+          { status: 201, headers: jsonHeaders }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Arkadaşlık İsteğini Kabul Etme: POST /friends/requests/:id/accept
+    const acceptFriendReqMatch = pathname.match(/^\/friends\/requests\/([a-zA-Z0-9_-]+)\/accept$/);
+    if (request.method === 'POST' && acceptFriendReqMatch) {
+      const requestId = acceptFriendReqMatch[1];
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.acceptFriendRequest(auth.uid, requestId);
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({ error: res.error, message: res.message }),
+            { status: res.status, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(
+          JSON.stringify({ ok: true, friend: res.friend }),
+          { status: 200, headers: jsonHeaders }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Arkadaşlık İsteğini Reddetme: POST /friends/requests/:id/decline
+    const declineFriendReqMatch = pathname.match(/^\/friends\/requests\/([a-zA-Z0-9_-]+)\/decline$/);
+    if (request.method === 'POST' && declineFriendReqMatch) {
+      const requestId = declineFriendReqMatch[1];
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.declineFriendRequest(requestId);
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({ error: res.error, message: res.message }),
+            { status: res.status, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Giden Arkadaşlık İsteğini İptal Etme: DELETE /friends/requests/:id
+    const cancelFriendReqMatch = pathname.match(/^\/friends\/requests\/([a-zA-Z0-9_-]+)$/);
+    if (request.method === 'DELETE' && cancelFriendReqMatch) {
+      const requestId = cancelFriendReqMatch[1];
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.cancelOutgoingFriendRequest(requestId);
+        if (!res.ok) {
+          return new Response(
+            JSON.stringify({ error: res.error, message: res.message }),
+            { status: res.status, headers: jsonHeaders }
+          );
+        }
+
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
+    // Arkadaşlıktan Çıkarma: DELETE /friends/:uid
+    const removeFriendMatch = pathname.match(/^\/friends\/([^/]+)$/);
+    if (request.method === 'DELETE' && removeFriendMatch) {
+      const targetUid = removeFriendMatch[1];
+      const auth = await authenticateAuth(request, env);
+      if (!auth) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), {
+          status: 401,
+          headers: jsonHeaders,
+        });
+      }
+      if (auth.isGuest) {
+        return new Response(
+          JSON.stringify({
+            error: 'guest_friends_unavailable',
+            message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+          }),
+          { status: 403, headers: jsonHeaders }
+        );
+      }
+
+      if (!isValidUid(targetUid)) {
+        return new Response(
+          JSON.stringify({ error: 'invalid_uid', message: 'Geçersiz kullanıcı kimliği' }),
+          { status: 400, headers: jsonHeaders }
+        );
+      }
+
+      try {
+        const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(auth.uid));
+        if (await profileStub.isDeleted()) {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+
+        const res = await profileStub.removeFriend(auth.uid, targetUid);
+        return new Response(JSON.stringify(res), {
+          status: 200,
+          headers: jsonHeaders,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'account_deleted') {
+          return new Response(
+            JSON.stringify({ error: 'account_deleted', message: 'Hesap silinmiş' }),
+            { status: 410, headers: jsonHeaders }
+          );
+        }
+        return new Response(JSON.stringify({ error: 'internal_error', message: msg }), {
+          status: 500,
+          headers: jsonHeaders,
+        });
+      }
+    }
+
     // Engellenenleri Listeleme: GET /me/blocks
     if (request.method === 'GET' && pathname === '/me/blocks') {
       const uid = await authenticateRequest(request, env);
@@ -1984,13 +2451,14 @@ export default {
     const userPublicMatch = pathname.match(/^\/users\/([^/]+)\/public$/);
     if (request.method === 'GET' && userPublicMatch) {
       const targetUid = userPublicMatch[1];
-      const callerUid = await authenticateRequest(request, env);
-      if (!callerUid) {
+      const callerAuth = await authenticateAuth(request, env);
+      if (!callerAuth) {
         return new Response(JSON.stringify({ error: 'unauthorized' }), {
           status: 401,
           headers: jsonHeaders,
         });
       }
+      const callerUid = callerAuth.uid;
 
       if (!isValidUid(targetUid)) {
         return new Response(
@@ -2041,12 +2509,20 @@ export default {
 
         let isBlocked = false;
         let blockId: string | null = null;
+        let friendshipStatus: 'none' | 'pending_out' | 'pending_in' | 'friends' | 'unavailable' =
+          'unavailable';
+        let requestId: string | undefined;
 
         if (callerUid !== targetUid) {
-          const callerProfileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(callerUid));
           const blockInfo = await callerProfileStub.getBlockInfoForUid(targetUid);
           isBlocked = blockInfo.isBlocked;
           blockId = blockInfo.blockId;
+
+          if (!callerAuth.isGuest && !pubResult.profile.isGuest && !isBlocked) {
+            const rel = await callerProfileStub.getFriendshipStatusForViewer(targetUid);
+            friendshipStatus = rel.friendshipStatus;
+            requestId = rel.requestId;
+          }
         }
 
         return new Response(
@@ -2061,6 +2537,8 @@ export default {
             blockId,
             isGuest: pubResult.profile.isGuest,
             achievements: pubResult.profile.achievements,
+            friendshipStatus,
+            ...(requestId ? { requestId } : {}),
           }),
           { status: 200, headers: jsonHeaders }
         );
@@ -2157,6 +2635,14 @@ export default {
             }),
             { status: 400, headers: jsonHeaders }
           );
+        }
+
+        // Engelleme sonrası iki yönlü arkadaşlık ve bekleyen istek temizliği (karşı taraf best-effort)
+        await callerProfileStub.clearRelationshipWith(targetUid);
+        try {
+          await targetProfileStub.clearRelationshipWith(callerUid);
+        } catch {
+          // Best-effort
         }
 
         return new Response(JSON.stringify({ ok: true, blockId: blockRes.id }), {

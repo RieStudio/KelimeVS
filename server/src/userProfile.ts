@@ -98,6 +98,56 @@ import {
   SOLO_DAILY_SAFETY_CAP,
   SOLO_VOID_DAILY_REFUND_CAP,
 } from './soloMatch';
+import { getFriendsLimits } from './friendDirectory';
+
+export type FriendshipStatus =
+  | 'none'
+  | 'pending_out'
+  | 'pending_in'
+  | 'friends'
+  | 'unavailable';
+
+export interface FriendProfileSummary {
+  readonly nickname: string;
+  readonly frame: string;
+  readonly avatarId: string;
+  readonly photoUrl: string | null;
+  readonly wins: number;
+  readonly isGuest: boolean;
+}
+
+export interface FriendListItem {
+  readonly uid: string;
+  readonly nickname: string;
+  readonly avatarId: string;
+  readonly photoUrl: string | null;
+  readonly frame: string;
+  readonly wins: number;
+}
+
+export interface IncomingFriendRequestItem {
+  readonly id: string;
+  readonly fromUid: string;
+  readonly nickname: string;
+  readonly avatarId: string;
+  readonly photoUrl: string | null;
+  readonly frame: string;
+  readonly createdAtMs: number;
+}
+
+export interface OutgoingFriendRequestItem {
+  readonly id: string;
+  readonly toUid: string;
+  readonly nickname: string;
+  readonly createdAtMs: number;
+}
+
+export interface FriendsListResponse {
+  readonly friendCode: string;
+  readonly friends: readonly FriendListItem[];
+  readonly incomingRequests: readonly IncomingFriendRequestItem[];
+  readonly outgoingRequests: readonly OutgoingFriendRequestItem[];
+}
 
 export type MatchRewardOutcome =
   | 'win'
@@ -899,6 +949,11 @@ export class UserProfile extends DurableObject<Env> {
       );
     }
 
+    const hasFriendCode = profileCols.some((c) => c.name === 'friend_code');
+    if (!hasFriendCode) {
+      this.ctx.storage.sql.exec('ALTER TABLE profiles ADD COLUMN friend_code TEXT');
+    }
+
     const hasPlayedSolo = profileCols.some((c) => c.name === 'played_solo');
     if (!hasPlayedSolo) {
       this.ctx.storage.sql.exec(
@@ -1035,6 +1090,51 @@ export class UserProfile extends DurableObject<Env> {
         wins INTEGER NOT NULL DEFAULT 0,
         breath_claimed INTEGER NOT NULL DEFAULT 0,
         energy_bought INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS friends (
+        friend_uid TEXT PRIMARY KEY,
+        nickname TEXT NOT NULL,
+        frame TEXT NOT NULL,
+        avatar_id TEXT NOT NULL DEFAULT 'm1',
+        photo_url TEXT,
+        wins INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friend_requests_in (
+        id TEXT PRIMARY KEY,
+        from_uid TEXT NOT NULL,
+        from_nickname TEXT NOT NULL,
+        from_frame TEXT NOT NULL,
+        from_avatar_id TEXT NOT NULL DEFAULT 'm1',
+        from_photo_url TEXT,
+        created_at INTEGER NOT NULL,
+        status TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friend_requests_out (
+        id TEXT PRIMARY KEY,
+        to_uid TEXT NOT NULL,
+        to_nickname TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        status TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friend_request_cooldowns (
+        target_uid TEXT PRIMARY KEY,
+        cooldown_until INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friend_request_rate_limits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS friend_code_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at INTEGER NOT NULL
       );
     `);
 
@@ -1188,6 +1288,12 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM economy_ledger;
       DELETE FROM daily_progress;
       DELETE FROM daily_objections;
+      DELETE FROM friends;
+      DELETE FROM friend_requests_in;
+      DELETE FROM friend_requests_out;
+      DELETE FROM friend_request_cooldowns;
+      DELETE FROM friend_request_rate_limits;
+      DELETE FROM friend_code_attempts;
     `);
 
     // Tombstone kaydı ekle veya güncelle
@@ -1268,6 +1374,9 @@ export class UserProfile extends DurableObject<Env> {
       'DELETE FROM match_request_rate_limits WHERE created_at <= ?',
       nowMs - 60_000
     );
+
+    // 4. Arkadaşlık TTL ve limit kayıtlarını temizle
+    this.pruneExpiredFriendRecords(nowMs);
   }
 
   /**
@@ -7512,5 +7621,1299 @@ export class UserProfile extends DurableObject<Env> {
 
       return { ok: true, duplicate: false };
     });
+  }
+
+  // ==================== ARKADAŞLIK SİSTEMİ ====================
+
+  private pruneExpiredFriendRecords(nowMs = Date.now()): void {
+    const limits = getFriendsLimits(this.env);
+    const requestCutoff = nowMs - limits.requestTtlMs;
+    const rateLimitCutoff = nowMs - 24 * 60 * 60 * 1000;
+    const codeAttemptCutoff = nowMs - 60 * 60 * 1000;
+
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_requests_in WHERE created_at <= ?',
+      requestCutoff
+    );
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_requests_out WHERE created_at <= ?',
+      requestCutoff
+    );
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_request_cooldowns WHERE cooldown_until <= ?',
+      nowMs
+    );
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_request_rate_limits WHERE created_at <= ?',
+      rateLimitCutoff
+    );
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_code_attempts WHERE created_at <= ?',
+      codeAttemptCutoff
+    );
+  }
+
+  /**
+   * Mevcut getPublicProfile() çıktısını yeniden kullanarak arkadaş özetini ve
+   * isteğe bağlı olarak requesterUid ile arkadaşlık durumunu döndürür.
+   */
+  async getFriendProfileSnapshot(requesterUid?: string): Promise<
+    | { readonly kind: 'deleted' }
+    | { readonly kind: 'not_found' }
+    | {
+        readonly kind: 'ok';
+        readonly isFriendWithRequester: boolean;
+        readonly summary: FriendProfileSummary;
+      }
+  > {
+    const pub = await this.getPublicProfile();
+    if (pub.kind !== 'ok') {
+      return pub;
+    }
+
+    let isFriendWithRequester = false;
+    if (requesterUid) {
+      const rows = this.ctx.storage.sql
+        .exec<{ friend_uid: string }>(
+          'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+          requesterUid
+        )
+        .toArray();
+      isFriendWithRequester = rows.length > 0;
+    }
+
+    return {
+      kind: 'ok',
+      isFriendWithRequester,
+      summary: {
+        nickname: pub.profile.nickname,
+        frame: pub.profile.equippedFrame,
+        avatarId: pub.profile.avatarId,
+        photoUrl: pub.profile.photoUrl,
+        wins: pub.profile.stats.won,
+        isGuest: pub.profile.isGuest,
+      },
+    };
+  }
+
+  /**
+   * Kalıcı (misafir olmayan) hesap için profiles.friend_code kolonunu tembel olarak üretir/döndürür.
+   */
+  async ensureFriendCode(uid: string, nowMs = Date.now()): Promise<string> {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    await this.getProfile(uid, 0, false, nowMs);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ friend_code: string | null }>('SELECT friend_code FROM profiles LIMIT 1')
+      .toArray();
+    if (rows.length > 0 && rows[0].friend_code && rows[0].friend_code.trim().length > 0) {
+      return rows[0].friend_code;
+    }
+
+    if (!this.env.FRIEND_DIRECTORY) {
+      throw new Error('friend_directory_unavailable');
+    }
+
+    const dirStub = this.env.FRIEND_DIRECTORY.get(this.env.FRIEND_DIRECTORY.idFromName('global'));
+    const code = await dirStub.getOrCreateCode(uid, nowMs);
+
+    this.ctx.storage.sql.exec('UPDATE profiles SET friend_code = ?', code);
+    return code;
+  }
+
+  /**
+   * Arkadaş kodu arama hız sınırını kontrol eder ve denemeyi kaydeder (varsayılan: 10/saat).
+   */
+  async checkAndRecordFriendCodeAttempt(
+    nowMs = Date.now()
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number }> {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    const limits = getFriendsLimits(this.env);
+    const windowMs = 60 * 60 * 1000;
+    const cutoff = nowMs - windowMs;
+
+    this.ctx.storage.sql.exec(
+      'DELETE FROM friend_code_attempts WHERE created_at <= ?',
+      cutoff
+    );
+
+    const rows = this.ctx.storage.sql
+      .exec<{ created_at: number }>(
+        'SELECT created_at FROM friend_code_attempts WHERE created_at > ? ORDER BY created_at ASC',
+        cutoff
+      )
+      .toArray();
+
+    if (rows.length >= limits.maxCodeAttemptsPerHour) {
+      const oldest = rows[0].created_at;
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - nowMs) / 1000));
+      return { ok: false, retryAfterSeconds };
+    }
+
+    this.ctx.storage.sql.exec(
+      'INSERT INTO friend_code_attempts (created_at) VALUES (?)',
+      nowMs
+    );
+    return { ok: true };
+  }
+
+  /**
+   * GET /friends yanıtını üretir.
+   * updated_at 1 saatten eski en fazla 10 arkadaş için paralel (hata toleranslı) tazeleme ve onarım yapar.
+   */
+  async getFriendsList(uid: string, nowMs = Date.now()): Promise<FriendsListResponse> {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    await this.getProfile(uid, 0, false, nowMs);
+    this.pruneExpiredFriendRecords(nowMs);
+
+    const friendCode = await this.ensureFriendCode(uid, nowMs);
+    const limits = getFriendsLimits(this.env);
+
+    const friendRows = this.ctx.storage.sql
+      .exec<{
+        friend_uid: string;
+        nickname: string;
+        frame: string;
+        avatar_id: string;
+        photo_url: string | null;
+        wins: number;
+        created_at: number;
+        updated_at: number;
+      }>(
+        'SELECT friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at FROM friends ORDER BY created_at DESC'
+      )
+      .toArray();
+
+    const staleCutoff = nowMs - limits.refreshStaleMs;
+    const staleFriends = friendRows
+      .filter((r) => r.updated_at <= staleCutoff)
+      .sort((a, b) => a.updated_at - b.updated_at)
+      .slice(0, limits.refreshMaxPerCall);
+
+    const repairedDeletedUids = new Set<string>();
+    const refreshedByUid = new Map<string, FriendProfileSummary>();
+
+    if (staleFriends.length > 0 && this.env.USER_PROFILE) {
+      const results = await Promise.allSettled(
+        staleFriends.map(async (f) => {
+          const stub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(f.friend_uid));
+          const snap = await stub.getFriendProfileSnapshot(uid);
+          return { friendUid: f.friend_uid, snap };
+        })
+      );
+
+      for (const res of results) {
+        if (res.status !== 'fulfilled') {
+          continue; // RPC başarısız -> eski snapshot korunur
+        }
+        const { friendUid, snap } = res.value;
+        if (snap.kind !== 'ok' || !snap.isFriendWithRequester) {
+          // Karşı taraf artık arkadaş değil veya hesap silinmiş/yok -> yerel kaydı onar (sil)
+          this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_uid = ?', friendUid);
+          repairedDeletedUids.add(friendUid);
+        } else {
+          const s = snap.summary;
+          this.ctx.storage.sql.exec(
+            'UPDATE friends SET nickname = ?, frame = ?, avatar_id = ?, photo_url = ?, wins = ?, updated_at = ? WHERE friend_uid = ?',
+            s.nickname,
+            s.frame,
+            s.avatarId,
+            s.photoUrl,
+            s.wins,
+            nowMs,
+            friendUid
+          );
+          refreshedByUid.set(friendUid, s);
+        }
+      }
+    }
+
+    const friends: FriendListItem[] = [];
+    for (const r of friendRows) {
+      if (repairedDeletedUids.has(r.friend_uid)) continue;
+      const refreshed = refreshedByUid.get(r.friend_uid);
+      if (refreshed) {
+        friends.push({
+          uid: r.friend_uid,
+          nickname: refreshed.nickname,
+          avatarId: refreshed.avatarId,
+          photoUrl: refreshed.photoUrl,
+          frame: refreshed.frame,
+          wins: refreshed.wins,
+        });
+      } else {
+        friends.push({
+          uid: r.friend_uid,
+          nickname: r.nickname,
+          avatarId: normalizeAvatarId(r.avatar_id),
+          photoUrl: normalizeGooglePhotoUrl(r.photo_url),
+          frame: r.frame || 'classic',
+          wins: Math.max(0, Number(r.wins ?? 0)),
+        });
+      }
+    }
+
+    const incomingRows = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        from_uid: string;
+        from_nickname: string;
+        from_frame: string;
+        from_avatar_id: string;
+        from_photo_url: string | null;
+        created_at: number;
+      }>(
+        "SELECT id, from_uid, from_nickname, from_frame, from_avatar_id, from_photo_url, created_at FROM friend_requests_in WHERE status = 'pending' ORDER BY created_at DESC"
+      )
+      .toArray();
+
+    const incomingRequests: IncomingFriendRequestItem[] = incomingRows.map((r) => ({
+      id: r.id,
+      fromUid: r.from_uid,
+      nickname: r.from_nickname,
+      avatarId: normalizeAvatarId(r.from_avatar_id),
+      photoUrl: normalizeGooglePhotoUrl(r.from_photo_url),
+      frame: r.from_frame || 'classic',
+      createdAtMs: Number(r.created_at),
+    }));
+
+    const outgoingRows = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        to_uid: string;
+        to_nickname: string;
+        created_at: number;
+      }>(
+        "SELECT id, to_uid, to_nickname, created_at FROM friend_requests_out WHERE status = 'pending' ORDER BY created_at DESC"
+      )
+      .toArray();
+
+    const outgoingRequests: OutgoingFriendRequestItem[] = outgoingRows.map((r) => ({
+      id: r.id,
+      toUid: r.to_uid,
+      nickname: r.to_nickname,
+      createdAtMs: Number(r.created_at),
+    }));
+
+    return {
+      friendCode,
+      friends,
+      incomingRequests,
+      outgoingRequests,
+    };
+  }
+
+  /**
+   * Arkadaşlık isteği gönderir (POST /friends/requests).
+   * Karşılıklı bekleyen istek varsa otomatik kabul eder.
+   */
+  async sendFriendRequest(params: {
+    readonly senderUid: string;
+    readonly toUid: string;
+    readonly nowMs?: number;
+  }): Promise<
+    | { readonly ok: true; readonly status: 'pending'; readonly id: string }
+    | { readonly ok: true; readonly status: 'accepted'; readonly friend: FriendListItem }
+    | {
+        readonly ok: false;
+        readonly status: number;
+        readonly error: string;
+        readonly message: string;
+        readonly retryAfterSeconds?: number;
+      }
+  > {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    const { senderUid, toUid } = params;
+    if (senderUid === toUid) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'cannot_add_self',
+        message: 'Kendine arkadaşlık isteği gönderemezsin.',
+      };
+    }
+
+    await this.getProfile(senderUid, 0, false, nowMs);
+    this.pruneExpiredFriendRecords(nowMs);
+    const limits = getFriendsLimits(this.env);
+
+    // 1. Zaten arkadaş mı?
+    const existingFriend = this.ctx.storage.sql
+      .exec<{ friend_uid: string }>(
+        'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+        toUid
+      )
+      .toArray();
+    if (existingFriend.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'already_friends',
+        message: 'Bu oyuncu zaten arkadaşın.',
+      };
+    }
+
+    // 2. Zaten bekleyen giden istek var mı?
+    const existingOut = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_out WHERE to_uid = ? AND status = 'pending' LIMIT 1",
+        toUid
+      )
+      .toArray();
+    if (existingOut.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'request_pending',
+        message: 'Bu oyuncuya zaten bekleyen bir arkadaşlık isteğin var.',
+      };
+    }
+
+    // 3. Gönderen tarafında engel kontrolü (bilgi sızdırmayan nötr hata)
+    if (this.isBlocked(toUid)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu oyuncuya şu anda arkadaşlık isteği gönderilemiyor.',
+      };
+    }
+
+    // 4. Karşılıklı bekleyen gelen istek varsa -> otomatik kabul
+    const existingIn = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_in WHERE from_uid = ? AND status = 'pending' LIMIT 1",
+        toUid
+      )
+      .toArray();
+    if (existingIn.length > 0) {
+      const acceptRes = await this.acceptFriendRequest(senderUid, existingIn[0].id, nowMs);
+      if (acceptRes.ok) {
+        return { ok: true, status: 'accepted', friend: acceptRes.friend };
+      }
+      return acceptRes;
+    }
+
+    // 5. Gönderen arkadaş üst sınırı
+    const friendCount = Number(
+      this.ctx.storage.sql.exec<CountRow>('SELECT COUNT(*) as cnt FROM friends').toArray()[0]
+        ?.cnt ?? 0
+    );
+    if (friendCount >= limits.maxFriendsPerUser) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'friend_limit_reached',
+        message: `En fazla ${limits.maxFriendsPerUser} arkadaş ekleyebilirsin.`,
+      };
+    }
+
+    // 6. Bekleyen giden istek üst sınırı
+    const pendingOutCount = Number(
+      this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) as cnt FROM friend_requests_out WHERE status = 'pending'"
+        )
+        .toArray()[0]?.cnt ?? 0
+    );
+    if (pendingOutCount >= limits.maxPendingOutgoing) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'outgoing_request_limit_reached',
+        message: `En fazla ${limits.maxPendingOutgoing} bekleyen arkadaşlık isteği gönderebilirsin.`,
+      };
+    }
+
+    // 7. Günlük hız sınırı (varsayılan 20/24s)
+    const dayWindowMs = 24 * 60 * 60 * 1000;
+    const rateRows = this.ctx.storage.sql
+      .exec<{ created_at: number }>(
+        'SELECT created_at FROM friend_request_rate_limits WHERE created_at > ? ORDER BY created_at ASC',
+        nowMs - dayWindowMs
+      )
+      .toArray();
+    if (rateRows.length >= limits.maxRequestsPerDay) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((rateRows[0].created_at + dayWindowMs - nowMs) / 1000)
+      );
+      return {
+        ok: false,
+        status: 429,
+        error: 'friend_request_rate_limited',
+        message: 'Günlük arkadaşlık isteği sınırına ulaştın.',
+        retryAfterSeconds,
+      };
+    }
+
+    if (!this.env.USER_PROFILE) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'service_unavailable',
+        message: 'Hizmet şu anda kullanılamıyor.',
+      };
+    }
+
+    const senderSnap = await this.getFriendProfileSnapshot();
+    if (senderSnap.kind !== 'ok') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu oyuncuya şu anda arkadaşlık isteği gönderilemiyor.',
+      };
+    }
+
+    const targetStub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(toUid));
+    let remoteRes: Awaited<ReturnType<UserProfile['receiveFriendRequest']>>;
+    try {
+      remoteRes = await targetStub.receiveFriendRequest({
+        fromUid: senderUid,
+        fromSummary: senderSnap.summary,
+        nowMs,
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        error: 'service_unavailable',
+        message: 'İstek şu anda iletilemedi. Lütfen tekrar dene.',
+      };
+    }
+
+    if (!remoteRes.ok) {
+      return remoteRes;
+    }
+
+    if (remoteRes.crossAccepted) {
+      const f = remoteRes.friend;
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO friends (friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          f.uid,
+          f.nickname,
+          f.frame,
+          f.avatarId,
+          f.photoUrl,
+          f.wins,
+          nowMs,
+          nowMs
+        );
+        this.ctx.storage.sql.exec(
+          "UPDATE friend_requests_in SET status = 'accepted' WHERE from_uid = ? AND status = 'pending'",
+          toUid
+        );
+      });
+      return { ok: true, status: 'accepted', friend: f };
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        'INSERT INTO friend_request_rate_limits (created_at) VALUES (?)',
+        nowMs
+      );
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO friend_requests_out (id, to_uid, to_nickname, created_at, status) VALUES (?, ?, ?, ?, 'pending')",
+        remoteRes.id,
+        toUid,
+        remoteRes.toNickname,
+        nowMs
+      );
+    });
+
+    return { ok: true, status: 'pending', id: remoteRes.id };
+  }
+
+  /**
+   * Karşı DO'dan gelen arkadaşlık isteğini doğrular ve kaydeder.
+   */
+  async receiveFriendRequest(params: {
+    readonly fromUid: string;
+    readonly fromSummary: FriendProfileSummary;
+    readonly nowMs?: number;
+  }): Promise<
+    | { readonly ok: true; readonly crossAccepted: false; readonly id: string; readonly toNickname: string }
+    | { readonly ok: true; readonly crossAccepted: true; readonly friend: FriendListItem }
+    | {
+        readonly ok: false;
+        readonly status: number;
+        readonly error: string;
+        readonly message: string;
+        readonly retryAfterSeconds?: number;
+      }
+  > {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+    this.pruneExpiredFriendRecords(nowMs);
+
+    if (this.isDeleted()) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu oyuncuya şu anda arkadaşlık isteği gönderilemiyor.',
+      };
+    }
+
+    const mySnap = await this.getFriendProfileSnapshot();
+    if (mySnap.kind !== 'ok') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu oyuncuya şu anda arkadaşlık isteği gönderilemiyor.',
+      };
+    }
+
+    if (mySnap.summary.isGuest) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'guest_friends_unavailable',
+        message: 'Misafir hesaplar arkadaşlık özelliğini kullanamaz.',
+      };
+    }
+
+    // Alıcı göndereni engellemişse bilgi sızdırmayan nötr hata
+    if (this.isBlocked(params.fromUid)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu oyuncuya şu anda arkadaşlık isteği gönderilemiyor.',
+      };
+    }
+
+    // Zaten arkadaş mı?
+    const existingFriend = this.ctx.storage.sql
+      .exec<{ friend_uid: string }>(
+        'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+        params.fromUid
+      )
+      .toArray();
+    if (existingFriend.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'already_friends',
+        message: 'Bu oyuncu zaten arkadaşın.',
+      };
+    }
+
+    // Red sonrası 24 saat cooldown kontrolü
+    const cooldownRows = this.ctx.storage.sql
+      .exec<{ cooldown_until: number }>(
+        'SELECT cooldown_until FROM friend_request_cooldowns WHERE target_uid = ? LIMIT 1',
+        params.fromUid
+      )
+      .toArray();
+    if (cooldownRows.length > 0 && cooldownRows[0].cooldown_until > nowMs) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((cooldownRows[0].cooldown_until - nowMs) / 1000)
+      );
+      return {
+        ok: false,
+        status: 429,
+        error: 'request_cooldown',
+        message: 'Bu oyuncuya tekrar istek göndermeden önce beklemelisin.',
+        retryAfterSeconds,
+      };
+    }
+
+    const limits = getFriendsLimits(this.env);
+    const myFriendCount = Number(
+      this.ctx.storage.sql.exec<CountRow>('SELECT COUNT(*) as cnt FROM friends').toArray()[0]
+        ?.cnt ?? 0
+    );
+    if (myFriendCount >= limits.maxFriendsPerUser) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'friend_limit_reached',
+        message: 'Oyuncunun arkadaş listesi dolu.',
+      };
+    }
+
+    // Karşılıklı istek yarışı: bu kullanıcı zaten fromUid'ye bekleyen giden istek atmışsa otomatik kabul
+    const crossOut = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_out WHERE to_uid = ? AND status = 'pending' LIMIT 1",
+        params.fromUid
+      )
+      .toArray();
+    if (crossOut.length > 0) {
+      const myUid = this.getEffectiveUid();
+      const fs = params.fromSummary;
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          "UPDATE friend_requests_out SET status = 'accepted' WHERE id = ?",
+          crossOut[0].id
+        );
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO friends (friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          params.fromUid,
+          fs.nickname,
+          fs.frame,
+          fs.avatarId,
+          fs.photoUrl,
+          fs.wins,
+          nowMs,
+          nowMs
+        );
+      });
+      return {
+        ok: true,
+        crossAccepted: true,
+        friend: {
+          uid: myUid,
+          nickname: mySnap.summary.nickname,
+          avatarId: mySnap.summary.avatarId,
+          photoUrl: mySnap.summary.photoUrl,
+          frame: mySnap.summary.frame,
+          wins: mySnap.summary.wins,
+        },
+      };
+    }
+
+    // Zaten bekleyen gelen istek var mı?
+    const existingIn = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_in WHERE from_uid = ? AND status = 'pending' LIMIT 1",
+        params.fromUid
+      )
+      .toArray();
+    if (existingIn.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'request_pending',
+        message: 'Bu oyuncuya zaten bekleyen bir arkadaşlık isteğin var.',
+      };
+    }
+
+    // Bekleyen gelen istek üst sınırı (varsayılan 50)
+    const pendingInCount = Number(
+      this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) as cnt FROM friend_requests_in WHERE status = 'pending'"
+        )
+        .toArray()[0]?.cnt ?? 0
+    );
+    if (pendingInCount >= limits.maxPendingIncoming) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'incoming_request_limit_reached',
+        message: 'Oyuncunun bekleyen arkadaşlık istekleri dolu.',
+      };
+    }
+
+    const requestId = crypto.randomUUID();
+    const fs = params.fromSummary;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO friend_requests_in (id, from_uid, from_nickname, from_frame, from_avatar_id, from_photo_url, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')",
+      requestId,
+      params.fromUid,
+      fs.nickname,
+      fs.frame,
+      fs.avatarId,
+      fs.photoUrl,
+      nowMs
+    );
+
+    return {
+      ok: true,
+      crossAccepted: false,
+      id: requestId,
+      toNickname: mySnap.summary.nickname,
+    };
+  }
+
+  /**
+   * Gelen arkadaşlık isteğini kabul eder (POST /friends/requests/:id/accept).
+   * Sıra: (a) yerel pending doğrula -> (b) ÖNCE karşı DO'ya idempotent RPC -> (c) yerel atomik UPDATE + friends ekle.
+   */
+  async acceptFriendRequest(
+    receiverUid: string,
+    requestId: string,
+    nowMs = Date.now()
+  ): Promise<
+    | { readonly ok: true; readonly friend: FriendListItem }
+    | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string }
+  > {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    await this.getProfile(receiverUid, 0, false, nowMs);
+    this.pruneExpiredFriendRecords(nowMs);
+
+    // (a) Yerel istek kontrolü
+    const rows = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        from_uid: string;
+        from_nickname: string;
+        from_frame: string;
+        from_avatar_id: string;
+        from_photo_url: string | null;
+        status: string;
+      }>(
+        'SELECT id, from_uid, from_nickname, from_frame, from_avatar_id, from_photo_url, status FROM friend_requests_in WHERE id = ? LIMIT 1',
+        requestId
+      )
+      .toArray();
+
+    if (rows.length === 0) {
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği bulunamadı.',
+      };
+    }
+
+    const req = rows[0];
+    if (req.status === 'accepted') {
+      const existingFriend = this.ctx.storage.sql
+        .exec<{
+          friend_uid: string;
+          nickname: string;
+          frame: string;
+          avatar_id: string;
+          photo_url: string | null;
+          wins: number;
+        }>(
+          'SELECT friend_uid, nickname, frame, avatar_id, photo_url, wins FROM friends WHERE friend_uid = ? LIMIT 1',
+          req.from_uid
+        )
+        .toArray();
+      if (existingFriend.length > 0) {
+        const f = existingFriend[0];
+        return {
+          ok: true,
+          friend: {
+            uid: f.friend_uid,
+            nickname: f.nickname,
+            avatarId: normalizeAvatarId(f.avatar_id),
+            photoUrl: normalizeGooglePhotoUrl(f.photo_url),
+            frame: f.frame || 'classic',
+            wins: Math.max(0, Number(f.wins ?? 0)),
+          },
+        };
+      }
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği bulunamadı.',
+      };
+    }
+
+    if (req.status !== 'pending') {
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği bulunamadı.',
+      };
+    }
+
+    if (this.isBlocked(req.from_uid)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu arkadaşlık isteği şu anda kabul edilemiyor.',
+      };
+    }
+
+    const limits = getFriendsLimits(this.env);
+    const alreadyFriendsLocal =
+      this.ctx.storage.sql
+        .exec<{ friend_uid: string }>(
+          'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+          req.from_uid
+        )
+        .toArray().length > 0;
+
+    if (!alreadyFriendsLocal) {
+      const myFriendCount = Number(
+        this.ctx.storage.sql.exec<CountRow>('SELECT COUNT(*) as cnt FROM friends').toArray()[0]
+          ?.cnt ?? 0
+      );
+      if (myFriendCount >= limits.maxFriendsPerUser) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'friend_limit_reached',
+          message: `En fazla ${limits.maxFriendsPerUser} arkadaş ekleyebilirsin.`,
+        };
+      }
+    }
+
+    if (!this.env.USER_PROFILE) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'service_unavailable',
+        message: 'Hizmet şu anda kullanılamıyor.',
+      };
+    }
+
+    const mySnap = await this.getFriendProfileSnapshot();
+    if (mySnap.kind !== 'ok') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu arkadaşlık isteği şu anda kabul edilemiyor.',
+      };
+    }
+
+    // (b) ÖNCE karşı DO'ya idempotent addFriend + giden isteği accepted yap RPC'si
+    const senderStub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(req.from_uid));
+    let remoteRes: Awaited<ReturnType<UserProfile['completeOutgoingFriendAccept']>>;
+    try {
+      remoteRes = await senderStub.completeOutgoingFriendAccept({
+        requestId,
+        friendUid: receiverUid,
+        friendSummary: mySnap.summary,
+        nowMs,
+      });
+    } catch {
+      // Karşı DO hatası: yerel durum DEĞİŞMEZ (pending kalır)
+      return {
+        ok: false,
+        status: 503,
+        error: 'service_unavailable',
+        message: 'İstek kabul edilemedi. Lütfen tekrar dene.',
+      };
+    }
+
+    if (!remoteRes.ok) {
+      return remoteRes;
+    }
+
+    const senderSummary = remoteRes.senderSummary;
+
+    // (c) Yerelde atomik UPDATE ... WHERE status = 'pending' (changes kontrolü) + friends kaydı
+    const friendItem: FriendListItem = {
+      uid: req.from_uid,
+      nickname: senderSummary.nickname,
+      avatarId: senderSummary.avatarId,
+      photoUrl: senderSummary.photoUrl,
+      frame: senderSummary.frame,
+      wins: senderSummary.wins,
+    };
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_in SET status = 'accepted' WHERE id = ? AND status = 'pending'",
+        requestId
+      );
+      const changed = Number(
+        this.ctx.storage.sql.exec<{ c: number }>('SELECT changes() as c').toArray()[0]?.c ?? 0
+      );
+      if (changed > 0 || !alreadyFriendsLocal) {
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO friends (friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          friendItem.uid,
+          friendItem.nickname,
+          friendItem.frame,
+          friendItem.avatarId,
+          friendItem.photoUrl,
+          friendItem.wins,
+          nowMs,
+          nowMs
+        );
+      }
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_out SET status = 'accepted' WHERE to_uid = ? AND status = 'pending'",
+        req.from_uid
+      );
+    });
+
+    return { ok: true, friend: friendItem };
+  }
+
+  /**
+   * Kabul sırasında gönderen DO'da çağrılan idempotent RPC.
+   */
+  async completeOutgoingFriendAccept(params: {
+    readonly requestId: string;
+    readonly friendUid: string;
+    readonly friendSummary: FriendProfileSummary;
+    readonly nowMs?: number;
+  }): Promise<
+    | { readonly ok: true; readonly senderSummary: FriendProfileSummary }
+    | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string }
+  > {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema(nowMs);
+    this.pruneExpiredFriendRecords(nowMs);
+
+    if (this.isDeleted()) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu arkadaşlık isteği artık geçerli değil.',
+      };
+    }
+
+    if (this.isBlocked(params.friendUid)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu arkadaşlık isteği şu anda kabul edilemiyor.',
+      };
+    }
+
+    const mySnap = await this.getFriendProfileSnapshot();
+    if (mySnap.kind !== 'ok') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'friend_request_unavailable',
+        message: 'Bu arkadaşlık isteği artık geçerli değil.',
+      };
+    }
+
+    // Gönderen isteği iptal etmişse kabul reddedilir
+    const outRows = this.ctx.storage.sql
+      .exec<{ status: string }>(
+        'SELECT status FROM friend_requests_out WHERE id = ? LIMIT 1',
+        params.requestId
+      )
+      .toArray();
+    if (outRows.length > 0 && outRows[0].status === 'cancelled') {
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği iptal edilmiş.',
+      };
+    }
+
+    const alreadyFriends =
+      this.ctx.storage.sql
+        .exec<{ friend_uid: string }>(
+          'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+          params.friendUid
+        )
+        .toArray().length > 0;
+
+    if (!alreadyFriends) {
+      const limits = getFriendsLimits(this.env);
+      const count = Number(
+        this.ctx.storage.sql.exec<CountRow>('SELECT COUNT(*) as cnt FROM friends').toArray()[0]
+          ?.cnt ?? 0
+      );
+      if (count >= limits.maxFriendsPerUser) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'friend_limit_reached',
+          message: 'Oyuncunun arkadaş listesi dolu.',
+        };
+      }
+    }
+
+    const fs = params.friendSummary;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        'INSERT OR REPLACE INTO friends (friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        params.friendUid,
+        fs.nickname,
+        fs.frame,
+        fs.avatarId,
+        fs.photoUrl,
+        fs.wins,
+        nowMs,
+        nowMs
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_out SET status = 'accepted' WHERE id = ? AND status = 'pending'",
+        params.requestId
+      );
+    });
+
+    return { ok: true, senderSummary: mySnap.summary };
+  }
+
+  /**
+   * Gelen arkadaşlık isteğini reddeder (POST /friends/requests/:id/decline).
+   * Reddeden tarafın DO'sunda 24 saat cooldown kaydeder; karşı tarafa bilgi verilmez.
+   */
+  async declineFriendRequest(
+    requestId: string,
+    nowMs = Date.now()
+  ): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string }
+  > {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    this.pruneExpiredFriendRecords(nowMs);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ id: string; from_uid: string; status: string }>(
+        'SELECT id, from_uid, status FROM friend_requests_in WHERE id = ? LIMIT 1',
+        requestId
+      )
+      .toArray();
+
+    if (rows.length === 0 || rows[0].status !== 'pending') {
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği bulunamadı.',
+      };
+    }
+
+    const limits = getFriendsLimits(this.env);
+    const cooldownUntil = nowMs + limits.cooldownMs;
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_in SET status = 'declined' WHERE id = ? AND status = 'pending'",
+        requestId
+      );
+      this.ctx.storage.sql.exec(
+        'INSERT OR REPLACE INTO friend_request_cooldowns (target_uid, cooldown_until) VALUES (?, ?)',
+        rows[0].from_uid,
+        cooldownUntil
+      );
+    });
+
+    return { ok: true };
+  }
+
+  /**
+   * Giden arkadaşlık isteğini iptal eder (DELETE /friends/requests/:id).
+   * Cooldown başlatmaz. Karşı taraftaki gelen isteği best-effort iptal eder.
+   */
+  async cancelOutgoingFriendRequest(
+    requestId: string,
+    nowMs = Date.now()
+  ): Promise<
+    | { readonly ok: true }
+    | { readonly ok: false; readonly status: number; readonly error: string; readonly message: string }
+  > {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    this.pruneExpiredFriendRecords(nowMs);
+
+    const rows = this.ctx.storage.sql
+      .exec<{ id: string; to_uid: string; status: string }>(
+        'SELECT id, to_uid, status FROM friend_requests_out WHERE id = ? LIMIT 1',
+        requestId
+      )
+      .toArray();
+
+    if (rows.length === 0 || rows[0].status !== 'pending') {
+      return {
+        ok: false,
+        status: 404,
+        error: 'request_not_found',
+        message: 'Arkadaşlık isteği bulunamadı.',
+      };
+    }
+
+    this.ctx.storage.sql.exec(
+      "UPDATE friend_requests_out SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
+      requestId
+    );
+
+    if (this.env.USER_PROFILE) {
+      try {
+        const targetStub = this.env.USER_PROFILE.get(
+          this.env.USER_PROFILE.idFromName(rows[0].to_uid)
+        );
+        await targetStub.cancelIncomingFriendRequest(requestId);
+      } catch {
+        // Best-effort
+      }
+    }
+
+    return { ok: true };
+  }
+
+  async cancelIncomingFriendRequest(requestId: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+    this.ctx.storage.sql.exec(
+      "UPDATE friend_requests_in SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
+      requestId
+    );
+    return { ok: true };
+  }
+
+  /**
+   * Arkadaşlıktan çıkarır (DELETE /friends/:uid).
+   * Yerelde siler, karşı tarafa best-effort removeFriendLocal RPC atar.
+   */
+  async removeFriend(uid: string, friendUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      throw new Error('account_deleted');
+    }
+
+    this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_uid = ?', friendUid);
+
+    if (this.env.USER_PROFILE) {
+      try {
+        const remoteStub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(friendUid));
+        await remoteStub.removeFriendLocal(uid);
+      } catch {
+        // Best-effort; karşı taraf bir sonraki GET /friends tazelemesinde onarır
+      }
+    }
+
+    return { ok: true };
+  }
+
+  async removeFriendLocal(friendUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+    this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_uid = ?', friendUid);
+    return { ok: true };
+  }
+
+  /**
+   * Engelleme veya hesap silme sırasında iki kullanıcı arasındaki arkadaşlık ve bekleyen istekleri temizler.
+   */
+  async clearRelationshipWith(otherUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_uid = ?', otherUid);
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_in SET status = 'cancelled' WHERE from_uid = ? AND status = 'pending'",
+        otherUid
+      );
+      this.ctx.storage.sql.exec(
+        "UPDATE friend_requests_out SET status = 'cancelled' WHERE to_uid = ? AND status = 'pending'",
+        otherUid
+      );
+    });
+
+    return { ok: true };
+  }
+
+  /**
+   * Hesap silme (DELETE /me) öncesi temizlenecek karşı taraf UID listesini döndürür.
+   */
+  async getFriendCleanupTargets(): Promise<string[]> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return [];
+    }
+
+    const targets = new Set<string>();
+    const fRows = this.ctx.storage.sql
+      .exec<{ friend_uid: string }>('SELECT friend_uid FROM friends')
+      .toArray();
+    for (const r of fRows) targets.add(r.friend_uid);
+
+    const inRows = this.ctx.storage.sql
+      .exec<{ from_uid: string }>(
+        "SELECT from_uid FROM friend_requests_in WHERE status = 'pending'"
+      )
+      .toArray();
+    for (const r of inRows) targets.add(r.from_uid);
+
+    const outRows = this.ctx.storage.sql
+      .exec<{ to_uid: string }>(
+        "SELECT to_uid FROM friend_requests_out WHERE status = 'pending'"
+      )
+      .toArray();
+    for (const r of outRows) targets.add(r.to_uid);
+
+    return Array.from(targets);
+  }
+
+  /**
+   * GET /users/:uid/public için izleyen kullanıcının hedef kullanıcıyla arkadaşlık durumunu döndürür.
+   */
+  async getFriendshipStatusForViewer(
+    targetUid: string,
+    nowMs = Date.now()
+  ): Promise<{ readonly friendshipStatus: FriendshipStatus; readonly requestId?: string }> {
+    this.ensureSchema(nowMs);
+    if (this.isDeleted()) {
+      return { friendshipStatus: 'unavailable' };
+    }
+
+    this.pruneExpiredFriendRecords(nowMs);
+
+    const fRows = this.ctx.storage.sql
+      .exec<{ friend_uid: string }>(
+        'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+        targetUid
+      )
+      .toArray();
+    if (fRows.length > 0) {
+      return { friendshipStatus: 'friends' };
+    }
+
+    const outRows = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_out WHERE to_uid = ? AND status = 'pending' LIMIT 1",
+        targetUid
+      )
+      .toArray();
+    if (outRows.length > 0) {
+      return { friendshipStatus: 'pending_out', requestId: outRows[0].id };
+    }
+
+    const inRows = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_in WHERE from_uid = ? AND status = 'pending' LIMIT 1",
+        targetUid
+      )
+      .toArray();
+    if (inRows.length > 0) {
+      return { friendshipStatus: 'pending_in', requestId: inRows[0].id };
+    }
+
+    return { friendshipStatus: 'none' };
   }
 }

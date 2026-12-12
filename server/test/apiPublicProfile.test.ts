@@ -205,6 +205,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
           { id: 'first_match', unlockedAt: expect.any(Number), count: 1 },
           { id: 'first_win', unlockedAt: expect.any(Number), count: 1 },
         ],
+        friendshipStatus: 'none',
       });
 
       // Hassas alanların OLMADIĞINI tam anahtar listesiyle assert et
@@ -213,6 +214,7 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
         'avatarId',
         'blockId',
         'equippedFrame',
+        'friendshipStatus',
         'isBlocked',
         'isGuest',
         'nickname',

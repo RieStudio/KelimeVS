@@ -22,6 +22,7 @@ describe('Worker Entry (src/index.ts) Exports Guard', () => {
     'UserProfile',
     'Leaderboard',
     'ReportStore',
+    'FriendDirectory',
   ];
 
   it('yalnızca default handler ve tanımlı Durable Object sınıflarını dışa aktarmalıdır', () => {

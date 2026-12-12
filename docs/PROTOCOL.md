@@ -868,7 +868,9 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
     "achievements": [
       { "id": "first_match", "unlockedAt": 1700000000000, "count": 1 },
       { "id": "streak_3", "unlockedAt": 1700000500000, "count": 4 }
-    ]
+    ],
+    "friendshipStatus": "none",
+    "requestId": "req_optional_when_pending"
   }
   ```
   - `stats`: Yalnızca rekabetçi ranked maçları içerir (arkadaş düellosu sayılmaz). `winRate`, `played === 0` ise `0`, aksi halde `Math.round((won / played) * 100)` olarak sunucu tarafından hesaplanmış tam sayı yüzdedir.
@@ -876,6 +878,8 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
   - `blockId`: Engellendiyse ilgili engelleme kaydının UUID kimliği, aksi halde `null`.
   - `isGuest`: Kullanıcının misafir olup olmadığı (istemcide rozet gösterimi için).
   - `achievements`: Hedef oyuncunun açtığı başarımlar (`[{ id, unlockedAt, count }]`; hiç yoksa `[]`). Salt-okunurdur; bu uç noktadan backfill/yazma yapılmaz.
+  - `friendshipStatus`: İzleyen kullanıcıya göre arkadaşlık durumu: `'none' | 'pending_out' | 'pending_in' | 'friends' | 'unavailable'`. Kendi profili, misafir izleyici, misafir hedef veya engelli durumda `'unavailable'` döner.
+  - `requestId`: Yalnızca `friendshipStatus` değeri `'pending_out'` veya `'pending_in'` iken ilgili bekleyen arkadaşlık isteğinin kimliğini içerir (aksi halde alanda yer almaz).
   - Kullanıcı kendi UID'si için bu ucu çağırdığında da `200 OK` döner (`isBlocked: false, blockId: null`).
   - **Hassas Veri Koruması:** `coins`, `energy`, `email`, `token`, `correctAnswers`, `createdAt` gibi iç/özel alanlar ASLA dönülmez.
 - **Hata Durumları:**
@@ -1320,6 +1324,58 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - `404 Not Found`: `{ "error": "not_found", "message": "Kullanıcı bulunamadı" }`
   - `410 Gone`: `{ "error": "account_deleted", "message": "Hesap silinmiş" }`
   - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+### Arkadaşlık Sistemi (Kalıcı Hesaplar)
+
+Arkadaşlık uç noktaları yalnızca doğrulanmış ve kalıcı (misafir olmayan) hesaplar içindir. Misafir hesaplar tüm arkadaşlık uçlarında `403 Forbidden` (`{ "error": "guest_friends_unavailable" }`), silinmiş (tombstone) hesaplar `410 Gone` (`{ "error": "account_deleted" }`) alır.
+
+Kalıcı arkadaş kodları global `FriendDirectory` Durable Object (`idFromName('global')`) içinde `KV-XXXXXX` biçiminde (6 karakter, `FRIEND_CODE_ALPHABET`) tutulur ve ilk `GET /friends` çağrısında tembel olarak üretilip `UserProfile.profiles.friend_code` alanına önbelleklenir.
+
+#### Arkadaş Listesi ve İstekler: `GET /friends`
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "friendCode": "KV-K7M9P2",
+    "friends": [
+      { "uid": "u2", "nickname": "Zeynep", "avatarId": "f1", "photoUrl": null, "frame": "classic", "wins": 14 }
+    ],
+    "incomingRequests": [
+      { "id": "req_1", "fromUid": "u3", "nickname": "Ali", "avatarId": "m1", "photoUrl": null, "frame": "mint", "createdAtMs": 1730000000000 }
+    ],
+    "outgoingRequests": [
+      { "id": "req_2", "toUid": "u4", "nickname": "Ece", "createdAtMs": 1730000000000 }
+    ]
+  }
+  ```
+  - `updated_at` değeri 1 saatten eski en fazla 10 arkadaş için karşı DO'dan özet bilgisi paralel ve hata toleranslı olarak tazelenir; karşı taraf artık arkadaş değilse veya hesap silinmişse yerel kayıt otomatik temizlenir.
+  - Bekleyen istekler 30 gün sonunda TTL ile temizlenir.
+
+#### Arkadaşlık İsteği Gönderme: `POST /friends/requests`
+- **İstek Gövdesi:** `{ "toUid": "..." }` veya `{ "friendCode": "KV-K7M9P2" }` (tam olarak biri). `friendCode` girdisinde boşluk/tire atılır, büyük harfe çevrilir, `KV` öneki isteğe bağlıdır.
+- **Başarılı Yanıtlar:**
+  - `201 Created`: `{ "id": "req_1", "status": "pending" }`
+  - `200 OK` (karşılıklı bekleyen istek varsa otomatik kabul): `{ "status": "accepted", "friend": { "uid", "nickname", "avatarId", "photoUrl", "frame", "wins" } }`
+- **Hata Kodları:**
+  - `400`: `bad_request`, `invalid_request`, `invalid_uid`, `invalid_friend_code`, `cannot_add_self`, `friend_request_unavailable` (iki yönlü engel veya silinmiş/bulunamayan hedef için bilgi sızdırmayan nötr hata)
+  - `403`: `guest_friends_unavailable`
+  - `404`: `friend_code_not_found`
+  - `409`: `already_friends`, `request_pending`, `friend_limit_reached` (üst sınır 100), `incoming_request_limit_reached` (hedefte bekleyen gelen 50)
+  - `429`: `request_cooldown` (red sonrası 24 saat, `retryAfterSeconds`), `friend_request_rate_limited` (günlük 20 istek, `retryAfterSeconds`), `outgoing_request_limit_reached` (bekleyen giden 50), `friend_code_rate_limited` (kod denemesi 10/saat, `retryAfterSeconds`)
+
+#### Arkadaşlık İsteğini Kabul Etme: `POST /friends/requests/:id/accept`
+- **Başarılı Yanıt (`200 OK`):** `{ "ok": true, "friend": { "uid", "nickname", "avatarId", "photoUrl", "frame", "wins" } }`
+- **Hata Kodları:** `400 friend_request_unavailable`, `403 guest_friends_unavailable`, `404 request_not_found`, `409 friend_limit_reached`, `503 service_unavailable` (karşı DO hatasında yerel durum değişmez, yeniden denenebilir).
+
+#### Arkadaşlık İsteğini Reddetme: `POST /friends/requests/:id/decline`
+- **Başarılı Yanıt (`200 OK`):** `{ "ok": true }`
+- Reddeden DO'da gönderen için 24 saatlik `cooldown` kaydedilir; gönderen tarafa `'declined'` durumu bildirilmez.
+
+#### Giden İsteği İptal Etme: `DELETE /friends/requests/:id`
+- **Başarılı Yanıt (`200 OK`):** `{ "ok": true }` (cooldown başlamaz).
+
+#### Arkadaşlıktan Çıkarma: `DELETE /friends/:uid`
+- **Başarılı Yanıt (`200 OK`):** `{ "ok": true }` (yerelde silinir, karşı tarafa best-effort RPC atılır).
+
 
 
 

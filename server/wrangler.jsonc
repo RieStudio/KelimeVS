@@ -38,6 +38,12 @@
 				"ReportStore"
 			],
 			"tag": "v4"
+		},
+		{
+			"new_sqlite_classes": [
+				"FriendDirectory"
+			],
+			"tag": "v5"
 		}
 	],
 	"durable_objects": {
@@ -61,6 +67,10 @@
 			{
 				"class_name": "ReportStore",
 				"name": "REPORT_STORE"
+			},
+			{
+				"class_name": "FriendDirectory",
+				"name": "FRIEND_DIRECTORY"
 			}
 		]
 	},
