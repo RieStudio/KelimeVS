@@ -24,6 +24,8 @@ abstract final class AppColors {
   static const Color coinShadow = Color(0xFFC48F12);
   static const Color stageCenter = Color(0xFFE6F8EB);
   static const Color stageEdge = Color(0xFFD5F1DD);
+  static const Color checkboxDisabledFill = Color(0xFFE4EEE7);
+  static const Color checkboxDisabledBorder = Color(0xFF9DB8A5);
 
   // Soru önizleme etiketi rengi (ink %80 opaklık)
   static const double questionPreviewLabelOpacity = 0.80;

@@ -15,6 +15,7 @@ import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/display_name_resolver.dart';
 import '../../../core/widgets/app_icon_button.dart';
+import '../../../core/widgets/game_checkbox.dart';
 import '../../../core/widgets/player_avatar.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
@@ -1047,16 +1048,11 @@ class _GooglePhotoMenuEntry extends PopupMenuEntry<Never> {
 class _GooglePhotoMenuEntryState extends State<_GooglePhotoMenuEntry> {
   @override
   Widget build(BuildContext context) {
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-
     return Consumer(
       builder: (context, ref, _) {
         final profile = ref.watch(profileProvider);
         final isBlocked = profile.photoBlocked;
         final isChecked = !isBlocked && profile.useGooglePhoto;
-        final animDuration =
-            disableAnimations ? Duration.zero : const Duration(milliseconds: 160);
 
         void handleToggle() {
           if (isBlocked) return;
@@ -1096,47 +1092,10 @@ class _GooglePhotoMenuEntryState extends State<_GooglePhotoMenuEntry> {
                         ),
                       ),
                       const SizedBox(width: AppDimens.space8),
-                      GestureDetector(
+                      GameCheckbox(
                         key: const Key('profile_menu_google_photo_checkbox'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: isBlocked ? null : handleToggle,
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Center(
-                            child: Opacity(
-                              opacity: isBlocked ? 0.45 : 1.0,
-                              child: AnimatedContainer(
-                                key: const Key(
-                                  'profile_menu_google_photo_checkbox_visual',
-                                ),
-                                duration: animDuration,
-                                curve: Curves.easeOut,
-                                width: 28,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: isChecked
-                                      ? AppColors.primary
-                                      : Colors.transparent,
-                                  border: Border.all(
-                                    color: isBlocked
-                                        ? AppColors.muted
-                                        : AppColors.ink,
-                                    width: AppDimens.borderThin,
-                                  ),
-                                ),
-                                child: isChecked
-                                    ? const Icon(
-                                        Icons.check_rounded,
-                                        size: 18,
-                                        color: AppColors.card,
-                                      )
-                                    : null,
-                              ),
-                            ),
-                          ),
-                        ),
+                        value: isChecked,
+                        onChanged: isBlocked ? null : (_) => handleToggle(),
                       ),
                     ],
                   ),

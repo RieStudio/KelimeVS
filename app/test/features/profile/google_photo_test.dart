@@ -6,11 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:app/core/audio/feedback_provider.dart';
+import 'package:app/core/audio/feedback_service.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/theme/app_dimens.dart';
 import 'package:app/core/utils/avatar_ids.dart';
 import 'package:app/core/utils/photo_url_helper.dart';
+import 'package:app/core/widgets/game_checkbox.dart';
 import 'package:app/core/widgets/player_avatar.dart';
 import 'package:app/core/widgets/player_card.dart';
 import 'package:app/features/auth/application/auth_notifier.dart';
@@ -658,6 +661,7 @@ void main() {
         ProfileState state,
         bool isGuest, {
         _PhotoProfileApiClient? api,
+        FeedbackService? feedback,
       }) async {
         await tester.pumpWidget(
           ProviderScope(
@@ -669,6 +673,8 @@ void main() {
                 () => _PhotoAuthNotifier(isGoogleLinked: !isGuest),
               ),
               if (api != null) profileApiClientProvider.overrideWithValue(api),
+              if (feedback != null)
+                feedbackServiceProvider.overrideWithValue(feedback),
               profileProvider.overrideWith(() => _FixedProfileNotifier(state)),
             ],
             child: const MaterialApp(home: ProfileScreen()),
@@ -679,6 +685,7 @@ void main() {
 
       // 1. Account with Google photo: old switch & old blocked button not on body; menu shows both
       final api = _PhotoProfileApiClient();
+      final feedback = _RecordingToggleFeedbackService();
       await pumpProfile(
         const ProfileState(
           nickname: 'Ali',
@@ -689,6 +696,7 @@ void main() {
         ),
         false,
         api: api,
+        feedback: feedback,
       );
       expect(find.byKey(const Key('profile_google_photo_card')), findsNothing);
       expect(find.byKey(const Key('profile_use_google_photo_switch')),
@@ -697,51 +705,42 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel(AppStrings.more));
       await tester.pumpAndSettle();
+      feedback.events.clear();
 
       expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
       expect(
           find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
 
+      final checkboxFinder =
+          find.byKey(const Key('profile_menu_google_photo_checkbox'));
+      expect(tester.getSize(checkboxFinder), equals(const Size(44, 44)));
+
       // Tapping the row text does NOT toggle and keeps menu open
       await tester.tap(find.text(AppStrings.useGooglePhotoLabel));
       await tester.pumpAndSettle();
       expect(api.photoSettingCalls, isEmpty);
+      expect(feedback.events, isEmpty);
       expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
-          matching: find.byIcon(Icons.check_rounded),
-        ),
-        findsOneWidget,
-      );
+      expect(tester.widget<GameCheckbox>(checkboxFinder).value, isTrue);
 
-      // Tapping the checkbox toggles optimistically and keeps menu OPEN
-      await tester
-          .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
+      // Tapping the checkbox toggles optimistically, plays toggle sound ONCE, and keeps menu OPEN
+      await tester.tap(checkboxFinder);
       await tester.pumpAndSettle();
       expect(api.photoSettingCalls.any((c) => c.enabled == false), isTrue);
+      expect(feedback.events, equals([GameSoundEvent.toggle]));
       expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
-          matching: find.byIcon(Icons.check_rounded),
-        ),
-        findsNothing,
-      );
+      expect(tester.widget<GameCheckbox>(checkboxFinder).value, isFalse);
 
-      // Tapping checkbox again toggles back on and keeps menu OPEN
-      await tester
-          .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
+      // Tapping checkbox again toggles back on, plays toggle sound ONCE more, and keeps menu OPEN
+      await tester.tap(checkboxFinder);
       await tester.pumpAndSettle();
       expect(api.photoSettingCalls.any((c) => c.enabled == true), isTrue);
-      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
       expect(
-        find.descendant(
-          of: find.byKey(const Key('profile_menu_google_photo_checkbox_visual')),
-          matching: find.byIcon(Icons.check_rounded),
-        ),
-        findsOneWidget,
+        feedback.events,
+        equals([GameSoundEvent.toggle, GameSoundEvent.toggle]),
       );
+      expect(find.byKey(const Key('profile_menu_google_photo')), findsOneWidget);
+      expect(tester.widget<GameCheckbox>(checkboxFinder).value, isTrue);
 
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
@@ -758,6 +757,7 @@ void main() {
       );
       await tester.tap(find.bySemanticsLabel(AppStrings.more));
       await tester.pumpAndSettle();
+      feedback.events.clear();
       expect(find.byKey(const Key('profile_menu_google_photo')), findsNothing);
       expect(
           find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
@@ -776,6 +776,7 @@ void main() {
       );
       await tester.tap(find.bySemanticsLabel(AppStrings.more));
       await tester.pumpAndSettle();
+      feedback.events.clear();
       expect(find.byKey(const Key('profile_menu_google_photo')), findsNothing);
       expect(
           find.byKey(const Key('profile_menu_blocked_users')), findsOneWidget);
@@ -797,10 +798,11 @@ void main() {
       );
       await tester.tap(find.bySemanticsLabel(AppStrings.more));
       await tester.pumpAndSettle();
-      final checkboxGesture = tester.widget<GestureDetector>(
+      feedback.events.clear();
+      final checkboxWidget = tester.widget<GameCheckbox>(
         find.byKey(const Key('profile_menu_google_photo_checkbox')),
       );
-      expect(checkboxGesture.onTap, isNull);
+      expect(checkboxWidget.onChanged, isNull);
       expect(find.text(AppStrings.photoBlockedNotice), findsOneWidget);
       await tester
           .tap(find.byKey(const Key('profile_menu_google_photo_checkbox')));
@@ -959,4 +961,25 @@ void main() {
       expect(fakeService.reportCalls.first.reason, 'profile_photo');
     });
   });
+}
+
+class _RecordingToggleFeedbackService implements FeedbackService {
+  final List<GameSoundEvent> events = [];
+
+  @override
+  Future<void> play(
+    GameSoundEvent event, {
+    HapticPattern? hapticOverride,
+  }) async {
+    events.add(event);
+  }
+
+  @override
+  Future<void> playHapticOnly(GameSoundEvent event) async {}
+
+  @override
+  Future<void> preload() async {}
+
+  @override
+  void dispose() {}
 }
