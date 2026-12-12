@@ -7,6 +7,7 @@ import { generateGuestNickname, resolveDisplayName } from './displayName';
 export { generateGuestNickname, resolveDisplayName };
 import {
   type EnergyBreakdown,
+  type RoomInviteErrorCode,
   type UserClientMessage,
   type UserServerMessage,
   parseUserClientMessage,
@@ -1192,6 +1193,14 @@ export class UserProfile extends DurableObject<Env> {
 
   private lastLedgerPruneAtMs = 0;
 
+  // Ephemeral (bellek içi) oda daveti durumu — kalıcı SQLite yazımı yapılmaz
+  private roomInviteRateTimestamps: number[] = [];
+  private sentRoomInvites = new Map<string, { inviteId: string; expiresAtMs: number }>();
+  private pendingIncomingRoomInvites = new Map<
+    string,
+    { inviteId: string; fromUid: string; roomCode: string; expiresAtMs: number }
+  >();
+
   /**
    * Bakiye değişimini çağıran transaction içinde economy_ledger tablosuna yazar.
    * delta === 0 ise kayıt yazılmaz.
@@ -1295,6 +1304,11 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM friend_request_rate_limits;
       DELETE FROM friend_code_attempts;
     `);
+
+    // Bellek içi ephemeral oda davetlerini de temizle
+    this.roomInviteRateTimestamps = [];
+    this.sentRoomInvites.clear();
+    this.pendingIncomingRoomInvites.clear();
 
     // Tombstone kaydı ekle veya güncelle
     const nowMs = Date.now();
@@ -6205,6 +6219,11 @@ export class UserProfile extends DurableObject<Env> {
       await this.handleClientCancelMatchRequest(uid, parsed.id);
       return;
     }
+
+    if (parsed.t === 'room_invite_send') {
+      await this.handleClientRoomInviteSend(uid, parsed.toUid, parsed.roomCode);
+      return;
+    }
   }
 
   async webSocketClose(_ws: WebSocket, _code: number, _reason: string): Promise<void> {
@@ -7900,12 +7919,47 @@ export class UserProfile extends DurableObject<Env> {
       )
       .toArray();
 
-    const outgoingRequests: OutgoingFriendRequestItem[] = outgoingRows.map((r) => ({
-      id: r.id,
-      toUid: r.to_uid,
-      nickname: r.to_nickname,
-      createdAtMs: Number(r.created_at),
-    }));
+    // 1 saatten eski en fazla 10 bekleyen giden istek için karşı DO'da salt okunur onarım kontrolü
+    const staleOutgoing = outgoingRows
+      .filter((r) => r.created_at <= staleCutoff)
+      .sort((a, b) => a.created_at - b.created_at)
+      .slice(0, limits.refreshMaxPerCall);
+
+    const repairedDeletedOutgoingIds = new Set<string>();
+    if (staleOutgoing.length > 0 && this.env.USER_PROFILE) {
+      const outResults = await Promise.allSettled(
+        staleOutgoing.map(async (outReq) => {
+          const stub = this.env.USER_PROFILE.get(
+            this.env.USER_PROFILE.idFromName(outReq.to_uid)
+          );
+          const check = await stub.hasPendingIncomingFriendRequest(outReq.id, uid, nowMs);
+          return { id: outReq.id, exists: check.exists };
+        })
+      );
+
+      for (const res of outResults) {
+        if (res.status !== 'fulfilled') {
+          continue; // RPC başarısız -> giden kayıt korunur
+        }
+        if (!res.value.exists) {
+          // Reddedilmiş / silinmiş / geçersiz -> sessiz temizlik (reddedildi bilgisi sızdırılmaz)
+          this.ctx.storage.sql.exec(
+            'DELETE FROM friend_requests_out WHERE id = ?',
+            res.value.id
+          );
+          repairedDeletedOutgoingIds.add(res.value.id);
+        }
+      }
+    }
+
+    const outgoingRequests: OutgoingFriendRequestItem[] = outgoingRows
+      .filter((r) => !repairedDeletedOutgoingIds.has(r.id))
+      .map((r) => ({
+        id: r.id,
+        toUid: r.to_uid,
+        nickname: r.to_nickname,
+        createdAtMs: Number(r.created_at),
+      }));
 
     return {
       friendCode,
@@ -8006,6 +8060,15 @@ export class UserProfile extends DurableObject<Env> {
     if (existingIn.length > 0) {
       const acceptRes = await this.acceptFriendRequest(senderUid, existingIn[0].id, nowMs);
       if (acceptRes.ok) {
+        // Karşılıklı otomatik kabulde kabul eden tarafa da best-effort bildirim
+        this.broadcastToUser({
+          t: 'friend_request_accepted',
+          uid: acceptRes.friend.uid,
+          nickname: acceptRes.friend.nickname,
+          avatarId: acceptRes.friend.avatarId,
+          photoUrl: acceptRes.friend.photoUrl,
+          frame: acceptRes.friend.frame,
+        });
         return { ok: true, status: 'accepted', friend: acceptRes.friend };
       }
       return acceptRes;
@@ -8122,6 +8185,14 @@ export class UserProfile extends DurableObject<Env> {
           "UPDATE friend_requests_in SET status = 'accepted' WHERE from_uid = ? AND status = 'pending'",
           toUid
         );
+      });
+      this.broadcastToUser({
+        t: 'friend_request_accepted',
+        uid: f.uid,
+        nickname: f.nickname,
+        avatarId: f.avatarId,
+        photoUrl: f.photoUrl,
+        frame: f.frame,
       });
       return { ok: true, status: 'accepted', friend: f };
     }
@@ -8281,6 +8352,14 @@ export class UserProfile extends DurableObject<Env> {
           nowMs
         );
       });
+      this.broadcastToUser({
+        t: 'friend_request_accepted',
+        uid: params.fromUid,
+        nickname: fs.nickname,
+        avatarId: fs.avatarId,
+        photoUrl: fs.photoUrl,
+        frame: fs.frame,
+      });
       return {
         ok: true,
         crossAccepted: true,
@@ -8340,6 +8419,18 @@ export class UserProfile extends DurableObject<Env> {
       fs.photoUrl,
       nowMs
     );
+
+    // Kalıcı yazım tamamlandıktan sonra best-effort /ws/user bildirimi
+    this.broadcastToUser({
+      t: 'friend_request_received',
+      id: requestId,
+      fromUid: params.fromUid,
+      nickname: fs.nickname,
+      avatarId: fs.avatarId,
+      photoUrl: fs.photoUrl,
+      frame: fs.frame,
+      createdAtMs: nowMs,
+    });
 
     return {
       ok: true,
@@ -8643,6 +8734,7 @@ export class UserProfile extends DurableObject<Env> {
     }
 
     const fs = params.friendSummary;
+    let shouldNotify = false;
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
         'INSERT OR REPLACE INTO friends (friend_uid, nickname, frame, avatar_id, photo_url, wins, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -8659,7 +8751,24 @@ export class UserProfile extends DurableObject<Env> {
         "UPDATE friend_requests_out SET status = 'accepted' WHERE id = ? AND status = 'pending'",
         params.requestId
       );
+      const changed = Number(
+        this.ctx.storage.sql.exec<{ c: number }>('SELECT changes() as c').toArray()[0]?.c ?? 0
+      );
+      if (changed > 0 || !alreadyFriends) {
+        shouldNotify = true;
+      }
     });
+
+    if (shouldNotify) {
+      this.broadcastToUser({
+        t: 'friend_request_accepted',
+        uid: params.friendUid,
+        nickname: fs.nickname,
+        avatarId: fs.avatarId,
+        photoUrl: fs.photoUrl,
+        frame: fs.frame,
+      });
+    }
 
     return { ok: true, senderSummary: mySnap.summary };
   }
@@ -8835,7 +8944,277 @@ export class UserProfile extends DurableObject<Env> {
       );
     });
 
+    // Bellek içi bekleyen oda davetlerini de temizle
+    for (const [key] of this.sentRoomInvites.entries()) {
+      if (key.startsWith(`${otherUid}:`)) {
+        this.sentRoomInvites.delete(key);
+      }
+    }
+    for (const [invId, inv] of this.pendingIncomingRoomInvites.entries()) {
+      if (inv.fromUid === otherUid) {
+        this.pendingIncomingRoomInvites.delete(invId);
+      }
+    }
+
     return { ok: true };
+  }
+
+  /**
+   * Salt okunur RPC: Gönderen tarafın giden istek onarımı için alıcıda aynı id'li
+   * bekleyen gelen istek hâlâ var mı kontrol eder.
+   */
+  async hasPendingIncomingFriendRequest(
+    requestId: string,
+    fromUid: string,
+    nowMs = Date.now()
+  ): Promise<{ readonly exists: boolean }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { exists: false };
+    }
+    const limits = getFriendsLimits(this.env);
+    const cutoff = nowMs - limits.requestTtlMs;
+    const rows = this.ctx.storage.sql
+      .exec<{ id: string }>(
+        "SELECT id FROM friend_requests_in WHERE id = ? AND from_uid = ? AND status = 'pending' AND created_at > ? LIMIT 1",
+        requestId,
+        fromUid,
+        cutoff
+      )
+      .toArray();
+    return { exists: rows.length > 0 };
+  }
+
+  // ==================== ARKADAŞ ODA DAVETİ (/ws/user, EPHEMERAL) ====================
+
+  private pruneEphemeralRoomInvites(nowMs: number): void {
+    const rateCutoff = nowMs - 60_000;
+    this.roomInviteRateTimestamps = this.roomInviteRateTimestamps.filter((ts) => ts > rateCutoff);
+    for (const [key, entry] of this.sentRoomInvites.entries()) {
+      if (entry.expiresAtMs <= nowMs) {
+        this.sentRoomInvites.delete(key);
+      }
+    }
+    for (const [id, entry] of this.pendingIncomingRoomInvites.entries()) {
+      if (entry.expiresAtMs <= nowMs) {
+        this.pendingIncomingRoomInvites.delete(id);
+      }
+    }
+  }
+
+  /**
+   * İstemciden gelen room_invite_send mesajını işler.
+   * Ephemeral (bellek içi): kalıcı SQLite yazımı yapılmaz.
+   */
+  async handleClientRoomInviteSend(
+    senderUid: string,
+    toUid: string,
+    roomCode: string,
+    nowMs = Date.now()
+  ): Promise<void> {
+    this.ensureSchema();
+
+    const emitError = (code: RoomInviteErrorCode) => {
+      this.broadcastToUser({ t: 'room_invite_error', toUid, code });
+    };
+
+    if (this.isDeleted() || senderUid === toUid) {
+      emitError('invite_unavailable');
+      return;
+    }
+
+    const senderSnap = await this.getFriendProfileSnapshot();
+    if (senderSnap.kind !== 'ok' || senderSnap.summary.isGuest) {
+      emitError('invite_unavailable');
+      return;
+    }
+
+    // 1. Yerel engel kontrolü (nötr hata)
+    if (this.isBlocked(toUid)) {
+      emitError('invite_unavailable');
+      return;
+    }
+
+    // 2. Yerel arkadaşlık kontrolü
+    const isFriendLocal =
+      this.ctx.storage.sql
+        .exec<{ friend_uid: string }>(
+          'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+          toUid
+        )
+        .toArray().length > 0;
+    if (!isFriendLocal) {
+      emitError('not_friends');
+      return;
+    }
+
+    // 3. Matchmaker salt okunur oda doğrulaması
+    if (!this.env.MATCHMAKER || !this.env.USER_PROFILE) {
+      emitError('invite_unavailable');
+      return;
+    }
+
+    let roomStatus: {
+      readonly hostUid: string;
+      readonly status: string;
+      readonly expiresAt: number;
+    } | null = null;
+    try {
+      const mmStub = this.env.MATCHMAKER.get(this.env.MATCHMAKER.idFromName('global'));
+      roomStatus = await mmStub.getFriendRoomStatus(roomCode);
+    } catch {
+      emitError('room_not_active');
+      return;
+    }
+
+    if (
+      !roomStatus ||
+      roomStatus.hostUid !== senderUid ||
+      roomStatus.status !== 'waiting_for_guest' ||
+      roomStatus.expiresAt <= nowMs
+    ) {
+      emitError('room_not_active');
+      return;
+    }
+
+    const expiresAtMs = Math.min(roomStatus.expiresAt, nowMs + 5 * 60 * 1000);
+    this.pruneEphemeralRoomInvites(nowMs);
+
+    // 4. Aynı alıcıya aynı oda için idempotent kontrol (mevcut inviteId döndürülür, tekrar push yapılmaz)
+    const dedupeKey = `${toUid}:${roomCode}`;
+    const existingInvite = this.sentRoomInvites.get(dedupeKey);
+    if (existingInvite && existingInvite.expiresAtMs > nowMs) {
+      this.broadcastToUser({
+        t: 'room_invite_sent',
+        inviteId: existingInvite.inviteId,
+        toUid,
+      });
+      return;
+    }
+
+    // 5. Hız sınırı: gönderen başına dakikada en fazla 5 davet (bellek içi)
+    if (this.roomInviteRateTimestamps.length >= 5) {
+      emitError('invite_rate_limited');
+      return;
+    }
+
+    // 6. Alıcı DO'ya ilet
+    const targetStub = this.env.USER_PROFILE.get(this.env.USER_PROFILE.idFromName(toUid));
+    let remoteRes: Awaited<ReturnType<UserProfile['receiveRoomInvite']>>;
+    try {
+      remoteRes = await targetStub.receiveRoomInvite({
+        fromUid: senderUid,
+        fromSummary: senderSnap.summary,
+        roomCode,
+        expiresAtMs,
+        nowMs,
+      });
+    } catch {
+      emitError('invite_unavailable');
+      return;
+    }
+
+    if (!remoteRes.ok) {
+      emitError(remoteRes.code);
+      return;
+    }
+
+    this.roomInviteRateTimestamps.push(nowMs);
+    this.sentRoomInvites.set(dedupeKey, {
+      inviteId: remoteRes.inviteId,
+      expiresAtMs,
+    });
+
+    this.broadcastToUser({
+      t: 'room_invite_sent',
+      inviteId: remoteRes.inviteId,
+      toUid,
+    });
+  }
+
+  /**
+   * Alıcı DO'da arkadaştan gelen oda davetini doğrular ve anlık olarak /ws/user soketlerine iletir.
+   * allowMatchRequests ayarına BAĞLI DEĞİLDİR (yalnızca karşılıklı arkadaşlar gönderebilir).
+   */
+  async receiveRoomInvite(params: {
+    readonly fromUid: string;
+    readonly fromSummary: FriendProfileSummary;
+    readonly roomCode: string;
+    readonly expiresAtMs: number;
+    readonly nowMs?: number;
+  }): Promise<
+    | { readonly ok: true; readonly inviteId: string }
+    | { readonly ok: false; readonly code: RoomInviteErrorCode }
+  > {
+    const nowMs = params.nowMs ?? Date.now();
+    this.ensureSchema();
+
+    if (this.isDeleted()) {
+      return { ok: false, code: 'invite_unavailable' };
+    }
+
+    const mySnap = await this.getFriendProfileSnapshot();
+    if (mySnap.kind !== 'ok' || mySnap.summary.isGuest) {
+      return { ok: false, code: 'invite_unavailable' };
+    }
+
+    if (this.isBlocked(params.fromUid)) {
+      return { ok: false, code: 'invite_unavailable' };
+    }
+
+    const isFriendLocal =
+      this.ctx.storage.sql
+        .exec<{ friend_uid: string }>(
+          'SELECT friend_uid FROM friends WHERE friend_uid = ? LIMIT 1',
+          params.fromUid
+        )
+        .toArray().length > 0;
+    if (!isFriendLocal) {
+      return { ok: false, code: 'not_friends' };
+    }
+
+    if (!this.isOnline()) {
+      return { ok: false, code: 'friend_offline' };
+    }
+
+    if (await this.isBusy()) {
+      return { ok: false, code: 'friend_busy' };
+    }
+
+    this.pruneEphemeralRoomInvites(nowMs);
+
+    const inviteId = crypto.randomUUID();
+    this.pendingIncomingRoomInvites.set(inviteId, {
+      inviteId,
+      fromUid: params.fromUid,
+      roomCode: params.roomCode,
+      expiresAtMs: params.expiresAtMs,
+    });
+
+    // Alıcı belleğinde en fazla 5 aktif davet kaydı tutulur (eskisi çıkarılır)
+    while (this.pendingIncomingRoomInvites.size > 5) {
+      const oldestKey = this.pendingIncomingRoomInvites.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.pendingIncomingRoomInvites.delete(oldestKey);
+      } else {
+        break;
+      }
+    }
+
+    const fs = params.fromSummary;
+    this.broadcastToUser({
+      t: 'room_invite_received',
+      inviteId,
+      fromUid: params.fromUid,
+      nickname: fs.nickname,
+      avatarId: fs.avatarId,
+      photoUrl: fs.photoUrl,
+      frame: fs.frame,
+      roomCode: params.roomCode,
+      expiresAtMs: params.expiresAtMs,
+    });
+
+    return { ok: true, inviteId };
   }
 
   /**

@@ -227,6 +227,14 @@ export type MatchRoomServerMessage =
   | ClientOpponentPowerupMessage
   | ClientMatchedMessage;
 
+export type RoomInviteErrorCode =
+  | 'not_friends'
+  | 'friend_offline'
+  | 'friend_busy'
+  | 'room_not_active'
+  | 'invite_rate_limited'
+  | 'invite_unavailable';
+
 export type UserClientMessage =
   | { readonly t: 'presence'; readonly state: 'idle' | 'busy' }
   | {
@@ -238,6 +246,7 @@ export type UserClientMessage =
   | { readonly t: 'accept_match_request'; readonly id: string }
   | { readonly t: 'decline_match_request'; readonly id: string }
   | { readonly t: 'cancel_match_request'; readonly id: string }
+  | { readonly t: 'room_invite_send'; readonly toUid: string; readonly roomCode: string }
   | { readonly t: 'ping' };
 
 export type UserServerMessage =
@@ -279,6 +288,45 @@ export type UserServerMessage =
         | 'offline'
         | 'requests_disabled';
       readonly retryAfterSec?: number;
+    }
+  | {
+      readonly t: 'friend_request_received';
+      readonly id: string;
+      readonly fromUid: string;
+      readonly nickname: string;
+      readonly avatarId: string;
+      readonly photoUrl: string | null;
+      readonly frame: string;
+      readonly createdAtMs: number;
+    }
+  | {
+      readonly t: 'friend_request_accepted';
+      readonly uid: string;
+      readonly nickname: string;
+      readonly avatarId: string;
+      readonly photoUrl: string | null;
+      readonly frame: string;
+    }
+  | {
+      readonly t: 'room_invite_sent';
+      readonly inviteId: string;
+      readonly toUid: string;
+    }
+  | {
+      readonly t: 'room_invite_received';
+      readonly inviteId: string;
+      readonly fromUid: string;
+      readonly nickname: string;
+      readonly avatarId: string;
+      readonly photoUrl: string | null;
+      readonly frame: string;
+      readonly roomCode: string;
+      readonly expiresAtMs: number;
+    }
+  | {
+      readonly t: 'room_invite_error';
+      readonly toUid: string;
+      readonly code: RoomInviteErrorCode;
     }
   | ClientMatchedMessage
   | { readonly t: 'pong' };
@@ -439,6 +487,17 @@ export function parseUserClientMessage(
     if (data.t === 'cancel_match_request') {
       if (typeof data.id !== 'string' || !data.id.trim()) return null;
       return { t: 'cancel_match_request', id: data.id.trim() };
+    }
+
+    if (data.t === 'room_invite_send') {
+      if (typeof data.toUid !== 'string' || !data.toUid.trim()) return null;
+      const roomCode = sanitizeFriendCode(data.roomCode);
+      if (!roomCode) return null;
+      return {
+        t: 'room_invite_send',
+        toUid: data.toUid.trim(),
+        roomCode,
+      };
     }
 
     if (data.t === 'ping') {

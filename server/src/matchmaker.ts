@@ -874,6 +874,26 @@ export class Matchmaker extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Salt okunur RPC: Arkadaş odasının mevcut durumunu döndürür.
+   * Hiçbir durumu değiştirmez, silme veya alarm planlaması yapmaz.
+   */
+  async getFriendRoomStatus(code: string): Promise<{
+    readonly hostUid: string;
+    readonly status: StoredFriendRoom['status'];
+    readonly expiresAt: number;
+  } | null> {
+    const room = this.friendRooms.get(code);
+    if (!room) {
+      return null;
+    }
+    return {
+      hostUid: room.hostUid,
+      status: room.status,
+      expiresAt: room.expiresAt,
+    };
+  }
+
   async cancelFriendRoomByHost(uid: string): Promise<void> {
     let changed = false;
     for (const [code, r] of this.friendRooms.entries()) {

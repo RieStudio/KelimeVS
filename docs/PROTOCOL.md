@@ -634,6 +634,70 @@ Uygulama ön plandayken her kullanıcı kendi `UserProfile` Durable Object'ine b
 }
 ```
 
+7. **Arkadaşlık İsteği Geldi (`friend_request_received` — best-effort):**
+```json
+{
+  "t": "friend_request_received",
+  "id": "req_1",
+  "fromUid": "u1",
+  "nickname": "Ahmet",
+  "avatarId": "m1",
+  "photoUrl": null,
+  "frame": "classic",
+  "createdAtMs": 1730000000000
+}
+```
+- Yeni arkadaşlık isteği alıcının DO'suna kalıcı olarak yazıldıktan sonra yalnızca açık `/ws/user` soketlerine iletilir; çevrimdışıysa sessizce atlanır.
+
+8. **Arkadaşlık İsteği Kabul Edildi (`friend_request_accepted` — best-effort):**
+```json
+{
+  "t": "friend_request_accepted",
+  "uid": "u2",
+  "nickname": "Zeynep",
+  "avatarId": "f1",
+  "photoUrl": null,
+  "frame": "classic"
+}
+```
+- Normal kabulde isteği gönderene, karşılıklı otomatik kabulde her iki tarafa iletilir. Reddetme, engelleme ve arkadaş silme işlemlerinde olay gönderilmez (gizlilik).
+
+9. **Oda Daveti (`room_invite_send` -> `room_invite_sent` / `room_invite_received` / `room_invite_error`):**
+- İstemci -> Sunucu:
+  ```json
+  { "t": "room_invite_send", "toUid": "u2", "roomCode": "K7M9P2" }
+  ```
+- Sunucu -> Gönderen (`room_invite_sent`):
+  ```json
+  { "t": "room_invite_sent", "inviteId": "inv_1", "toUid": "u2" }
+  ```
+- Sunucu -> Alıcı (`room_invite_received`):
+  ```json
+  {
+    "t": "room_invite_received",
+    "inviteId": "inv_1",
+    "fromUid": "u1",
+    "nickname": "Ahmet",
+    "avatarId": "m1",
+    "photoUrl": null,
+    "frame": "classic",
+    "roomCode": "K7M9P2",
+    "expiresAtMs": 1730000300000
+  }
+  ```
+- Sunucu -> Gönderen (`room_invite_error`):
+  ```json
+  { "t": "room_invite_error", "toUid": "u2", "code": "not_friends" }
+  ```
+  - Hata kodları: `"not_friends"`, `"friend_offline"`, `"friend_busy"`, `"room_not_active"`, `"invite_rate_limited"`, `"invite_unavailable"` (engel, silinmiş hesap veya misafir için bilgi sızdırmayan nötr kod).
+- **Oda Daveti Kuralları:**
+  - Yalnızca karşılıklı arkadaşlar gönderebilir; `allowMatchRequests` ayarına **bağlı değildir**.
+  - Alıcı `/ws/user` üzerinde çevrimiçi (ön planda) ve `presence !== 'busy'` olmalıdır. FCM push bildirimi yoktur; çevrimdışı alıcıya `friend_offline` döner.
+  - Davetler **ephemeral** (yalnızca bellek içi) tutulur; kalıcı SQLite yazımı yapılmaz ve DO yeniden başlarsa kaybolur.
+  - Gönderen dakikada en fazla **5** davet gönderebilir; aynı alıcıya aynı oda için tekrar gönderim idempotent olarak mevcut `inviteId` ile `room_invite_sent` döner (tekrar push yapmaz).
+  - Alıcı daveti kabul etmek için mevcut `/ws/matchmaking` `join_room` mesajıyla odaya katılır; ayrı kabul mesajı yoktur.
+  - `expiresAtMs`, Matchmaker'daki aktif odanın `expiresAt` değerine eşittir (en fazla 5 dk).
+
 #### HTTP Ayar Uç Noktası: `PUT /me/settings`
 Kullanıcının maç isteklerini açıp kapatmasını sağlar (varsayılan: açık / true):
 ```http
@@ -1348,6 +1412,7 @@ Kalıcı arkadaş kodları global `FriendDirectory` Durable Object (`idFromName(
   }
   ```
   - `updated_at` değeri 1 saatten eski en fazla 10 arkadaş için karşı DO'dan özet bilgisi paralel ve hata toleranslı olarak tazelenir; karşı taraf artık arkadaş değilse veya hesap silinmişse yerel kayıt otomatik temizlenir.
+  - `created_at` değeri 1 saatten eski en fazla 10 bekleyen giden arkadaşlık isteği için karşı DO'ya salt okunur kontrol sorulur; alıcıda karşılığı kalmamış (reddedilmiş/silinmiş) kayıtlar gönderene reddetme bilgisi vermeden sessizce temizlenir (RPC hatasında korunur; alıcının 24 saatlik cooldown'ı geçerli kalır).
   - Bekleyen istekler 30 gün sonunda TTL ile temizlenir.
 
 #### Arkadaşlık İsteği Gönderme: `POST /friends/requests`
