@@ -17,8 +17,7 @@ import '../domain/match/match_events.dart';
 ///
 /// Üstte "Tur N" hapı.
 /// Ortada 104 px RoundResultIcon, başlık, neden ve skor kartı (Fredoka 52).
-/// Altta "Tur N+1 birazdan başlıyor" (beraberlikte "Yeni tur birazdan başlıyor",
-/// son turda "Maç sonucu birazdan") ve geri sayım çubuğu.
+/// Altta geri sayım çubuğu.
 class RoundEndView extends ConsumerStatefulWidget {
   const RoundEndView({super.key});
 
@@ -107,18 +106,6 @@ class _RoundEndViewState extends ConsumerState<RoundEndView>
     final roundNumber = isDraw ? decisiveRounds + 1 : math.max(1, decisiveRounds);
     final cappedRoundNumber = math.min(3, roundNumber);
 
-    // Alt metin
-    final String nextRoundSubtitle;
-    if (uiState.isFinalReveal) {
-      nextRoundSubtitle = AppStrings.matchResultStartingSoon;
-    } else if (isDraw) {
-      nextRoundSubtitle = AppStrings.newRoundStartingSoon;
-    } else {
-      final nextNum = math.min(3, cappedRoundNumber + 1);
-      nextRoundSubtitle =
-          '${AppStrings.roundPrefix}$nextNum${AppStrings.nextRoundStartingSoonSuffix}';
-    }
-
     // Geri sayım çubuğu süresi
     final totalMs = uiState.roundTransitionTotalMs;
     final remainingMs = uiState.roundTransitionRemainingMs;
@@ -136,12 +123,16 @@ class _RoundEndViewState extends ConsumerState<RoundEndView>
       width: double.infinity,
       height: double.infinity,
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppDimens.screenPaddingHorizontal,
-            vertical: AppDimens.space12,
-          ),
-          child: Column(
+        child: CustomScrollView(
+          slivers: [
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDimens.screenPaddingHorizontal,
+                  vertical: AppDimens.space12,
+                ),
+                child: Column(
             children: [
               // 1. Üst "Tur N" Hapı
               Center(
@@ -325,20 +316,7 @@ class _RoundEndViewState extends ConsumerState<RoundEndView>
                 const Spacer(flex: 4),
               ],
 
-              // 6. Alttaki Subtitle Metni
-              Text(
-                nextRoundSubtitle,
-                style: AppTextStyles.secondaryText.copyWith(
-                  color: AppColors.ink,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-                textAlign: TextAlign.center,
-              ),
-
-              const SizedBox(height: AppDimens.space10),
-
-              // 7. Geri Sayım Çubuğu (controller'dan gelen kalan süreye bağlı)
+              // 6. Geri Sayım Çubuğu (controller'dan gelen kalan süreye bağlı)
               Semantics(
                 label: AppStrings.timeLeftLabel,
                 value: '$remainingMs ms',
@@ -354,6 +332,9 @@ class _RoundEndViewState extends ConsumerState<RoundEndView>
               const SizedBox(height: AppDimens.space8),
             ],
           ),
+              ),
+            ),
+          ],
         ),
       ),
     );

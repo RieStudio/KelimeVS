@@ -131,8 +131,9 @@ void main() {
     expect(find.text('0'), findsOneWidget);
     expect(find.text('–'), findsOneWidget);
 
-    // Alt metin: Tur 2 birazdan başlıyor
-    expect(find.text('${AppStrings.roundPrefix}2${AppStrings.nextRoundStartingSoonSuffix}'), findsOneWidget);
+    // Alt metin kaldırıldı; süre çubuğu görünür kalır
+    expect(find.textContaining('birazdan'), findsNothing);
+    expect(find.byKey(const ValueKey('round_end_progress_bar')), findsOneWidget);
   });
 
   testWidgets('2. Tur kaybedildiğinde (lose): kırmızımsı daire, çarpı ikonu, "Turu kaybettin", neden ve skor doğru', (tester) async {
@@ -168,11 +169,12 @@ void main() {
     expect(find.text(AppStrings.roundLostTitle), findsOneWidget);
     expect(find.text(AppStrings.reasonMyTimeout), findsOneWidget);
 
-    // Alt metin: Tur 3 birazdan başlıyor
-    expect(find.text('${AppStrings.roundPrefix}3${AppStrings.nextRoundStartingSoonSuffix}'), findsOneWidget);
+    // Alt metin kaldırıldı; süre çubuğu görünür kalır
+    expect(find.textContaining('birazdan'), findsNothing);
+    expect(find.byKey(const ValueKey('round_end_progress_bar')), findsOneWidget);
   });
 
-  testWidgets('3. Tur berabere bittiğinde (draw): mint daire, eşit ikonu, "Tur berabere", neden ve alt metin doğru', (tester) async {
+  testWidgets('3. Tur berabere bittiğinde (draw): mint daire, eşit ikonu, "Tur berabere", neden doğru ve alt metin yok', (tester) async {
     final matchState = createMatchState(
       decisiveRounds: 1,
       scores: {'me': 1, 'bot': 0},
@@ -205,11 +207,12 @@ void main() {
     expect(find.text(AppStrings.roundDrawTitle), findsOneWidget);
     expect(find.text(AppStrings.reasonExhausted), findsOneWidget);
 
-    // Alt metin: "Yeni tur birazdan başlıyor"
-    expect(find.text(AppStrings.newRoundStartingSoon), findsOneWidget);
+    // Alt metin kaldırıldı; süre çubuğu görünür kalır
+    expect(find.textContaining('birazdan'), findsNothing);
+    expect(find.byKey(const ValueKey('round_end_progress_bar')), findsOneWidget);
   });
 
-  testWidgets('4. Final reveal (isFinalReveal = true) durumunda "Maç sonucu birazdan" yazar', (tester) async {
+  testWidgets('4. Final reveal (isFinalReveal = true) durumunda da "birazdan" yazısı bulunmaz, süre çubuğu görünür', (tester) async {
     final matchState = createMatchState(
       decisiveRounds: 3,
       scores: {'me': 2, 'bot': 1},
@@ -232,8 +235,9 @@ void main() {
     // Üst hap: Tur 3
     expect(find.text(AppStrings.round(3)), findsOneWidget);
 
-    // Alt metin: Maç sonucu birazdan
-    expect(find.text(AppStrings.matchResultStartingSoon), findsOneWidget);
+    // Alt metin kaldırıldı; süre çubuğu görünür kalır
+    expect(find.textContaining('birazdan'), findsNothing);
+    expect(find.byKey(const ValueKey('round_end_progress_bar')), findsOneWidget);
   });
 
   testWidgets('5. Geri sayım çubuğu ilerleme oranı controller kalan süresine göre ayarlanır', (tester) async {
@@ -583,5 +587,37 @@ void main() {
     expect(mFinder, findsOneWidget);
     final renderParagraph = tester.renderObject<RenderParagraph>(mFinder);
     expect(renderParagraph.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('17. 320 ve 390 dp genişliklerde süre çubuğu görünür, alt yazı bulunmaz ve overflow oluşmaz', (tester) async {
+    for (final width in const [320.0, 390.0]) {
+      tester.view.physicalSize = Size(width, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final matchState = createMatchState(
+        decisiveRounds: 1,
+        scores: {'me': 1, 'bot': 0},
+        winnerId: 'me',
+        reason: RoundEndReason.timeout,
+      );
+      final uiState = MatchUiState(
+        matchState: matchState,
+        opponentName: 'Ahmet',
+        nextQuestionText: 'Kısa bir soru metni',
+        roundTransitionTotalMs: 3000,
+        roundTransitionRemainingMs: 1800,
+      );
+      final controller = FakeMatchController(uiState);
+      await tester.pumpWidget(_buildTestApp(controller));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('birazdan'), findsNothing);
+      expect(find.byKey(const ValueKey('round_end_progress_bar')), findsOneWidget);
+    }
   });
 }

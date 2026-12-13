@@ -34,9 +34,6 @@ abstract final class AppStrings {
   static const String reasonMyTimeout = 'Süren doldu';
   static const String reasonExhausted = 'Tüm cevaplar söylendi';
   static const String reasonRoundLimitReached = 'Tur sınırına ulaşıldı';
-  static const String nextRoundStartingSoonSuffix = ' birazdan başlıyor';
-  static const String newRoundStartingSoon = 'Yeni tur birazdan başlıyor';
-  static const String matchResultStartingSoon = 'Maç sonucu birazdan';
   static const String opponentLeftMatch = 'Rakip maçtan ayrıldı';
   static const String youLeftMatch = 'Maçı terk ettin';
   static const String coinSuffix = ' jeton';
