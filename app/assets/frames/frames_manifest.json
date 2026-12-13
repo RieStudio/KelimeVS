@@ -43,5 +43,45 @@
     "id": "nazar",
     "file": "frame_nazar.png",
     "innerRatio": 0.8
+  },
+  {
+    "id": "wood",
+    "file": "frame_wood.png",
+    "innerRatio": 0.801
+  },
+  {
+    "id": "rope",
+    "file": "frame_rope.png",
+    "innerRatio": 0.777
+  },
+  {
+    "id": "iznik",
+    "file": "frame_iznik.png",
+    "innerRatio": 0.797
+  },
+  {
+    "id": "amethyst",
+    "file": "frame_amethyst.png",
+    "innerRatio": 0.801
+  },
+  {
+    "id": "celestial",
+    "file": "frame_celestial.png",
+    "innerRatio": 0.762
+  },
+  {
+    "id": "flame",
+    "file": "frame_flame.png",
+    "innerRatio": 0.711
+  },
+  {
+    "id": "cyber",
+    "file": "frame_cyber.png",
+    "innerRatio": 0.766
+  },
+  {
+    "id": "laurel",
+    "file": "frame_laurel.png",
+    "innerRatio": 0.715
   }
 ]

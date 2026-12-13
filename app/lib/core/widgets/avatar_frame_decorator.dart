@@ -11,7 +11,15 @@ enum AvatarFrameType {
   sakura,
   ice,
   gear,
-  nazar;
+  nazar,
+  wood,
+  rope,
+  iznik,
+  amethyst,
+  celestial,
+  flame,
+  cyber,
+  laurel;
 
   bool get isVisual => this != AvatarFrameType.classic;
   bool get isProcedural => this == AvatarFrameType.classic;
@@ -37,6 +45,22 @@ enum AvatarFrameType {
         return AvatarFrameType.gear;
       case 'nazar':
         return AvatarFrameType.nazar;
+      case 'wood':
+        return AvatarFrameType.wood;
+      case 'rope':
+        return AvatarFrameType.rope;
+      case 'iznik':
+        return AvatarFrameType.iznik;
+      case 'amethyst':
+        return AvatarFrameType.amethyst;
+      case 'celestial':
+        return AvatarFrameType.celestial;
+      case 'flame':
+        return AvatarFrameType.flame;
+      case 'cyber':
+        return AvatarFrameType.cyber;
+      case 'laurel':
+        return AvatarFrameType.laurel;
       case 'classic':
       default:
         return AvatarFrameType.classic;

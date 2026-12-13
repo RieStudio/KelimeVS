@@ -2,6 +2,7 @@ export type FrameKind = 'procedural' | 'visual';
 export type FrameTier = 'basic' | 'medium' | 'premium';
 
 export const DEFAULT_VISUAL_FRAMES_MIN_BUILD = 11;
+export const DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD = 23;
 export const DEFAULT_RETIRED_FRAMES_BUILD = 11;
 
 export interface FrameCatalogItem {
@@ -35,13 +36,33 @@ export const FRAME_CATALOG: readonly FrameCatalogItem[] = [
   { id: 'neon', name: 'Neon', cost: 300, description: 'Göz alıcı elektrik neonu', order: 6, kind: 'procedural', retiredFromBuild: DEFAULT_RETIRED_FRAMES_BUILD },
   { id: 'rainbow', name: 'Gökkuşağı', cost: 500, description: 'Büyüleyici renk tayfı', order: 7, kind: 'procedural', retiredFromBuild: DEFAULT_RETIRED_FRAMES_BUILD },
   { id: 'diamond', name: 'Elmas', cost: 800, description: 'Eşsiz kristal elmas ışıltısı', order: 8, kind: 'procedural', retiredFromBuild: DEFAULT_RETIRED_FRAMES_BUILD },
-  // Görsel (PNG) Çerçeveler (minClientBuild: 11)
+  // Görsel (PNG) Çerçeveler — Basic (150 -> 550)
+  {
+    id: 'wood',
+    name: 'Ahşap',
+    cost: 150,
+    description: 'Sıcak meşe dokulu ve pirinç perçinli çerçeve',
+    order: 9,
+    kind: 'visual',
+    tier: 'basic',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'rope',
+    name: 'Denizci Halatı',
+    cost: 220,
+    description: 'Örgülü halat dokulu ve çapa rozetli çerçeve',
+    order: 10,
+    kind: 'visual',
+    tier: 'basic',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
   {
     id: 'gear',
     name: 'Dişli',
-    cost: 150,
+    cost: 300,
     description: 'Mekanik hassasiyetli dişli çerçeve',
-    order: 9,
+    order: 11,
     kind: 'visual',
     tier: 'basic',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
@@ -49,9 +70,9 @@ export const FRAME_CATALOG: readonly FrameCatalogItem[] = [
   {
     id: 'bronze_engraved',
     name: 'Bronz Oyma',
-    cost: 300,
+    cost: 420,
     description: 'Özel oyma bronz sanatsal çerçeve',
-    order: 10,
+    order: 12,
     kind: 'visual',
     tier: 'basic',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
@@ -59,59 +80,91 @@ export const FRAME_CATALOG: readonly FrameCatalogItem[] = [
   {
     id: 'silver_engraved',
     name: 'Gümüş Oyma',
-    cost: 500,
+    cost: 550,
     description: 'Zarif gümüş oyma görsel çerçeve',
-    order: 11,
+    order: 13,
     kind: 'visual',
     tier: 'basic',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
   },
+  // Görsel (PNG) Çerçeveler — Medium (750 -> 2400)
   {
     id: 'ice',
     name: 'Buz',
     cost: 750,
     description: 'Soğuk ve keskin kristal buz çerçevesi',
-    order: 12,
-    kind: 'visual',
-    tier: 'medium',
-    minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
-  },
-  {
-    id: 'emerald',
-    name: 'Zümrüt',
-    cost: 1100,
-    description: 'Zarif zümrüt ışıltılı görsel çerçeve',
-    order: 13,
-    kind: 'visual',
-    tier: 'medium',
-    minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
-  },
-  {
-    id: 'nazar',
-    name: 'Nazar Boncuğu',
-    cost: 1600,
-    description: 'Geleneksel koruyucu nazar boncuğu çerçevesi',
     order: 14,
     kind: 'visual',
     tier: 'medium',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
   },
   {
-    id: 'gold_leaf',
-    name: 'Altın Yaprak',
-    cost: 2200,
-    description: 'Görkemli altın yaprak süslemeli çerçeve',
+    id: 'iznik',
+    name: 'İznik Çini',
+    cost: 950,
+    description: 'Kobalt ve turkuaz sırlı geleneksel çini çerçeve',
     order: 15,
+    kind: 'visual',
+    tier: 'medium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'emerald',
+    name: 'Zümrüt',
+    cost: 1200,
+    description: 'Zarif zümrüt ışıltılı görsel çerçeve',
+    order: 16,
     kind: 'visual',
     tier: 'medium',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
   },
   {
+    id: 'amethyst',
+    name: 'Ametist',
+    cost: 1500,
+    description: 'Kesim ametist taşlı mor kristal çerçeve',
+    order: 17,
+    kind: 'visual',
+    tier: 'medium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'nazar',
+    name: 'Nazar Boncuğu',
+    cost: 1800,
+    description: 'Geleneksel koruyucu nazar boncuğu çerçevesi',
+    order: 18,
+    kind: 'visual',
+    tier: 'medium',
+    minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'celestial',
+    name: 'Gece',
+    cost: 2100,
+    description: 'Hilal, yıldız ve takımyıldız işlemeli gece çerçevesi',
+    order: 19,
+    kind: 'visual',
+    tier: 'medium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'gold_leaf',
+    name: 'Altın Yaprak',
+    cost: 2400,
+    description: 'Görkemli altın yaprak süslemeli çerçeve',
+    order: 20,
+    kind: 'visual',
+    tier: 'medium',
+    minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
+  },
+  // Görsel (PNG) Çerçeveler — Premium (3000 -> 6500)
+  {
     id: 'sakura',
     name: 'Kiraz Çiçeği',
     cost: 3000,
     description: 'Bahar esintili zarif sakura çerçevesi',
-    order: 16,
+    order: 21,
     kind: 'visual',
     tier: 'premium',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
@@ -119,12 +172,42 @@ export const FRAME_CATALOG: readonly FrameCatalogItem[] = [
   {
     id: 'vine',
     name: 'Sarmaşık',
-    cost: 4000,
+    cost: 3600,
     description: 'Doğal sarmaşık işlemeli prestijli çerçeve',
-    order: 17,
+    order: 22,
     kind: 'visual',
     tier: 'premium',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'flame',
+    name: 'Alev',
+    cost: 4400,
+    description: 'Obsidyen halkalı ve yükselen alevli kor çerçevesi',
+    order: 23,
+    kind: 'visual',
+    tier: 'premium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'cyber',
+    name: 'Siber',
+    cost: 5200,
+    description: 'Neon devre hatlı fütüristik zırhlı çerçeve',
+    order: 24,
+    kind: 'visual',
+    tier: 'premium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'laurel',
+    name: 'Şampiyon Defnesi',
+    cost: 6500,
+    description: 'Altın defne çelengi ve kraliyet taçlı prestij çerçevesi',
+    order: 25,
+    kind: 'visual',
+    tier: 'premium',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
   },
 ];
 
@@ -142,7 +225,9 @@ export function getMinClientBuildForFrame(
 ): number {
   if (item.kind === 'visual' && env?.VISUAL_FRAMES_MIN_BUILD) {
     const parsed = parseInt(env.VISUAL_FRAMES_MIN_BUILD, 10);
-    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return Math.max(parsed, item.minClientBuild ?? 0);
+    }
   }
   return item.minClientBuild ?? 0;
 }

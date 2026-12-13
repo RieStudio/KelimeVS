@@ -697,8 +697,8 @@ describe('UserProfile Durable Object - SQLite & Ekonomi Kuralları', () => {
         uid,
       });
 
-      // 6) store_purchase ('gear' = -150 -> 54)
-      await profileDO.purchaseItem('gear', uid, 12);
+      // 6) store_purchase ('wood' = -150 -> 54)
+      await profileDO.purchaseItem('wood', uid, 23);
 
       // 7) energy_purchase ('one': -30 coins -> 24, +1 energy -> 6)
       await profileDO.spendEnergy({ matchId: 'm_energy_2', uid, nowMs: t0 + 31_000 }); // 8 -> 7

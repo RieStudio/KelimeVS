@@ -85,6 +85,54 @@ abstract final class VisualFrameRegistry {
       innerRatio: 0.8,
       fileName: 'frame_nazar.png',
     ),
+    'wood': VisualFrameDefinition(
+      id: 'wood',
+      assetPath: 'assets/frames/frame_wood.png',
+      innerRatio: 0.801,
+      fileName: 'frame_wood.png',
+    ),
+    'rope': VisualFrameDefinition(
+      id: 'rope',
+      assetPath: 'assets/frames/frame_rope.png',
+      innerRatio: 0.777,
+      fileName: 'frame_rope.png',
+    ),
+    'iznik': VisualFrameDefinition(
+      id: 'iznik',
+      assetPath: 'assets/frames/frame_iznik.png',
+      innerRatio: 0.797,
+      fileName: 'frame_iznik.png',
+    ),
+    'amethyst': VisualFrameDefinition(
+      id: 'amethyst',
+      assetPath: 'assets/frames/frame_amethyst.png',
+      innerRatio: 0.801,
+      fileName: 'frame_amethyst.png',
+    ),
+    'celestial': VisualFrameDefinition(
+      id: 'celestial',
+      assetPath: 'assets/frames/frame_celestial.png',
+      innerRatio: 0.762,
+      fileName: 'frame_celestial.png',
+    ),
+    'flame': VisualFrameDefinition(
+      id: 'flame',
+      assetPath: 'assets/frames/frame_flame.png',
+      innerRatio: 0.711,
+      fileName: 'frame_flame.png',
+    ),
+    'cyber': VisualFrameDefinition(
+      id: 'cyber',
+      assetPath: 'assets/frames/frame_cyber.png',
+      innerRatio: 0.766,
+      fileName: 'frame_cyber.png',
+    ),
+    'laurel': VisualFrameDefinition(
+      id: 'laurel',
+      assetPath: 'assets/frames/frame_laurel.png',
+      innerRatio: 0.715,
+      fileName: 'frame_laurel.png',
+    ),
   };
 
   static VisualFrameDefinition? getDefinition(String? frameId) {

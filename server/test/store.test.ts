@@ -583,48 +583,48 @@ describe('Store & Avatar Frames - Server Tests', () => {
         const res = await worker.fetch(req, env);
         expect(res.status).toBe(200);
         const data = (await res.json()) as any;
-        expect(data.items.length).toBe(10);
+        expect(data.items.length).toBe(Number(build) >= 23 ? 18 : 10);
 
         // Yeni görsel çerçeveleri doğrula
         const vine = data.items.find((i: any) => i.id === 'vine');
         expect(vine).toBeDefined();
         expect(vine.name).toBe('Sarmaşık');
-        expect(vine.cost).toBe(4000);
+        expect(vine.cost).toBe(3600);
         expect(vine.kind).toBe('visual');
         expect(vine.tier).toBe('premium');
-        expect(vine.order).toBe(17);
+        expect(vine.order).toBe(22);
 
         const goldLeaf = data.items.find((i: any) => i.id === 'gold_leaf');
         expect(goldLeaf).toBeDefined();
         expect(goldLeaf.name).toBe('Altın Yaprak');
-        expect(goldLeaf.cost).toBe(2200);
+        expect(goldLeaf.cost).toBe(2400);
         expect(goldLeaf.kind).toBe('visual');
         expect(goldLeaf.tier).toBe('medium');
-        expect(goldLeaf.order).toBe(15);
+        expect(goldLeaf.order).toBe(20);
 
         const silver = data.items.find((i: any) => i.id === 'silver_engraved');
         expect(silver).toBeDefined();
         expect(silver.name).toBe('Gümüş Oyma');
-        expect(silver.cost).toBe(500);
+        expect(silver.cost).toBe(550);
         expect(silver.kind).toBe('visual');
         expect(silver.tier).toBe('basic');
-        expect(silver.order).toBe(11);
+        expect(silver.order).toBe(13);
 
         const bronze = data.items.find((i: any) => i.id === 'bronze_engraved');
         expect(bronze).toBeDefined();
         expect(bronze.name).toBe('Bronz Oyma');
-        expect(bronze.cost).toBe(300);
+        expect(bronze.cost).toBe(420);
         expect(bronze.kind).toBe('visual');
         expect(bronze.tier).toBe('basic');
-        expect(bronze.order).toBe(10);
+        expect(bronze.order).toBe(12);
 
         const emerald = data.items.find((i: any) => i.id === 'emerald');
         expect(emerald).toBeDefined();
         expect(emerald.name).toBe('Zümrüt');
-        expect(emerald.cost).toBe(1100);
+        expect(emerald.cost).toBe(1200);
         expect(emerald.kind).toBe('visual');
         expect(emerald.tier).toBe('medium');
-        expect(emerald.order).toBe(13);
+        expect(emerald.order).toBe(16);
 
         const sakura = data.items.find((i: any) => i.id === 'sakura');
         expect(sakura).toBeDefined();
@@ -632,7 +632,7 @@ describe('Store & Avatar Frames - Server Tests', () => {
         expect(sakura.cost).toBe(3000);
         expect(sakura.kind).toBe('visual');
         expect(sakura.tier).toBe('premium');
-        expect(sakura.order).toBe(16);
+        expect(sakura.order).toBe(21);
       }
     });
 
@@ -686,7 +686,7 @@ describe('Store & Avatar Frames - Server Tests', () => {
       const uid = 'user_modern_buyer';
       await profile.adminGrant({ uid, coins: 500 }); // 1000 + 500 = 1500
 
-      // 1. bronze_engraved (300 jeton) satın al
+      // 1. bronze_engraved (420 jeton) satın al
       const reqBuy = new Request('http://127.0.0.1/store/purchase', {
         method: 'POST',
         headers: {
@@ -702,7 +702,7 @@ describe('Store & Avatar Frames - Server Tests', () => {
       const dataBuy = (await resBuy.json()) as any;
       expect(dataBuy.success).toBe(true);
       expect(dataBuy.itemId).toBe('bronze_engraved');
-      expect(dataBuy.coins).toBe(1200); // 1500 - 300 = 1200
+      expect(dataBuy.coins).toBe(1080); // 1500 - 420 = 1080
 
       // 2. PUT /me/frame ile kuşan
       const reqEquip = new Request('http://127.0.0.1/me/frame', {
@@ -1160,24 +1160,59 @@ describe('Store & Avatar Frames - Server Tests', () => {
       const paidItems = (data.items as any[]).filter((i) => i.id !== 'classic');
       expect(paidItems.length).toBe(9);
       expect(paidItems.map((i) => [i.order, i.id, i.cost, i.tier])).toEqual([
-        [9, 'gear', 150, 'basic'],
-        [10, 'bronze_engraved', 300, 'basic'],
-        [11, 'silver_engraved', 500, 'basic'],
-        [12, 'ice', 750, 'medium'],
-        [13, 'emerald', 1100, 'medium'],
-        [14, 'nazar', 1600, 'medium'],
-        [15, 'gold_leaf', 2200, 'medium'],
-        [16, 'sakura', 3000, 'premium'],
-        [17, 'vine', 4000, 'premium'],
+        [11, 'gear', 300, 'basic'],
+        [12, 'bronze_engraved', 420, 'basic'],
+        [13, 'silver_engraved', 550, 'basic'],
+        [14, 'ice', 750, 'medium'],
+        [16, 'emerald', 1200, 'medium'],
+        [18, 'nazar', 1800, 'medium'],
+        [20, 'gold_leaf', 2400, 'medium'],
+        [21, 'sakura', 3000, 'premium'],
+        [22, 'vine', 3600, 'premium'],
       ]);
       const total = paidItems.reduce((sum, i) => sum + i.cost, 0);
-      expect(total).toBe(13600);
+      expect(total).toBe(14020);
+
+      // Build 23 ile tüm 17 görsel çerçeve (toplam 35.040 jeton) sırayla döner
+      const req23 = new Request('http://127.0.0.1/store', {
+        method: 'GET',
+        headers: {
+          Authorization: 'Bearer dev:u_ladder_check',
+          'X-App-Build': '23',
+        },
+      });
+      const res23 = await worker.fetch(req23, env);
+      expect(res23.status).toBe(200);
+      const data23 = (await res23.json()) as any;
+      const paid23 = (data23.items as any[]).filter((i) => i.id !== 'classic');
+      expect(paid23.length).toBe(17);
+      expect(paid23.map((i) => [i.order, i.id, i.cost, i.tier])).toEqual([
+        [9, 'wood', 150, 'basic'],
+        [10, 'rope', 220, 'basic'],
+        [11, 'gear', 300, 'basic'],
+        [12, 'bronze_engraved', 420, 'basic'],
+        [13, 'silver_engraved', 550, 'basic'],
+        [14, 'ice', 750, 'medium'],
+        [15, 'iznik', 950, 'medium'],
+        [16, 'emerald', 1200, 'medium'],
+        [17, 'amethyst', 1500, 'medium'],
+        [18, 'nazar', 1800, 'medium'],
+        [19, 'celestial', 2100, 'medium'],
+        [20, 'gold_leaf', 2400, 'medium'],
+        [21, 'sakura', 3000, 'premium'],
+        [22, 'vine', 3600, 'premium'],
+        [23, 'flame', 4400, 'premium'],
+        [24, 'cyber', 5200, 'premium'],
+        [25, 'laurel', 6500, 'premium'],
+      ]);
+      const total23 = paid23.reduce((sum, i) => sum + i.cost, 0);
+      expect(total23).toBe(35040);
     });
 
     it('2. Yeni fiyatlarla yetersiz bakiye 402 döner, yeterli bakiyede doğru düşer, ledger store_purchase yazar ve tekrar alım already_owned döner', async () => {
       const { env, profile } = setupServer();
       const uid = 'u_new_ladder_buyer';
-      // Başlangıç 1000 jeton; 'emerald' yeni fiyatı 1100 -> yetersiz bakiye 402
+      // Başlangıç 1000 jeton; 'emerald' yeni fiyatı 1200 -> yetersiz bakiye 402
       const reqFail = new Request('http://127.0.0.1/store/purchase', {
         method: 'POST',
         headers: {
@@ -1192,8 +1227,8 @@ describe('Store & Avatar Frames - Server Tests', () => {
       const failBody = (await resFail.json()) as any;
       expect(failBody.error).toBe('not_enough_coins');
 
-      // 200 jeton daha ver -> 1200 jeton; 'emerald' (1100) satın al -> 100 kalır
-      await profile.adminGrant({ uid, coins: 200 });
+      // 300 jeton daha ver -> 1300 jeton; 'emerald' (1200) satın al -> 100 kalır
+      await profile.adminGrant({ uid, coins: 300 });
       const reqOk = new Request('http://127.0.0.1/store/purchase', {
         method: 'POST',
         headers: {
@@ -1208,14 +1243,14 @@ describe('Store & Avatar Frames - Server Tests', () => {
       const okBody = (await resOk.json()) as any;
       expect(okBody.coins).toBe(100);
 
-      // Ledger satırı yeni tutarla (-1100) yazılmış olmalı
+      // Ledger satırı yeni tutarla (-1200) yazılmış olmalı
       const ledger = await profile.getEconomyLedger({ limit: 10 });
       const purchaseEntry = ledger.entries.find(
         (e: { reason: string; refId: string | null }) =>
           e.reason === 'store_purchase' && e.refId === 'emerald'
       );
       expect(purchaseEntry).toBeDefined();
-      expect(purchaseEntry?.delta).toBe(-1100);
+      expect(purchaseEntry?.delta).toBe(-1200);
       expect(purchaseEntry?.balanceAfter).toBe(100);
 
       // Mevcut sahip aynı çerçeveyi tekrar alamaz (already_owned)
