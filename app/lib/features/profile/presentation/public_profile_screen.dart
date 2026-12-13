@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/icons/app_icons.dart';
@@ -772,7 +773,11 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
                   ),
                   onTap: () {
                     Navigator.of(dialogContext).pop();
-                    _submitReport(context, code);
+                    if (code == 'other') {
+                      _showOtherReportDetailsDialog(context);
+                    } else {
+                      _submitReport(context, code);
+                    }
                   },
                 ),
             ],
@@ -788,18 +793,36 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
     );
   }
 
-  Future<void> _submitReport(BuildContext context, String reason) async {
-    if (!ensureNetworkConnected(context, ref)) return;
+  void _showOtherReportDetailsDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _ReportOtherDetailsDialog(
+        onSubmit: (details) => _submitReport(context, 'other', details: details),
+      ),
+    );
+  }
+
+  Future<bool> _submitReport(
+    BuildContext context,
+    String reason, {
+    String? details,
+  }) async {
+    if (!ensureNetworkConnected(context, ref)) return false;
     String message;
+    var succeeded = false;
     try {
-      await ref.read(publicProfileServiceProvider).reportUser(widget.uid, reason);
+      await ref
+          .read(publicProfileServiceProvider)
+          .reportUser(widget.uid, reason, details: details);
       message = AppStrings.reportSuccess;
+      succeeded = true;
     } on PublicProfileException catch (e) {
       message = e.message;
     } catch (_) {
       message = AppStrings.networkError;
     }
-    if (!context.mounted) return;
+    if (!context.mounted) return succeeded;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -813,6 +836,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
         backgroundColor: AppColors.ink,
       ),
     );
+    return succeeded;
   }
 
   @override
@@ -1200,6 +1224,218 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+const int kReportDetailsMinLength = 3;
+const int kReportDetailsMaxLength = 300;
+
+/// Sunucu (`Array.from(text).length`) ile birebir uyumlu Unicode code point
+/// (`runes.length`) uzunluk sınırlayıcı.
+class UnicodeCodePointLengthLimitingFormatter extends TextInputFormatter {
+  final int maxCodePoints;
+
+  const UnicodeCodePointLengthLimitingFormatter(this.maxCodePoints);
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.runes.length <= maxCodePoints) {
+      return newValue;
+    }
+    final truncated = String.fromCharCodes(
+      newValue.text.runes.take(maxCodePoints),
+    );
+    int safeOffset(int offset) {
+      final clamped = offset.clamp(0, truncated.length);
+      if (clamped > 0 && clamped < truncated.length) {
+        final unit = truncated.codeUnitAt(clamped);
+        if (unit >= 0xDC00 && unit <= 0xDFFF) {
+          return clamped - 1;
+        }
+      }
+      return clamped;
+    }
+
+    return TextEditingValue(
+      text: truncated,
+      selection: TextSelection(
+        baseOffset: safeOffset(newValue.selection.baseOffset),
+        extentOffset: safeOffset(newValue.selection.extentOffset),
+      ),
+      composing: TextRange.empty,
+    );
+  }
+}
+
+class _ReportOtherDetailsDialog extends StatefulWidget {
+  final Future<bool> Function(String details) onSubmit;
+
+  const _ReportOtherDetailsDialog({required this.onSubmit});
+
+  @override
+  State<_ReportOtherDetailsDialog> createState() =>
+      _ReportOtherDetailsDialogState();
+}
+
+class _ReportOtherDetailsDialogState extends State<_ReportOtherDetailsDialog> {
+  final TextEditingController _controller = TextEditingController();
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onTextChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
+    final trimmed = _controller.text.trim();
+    final trimmedCodePoints = trimmed.runes.length;
+    if (trimmedCodePoints < kReportDetailsMinLength ||
+        trimmedCodePoints > kReportDetailsMaxLength) {
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    final succeeded = await widget.onSubmit(trimmed);
+    if (!mounted) return;
+    if (succeeded) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _isSubmitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawCodePoints = _controller.text.runes.length;
+    final trimmedCodePoints = _controller.text.trim().runes.length;
+    final canSubmit = !_isSubmitting &&
+        trimmedCodePoints >= kReportDetailsMinLength &&
+        trimmedCodePoints <= kReportDetailsMaxLength;
+
+    final inputBorder = OutlineInputBorder(
+      borderRadius: AppDimens.borderRadiusInput,
+      borderSide: const BorderSide(
+        color: AppColors.ink,
+        width: AppDimens.borderThin,
+      ),
+    );
+
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: AlertDialog(
+        key: const Key('public_profile_report_other_dialog'),
+        backgroundColor: AppColors.card,
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.space16,
+          vertical: AppDimens.space16,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: AppDimens.borderRadiusDialog,
+          side: const BorderSide(
+            color: AppColors.ink,
+            width: AppDimens.borderThick,
+          ),
+        ),
+        title: const Text(
+          AppStrings.reportOtherDialogTitle,
+          style: AppTextStyles.cardTitle,
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('report_other_details_field'),
+                controller: _controller,
+                autofocus: true,
+                enabled: !_isSubmitting,
+                minLines: 3,
+                maxLines: 5,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                inputFormatters: const [
+                  UnicodeCodePointLengthLimitingFormatter(
+                    kReportDetailsMaxLength,
+                  ),
+                ],
+                style: AppTextStyles.bodyText,
+                decoration: InputDecoration(
+                  hintText: AppStrings.reportOtherDetailsHint,
+                  hintStyle: AppTextStyles.secondaryText,
+                  filled: true,
+                  fillColor: AppColors.surface,
+                  contentPadding: const EdgeInsets.all(AppDimens.space12),
+                  border: inputBorder,
+                  enabledBorder: inputBorder,
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: AppDimens.borderRadiusInput,
+                    borderSide: const BorderSide(
+                      color: AppColors.primary,
+                      width: AppDimens.borderThick,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppDimens.space8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  AppStrings.reportOtherCounter(
+                    rawCodePoints,
+                    kReportDetailsMaxLength,
+                  ),
+                  key: const Key('report_other_details_counter'),
+                  style: AppTextStyles.secondaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: SecondaryButton(
+                  key: const Key('report_other_cancel_button'),
+                  text: AppStrings.cancel,
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                ),
+              ),
+              const SizedBox(width: AppDimens.space10),
+              Expanded(
+                child: PrimaryButton(
+                  key: const Key('report_other_submit_button'),
+                  text: AppStrings.send,
+                  height: AppDimens.secondaryButtonHeight,
+                  onPressed: canSubmit ? _handleSubmit : null,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

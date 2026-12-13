@@ -20,6 +20,7 @@ class FakeHttpClient implements HttpClient {
   int statusCode;
   String responseBody;
   bool shouldThrow;
+  String? lastRequestBody;
 
   FakeHttpClient({
     this.statusCode = 200,
@@ -45,6 +46,7 @@ class FakeHttpClient implements HttpClient {
     return FakeHttpClientRequest(
       statusCode: statusCode,
       responseBody: responseBody,
+      onBody: (body) => lastRequestBody = body,
     );
   }
 
@@ -67,17 +69,35 @@ class FakeHttpClient implements HttpClient {
 class FakeHttpClientRequest implements HttpClientRequest {
   final int statusCode;
   final String responseBody;
+  final void Function(String body)? onBody;
+  final List<int> _buffer = [];
 
-  FakeHttpClientRequest({required this.statusCode, required this.responseBody});
+  FakeHttpClientRequest({
+    required this.statusCode,
+    required this.responseBody,
+    this.onBody,
+  });
 
   @override
   final HttpHeaders headers = FakeHttpHeaders();
 
   @override
-  void add(List<int> data) {}
+  void add(List<int> data) {
+    _buffer.addAll(data);
+  }
+
+  @override
+  void write(Object? object) {
+    if (object != null) {
+      _buffer.addAll(utf8.encode(object.toString()));
+    }
+  }
 
   @override
   Future<HttpClientResponse> close() async {
+    if (_buffer.isNotEmpty) {
+      onBody?.call(utf8.decode(_buffer));
+    }
     return FakeHttpClientResponse(statusCode: statusCode, body: responseBody);
   }
 
@@ -478,6 +498,69 @@ void main() {
                   PublicProfileErrorKind.cannotReportSelf)
               .having((e) => e.message, 'message',
                   AppStrings.profileCannotReportSelf),
+        ),
+      );
+    });
+
+    test('reason=other ve details verildiğinde gövdeye details eklenir',
+        () async {
+      final fake = FakeHttpClient(
+        statusCode: 200,
+        responseBody: jsonEncode({'ok': true}),
+      );
+      final client = HttpPublicProfileApiClient(
+        authTokenProvider: const FakeAuthTokenProvider(),
+        clientFactory: () => fake,
+      );
+
+      await client.reportUser('user_bad', 'other', details: 'Özel açıklama');
+      final sent = jsonDecode(fake.lastRequestBody!) as Map<String, dynamic>;
+      expect(sent, {'reason': 'other', 'details': 'Özel açıklama'});
+    });
+
+    test('reason!=other olduğunda details verilse bile gövdeye eklenmez',
+        () async {
+      for (final reason in [
+        'inappropriate_nickname',
+        'cheating',
+        'profile_photo',
+      ]) {
+        final fake = FakeHttpClient(
+          statusCode: 200,
+          responseBody: jsonEncode({'ok': true}),
+        );
+        final client = HttpPublicProfileApiClient(
+          authTokenProvider: const FakeAuthTokenProvider(),
+          clientFactory: () => fake,
+        );
+
+        await client.reportUser('user_bad', reason, details: 'Gönderilmemeli');
+        final sent = jsonDecode(fake.lastRequestBody!) as Map<String, dynamic>;
+        expect(sent, {'reason': reason});
+        expect(sent.containsKey('details'), isFalse);
+      }
+    });
+
+    test('400 invalid_details durumunda invalidDetails exception fırlatır',
+        () async {
+      final fake = FakeHttpClient(
+        statusCode: 400,
+        responseBody: jsonEncode({'error': 'invalid_details'}),
+      );
+      final client = HttpPublicProfileApiClient(
+        authTokenProvider: const FakeAuthTokenProvider(),
+        clientFactory: () => fake,
+      );
+
+      expect(
+        () => client.reportUser('user_bad', 'other', details: 'a' * 301),
+        throwsA(
+          isA<PublicProfileException>()
+              .having((e) => e.kind, 'kind',
+                  PublicProfileErrorKind.invalidDetails)
+              .having((e) => e.isInvalidDetails, 'isInvalidDetails', isTrue)
+              .having((e) => e.message, 'message',
+                  AppStrings.reportOtherInvalidDetails),
         ),
       );
     });

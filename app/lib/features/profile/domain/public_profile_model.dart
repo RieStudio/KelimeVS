@@ -229,6 +229,7 @@ enum PublicProfileErrorKind {
   cannotBlockSelf,
   cannotReportSelf,
   invalidReason,
+  invalidDetails,
   invalidUid,
   unauthorized,
   networkOrTimeout,
@@ -255,6 +256,7 @@ class PublicProfileException implements Exception {
   bool get isBlockLimit => kind == PublicProfileErrorKind.blockLimit;
   bool get isCannotBlockSelf => kind == PublicProfileErrorKind.cannotBlockSelf;
   bool get isCannotReportSelf => kind == PublicProfileErrorKind.cannotReportSelf;
+  bool get isInvalidDetails => kind == PublicProfileErrorKind.invalidDetails;
   bool get isUnauthorized => kind == PublicProfileErrorKind.unauthorized;
   bool get isNetworkOrTimeout => kind == PublicProfileErrorKind.networkOrTimeout;
 

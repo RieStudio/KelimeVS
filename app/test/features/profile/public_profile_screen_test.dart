@@ -99,7 +99,11 @@ class FakePublicProfileApiClient implements PublicProfileApiClient {
   }
 
   @override
-  Future<String> reportUser(String uid, String reason) async {
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
     reportCallCount++;
     lastReportReason = reason;
     if (reportErrorToThrow != null) {

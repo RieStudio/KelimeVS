@@ -174,11 +174,15 @@ class _ConnectedNetworkNotifier extends NetworkStatusNotifier {
 }
 
 class _FakePublicProfileService implements PublicProfileService {
-  final List<({String uid, String reason})> reportCalls = [];
+  final List<({String uid, String reason, String? details})> reportCalls = [];
 
   @override
-  Future<String> reportUser(String uid, String reason) async {
-    reportCalls.add((uid: uid, reason: reason));
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
+    reportCalls.add((uid: uid, reason: reason, details: details));
     return 'rep_1';
   }
 

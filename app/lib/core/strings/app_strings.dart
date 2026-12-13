@@ -764,6 +764,11 @@ abstract final class AppStrings {
   static const String reportReasonCheating = 'Hile / kural ihlali';
   static const String reportReasonProfilePhoto = 'Uygunsuz profil fotoğrafı';
   static const String reportReasonOther = 'Diğer';
+  static const String reportOtherDialogTitle = 'Ne oldu?';
+  static const String reportOtherDetailsHint = 'Sorunu kısaca anlat';
+  static const String reportOtherInvalidDetails =
+      'Açıklama en fazla 300 karakter olabilir.';
+  static String reportOtherCounter(int current, int max) => '$current/$max';
   static const String reportSuccess = 'Bildirimin alındı.';
 
   // Mağaza Sekmeleri & Enerji Sistemi (DESIGN.md 9a & 9b)

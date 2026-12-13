@@ -47,7 +47,11 @@ class _SpyPublicProfileApiClient implements PublicProfileApiClient {
   }
 
   @override
-  Future<String> reportUser(String uid, String reason) async {
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
     reportCount++;
     throw StateError('Should not be called for bot_local: $uid');
   }

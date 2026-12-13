@@ -43,7 +43,11 @@ class MockPublicProfileApiClient implements PublicProfileApiClient {
   }
 
   @override
-  Future<String> reportUser(String uid, String reason) async {
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
     reportCallCount++;
     return 'rep_123';
   }

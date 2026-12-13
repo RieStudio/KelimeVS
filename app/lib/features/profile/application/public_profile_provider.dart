@@ -74,9 +74,13 @@ class PublicProfileService {
     _ref.invalidate(blockedUsersProvider);
   }
 
-  Future<String> reportUser(String uid, String reason) async {
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
     final client = _ref.read(publicProfileApiClientProvider);
-    return client.reportUser(uid, reason);
+    return client.reportUser(uid, reason, details: details);
   }
 }
 

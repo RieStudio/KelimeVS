@@ -12,7 +12,7 @@ abstract interface class PublicProfileApiClient {
   Future<PublicProfile> getPublicProfile(String uid);
   Future<String> blockUser(String uid);
   Future<void> unblockUser(String uid);
-  Future<String> reportUser(String uid, String reason);
+  Future<String> reportUser(String uid, String reason, {String? details});
 }
 
 class HttpPublicProfileApiClient implements PublicProfileApiClient {
@@ -254,11 +254,19 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
   }
 
   @override
-  Future<String> reportUser(String uid, String reason) async {
+  Future<String> reportUser(
+    String uid,
+    String reason, {
+    String? details,
+  }) async {
     _assertNotBotUid(uid);
     final uri = Uri.parse(
       ServerConfig.joinUrl(ServerConfig.serverUrl, '/users/$uid/report'),
     );
+    final jsonBody = <String, dynamic>{'reason': reason};
+    if (reason == 'other' && details != null) {
+      jsonBody['details'] = details;
+    }
 
     try {
       final response = await AuthHttpExecutor.execute(
@@ -266,7 +274,7 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
         uri: uri,
         method: 'POST',
         clientFactory: clientFactory,
-        jsonBody: {'reason': reason},
+        jsonBody: jsonBody,
       );
 
       if (response == null) {
@@ -292,6 +300,12 @@ class HttpPublicProfileApiClient implements PublicProfileApiClient {
           throw const PublicProfileException(
             kind: PublicProfileErrorKind.invalidReason,
             message: AppStrings.profileGenericError,
+            statusCode: 400,
+          );
+        } else if (err == 'invalid_details') {
+          throw const PublicProfileException(
+            kind: PublicProfileErrorKind.invalidDetails,
+            message: AppStrings.reportOtherInvalidDetails,
             statusCode: 400,
           );
         } else if (err == 'invalid_uid') {
