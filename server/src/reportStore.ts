@@ -54,6 +54,46 @@ interface ObjectionKeyRow extends Record<string, string | number | null> {
   type: string;
 }
 
+export const MAX_REPORT_DETAILS_LENGTH = 300;
+
+export type SanitizeReportDetailsResult =
+  | { readonly ok: true; readonly value: string | null }
+  | { readonly ok: false; readonly error: 'invalid_details' };
+
+/**
+ * "Diğer" şikayet sebebi için serbest metin açıklamasını doğrular ve temizler.
+ * - undefined / null -> null (eski istemci uyumu)
+ * - string dışı tip -> invalid_details
+ * - \r\n ve \r -> \n
+ * - Kontrol (\u0000-\u0008, \u000B, \u000C, \u000E-\u001F, \u007F) ve bidi (\u202A-\u202E, \u2066-\u2069) karakterleri silinir
+ * - trim uygulanır, ardışık 3+ satır sonu en fazla 2'ye indirilir
+ * - Boşsa null; temizleme sonrası Array.from karakter sayısı > 300 ise invalid_details
+ */
+export function sanitizeReportDetails(raw: unknown): SanitizeReportDetailsResult {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'invalid_details' };
+  }
+
+  const normalized = raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
+    .trim()
+    .replace(/\n{3,}/g, '\n\n');
+
+  if (normalized.length === 0) {
+    return { ok: true, value: null };
+  }
+
+  if (Array.from(normalized).length > MAX_REPORT_DETAILS_LENGTH) {
+    return { ok: false, error: 'invalid_details' };
+  }
+
+  return { ok: true, value: normalized };
+}
+
 export interface ReportEntry {
   readonly id: string;
   readonly reporterUid: string;
@@ -63,6 +103,7 @@ export interface ReportEntry {
   readonly reportedNickname: string;
   readonly answers: readonly string[];
   readonly createdAt: number;
+  readonly details: string | null;
 }
 
 export interface ReportSummaryEntry {
@@ -94,12 +135,19 @@ export interface UserReportReasonCounts {
   readonly other: number;
 }
 
+export interface UserReportOtherDetail {
+  readonly id: string;
+  readonly details: string;
+  readonly createdAt: number;
+}
+
 export interface UserReportAggregate {
   readonly uid: string;
   readonly reporterCount: number;
   readonly totalReports: number;
   readonly byReason: UserReportReasonCounts;
   readonly lastReportedAtMs: number;
+  readonly otherDetails: readonly UserReportOtherDetail[];
 }
 
 interface ReportRow extends Record<string, string | number | null> {
@@ -111,6 +159,7 @@ interface ReportRow extends Record<string, string | number | null> {
   reported_nickname: string;
   answers_json: string;
   created_at: number;
+  details: string | null;
 }
 
 interface SummaryRow extends Record<string, string | number | null> {
@@ -144,6 +193,7 @@ export class ReportStore extends DurableObject<Env> {
         reported_nickname TEXT NOT NULL,
         answers_json TEXT NOT NULL,
         created_at INTEGER NOT NULL,
+        details TEXT NULL,
         UNIQUE(reporter_uid, match_id)
       );
 
@@ -176,6 +226,21 @@ export class ReportStore extends DurableObject<Env> {
       );
     `);
 
+    const reportCols = this.ctx.storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(reports)')
+      .toArray();
+    const hasDetailsColumn = reportCols.some((c) => c.name === 'details');
+    if (!hasDetailsColumn) {
+      try {
+        this.ctx.storage.sql.exec('ALTER TABLE reports ADD COLUMN details TEXT');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+
     this.initialized = true;
   }
 
@@ -194,6 +259,7 @@ export class ReportStore extends DurableObject<Env> {
     readonly reason: string;
     readonly reportedNickname: string;
     readonly answers: readonly string[];
+    readonly details?: string | null;
   }): Promise<
     | { ok: true; distinctPhotoReporters?: number }
     | { ok: false; error: 'already_reported' | 'daily_limit_exceeded' }
@@ -231,11 +297,17 @@ export class ReportStore extends DurableObject<Env> {
     // 3. Bildirimi ekle
     const reportId = crypto.randomUUID();
     const answersJson = JSON.stringify(params.answers ?? []);
+    const detailsValue =
+      params.reason === 'other' &&
+      typeof params.details === 'string' &&
+      params.details.length > 0
+        ? params.details
+        : null;
 
     this.ctx.storage.sql.exec(
       `INSERT INTO reports (
-        id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at, details
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       reportId,
       params.reporterUid,
       params.reportedUid,
@@ -243,7 +315,8 @@ export class ReportStore extends DurableObject<Env> {
       params.reason,
       params.reportedNickname,
       answersJson,
-      nowMs
+      nowMs,
+      detailsValue
     );
 
     // 4. 90 günlük saklama temizliğini planla / fırsatçı temizle
@@ -290,7 +363,7 @@ export class ReportStore extends DurableObject<Env> {
       totalCount = countRes.length > 0 ? Number(countRes[0].cnt) : 0;
 
       rows = this.ctx.storage.sql.exec<ReportRow>(
-        `SELECT id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at
+        `SELECT id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at, details
          FROM reports
          WHERE reported_uid = ?
          ORDER BY created_at DESC
@@ -306,7 +379,7 @@ export class ReportStore extends DurableObject<Env> {
       totalCount = countRes.length > 0 ? Number(countRes[0].cnt) : 0;
 
       rows = this.ctx.storage.sql.exec<ReportRow>(
-        `SELECT id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at
+        `SELECT id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at, details
          FROM reports
          ORDER BY created_at DESC
          LIMIT ? OFFSET ?`,
@@ -331,6 +404,7 @@ export class ReportStore extends DurableObject<Env> {
         reportedNickname: r.reported_nickname,
         answers,
         createdAt: r.created_at,
+        details: r.details ?? null,
       };
     });
 
@@ -470,6 +544,36 @@ export class ReportStore extends DurableObject<Env> {
             )
             .toArray();
 
+    const otherDetailRows = this.ctx.storage.sql
+      .exec<{
+        id: string;
+        reported_uid: string;
+        details: string;
+        created_at: number;
+      }>(
+        `SELECT id, reported_uid, details, created_at
+         FROM reports
+         WHERE reason = 'other' AND details IS NOT NULL AND details != ''
+         ORDER BY created_at DESC, id DESC`
+      )
+      .toArray();
+
+    const otherDetailsByUid = new Map<string, UserReportOtherDetail[]>();
+    for (const d of otherDetailRows) {
+      let list = otherDetailsByUid.get(d.reported_uid);
+      if (!list) {
+        list = [];
+        otherDetailsByUid.set(d.reported_uid, list);
+      }
+      if (list.length < 10) {
+        list.push({
+          id: d.id,
+          details: d.details,
+          createdAt: Number(d.created_at),
+        });
+      }
+    }
+
     return rows.map((r) => ({
       uid: r.reported_uid,
       reporterCount: Number(r.reporter_count),
@@ -481,7 +585,35 @@ export class ReportStore extends DurableObject<Env> {
         other: Number(r.cnt_other),
       },
       lastReportedAtMs: Number(r.last_reported_at),
+      otherDetails: otherDetailsByUid.get(r.reported_uid) ?? [],
     }));
+  }
+
+  /**
+   * Hesap silme (DELETE /me) akışında, silinen kullanıcının yazdığı serbest metin
+   * açıklamalarını NULL yapar; rapor satırının kendisi ve diğer alanlar korunur.
+   */
+  async clearDetailsByReporter(reporterUid: string): Promise<{ cleared: number }> {
+    this.ensureSchema();
+
+    return this.runSync(() => {
+      const countRows = this.ctx.storage.sql
+        .exec<CountRow>(
+          'SELECT COUNT(*) as cnt FROM reports WHERE reporter_uid = ? AND details IS NOT NULL',
+          reporterUid
+        )
+        .toArray();
+      const cleared = countRows.length > 0 ? Number(countRows[0].cnt) : 0;
+
+      if (cleared > 0) {
+        this.ctx.storage.sql.exec(
+          'UPDATE reports SET details = NULL WHERE reporter_uid = ? AND details IS NOT NULL',
+          reporterUid
+        );
+      }
+
+      return { cleared };
+    });
   }
 
   /**

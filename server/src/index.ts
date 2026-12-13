@@ -27,6 +27,8 @@ import { getEconomyConfig, toPublicEconomyConfig } from './economyConfig';
 import {
   ReportStore,
   VALID_USER_REPORT_REASONS,
+  sanitizeReportDetails,
+  type UserReportOtherDetail,
   type UserReportReason,
   type UserReportReasonCounts,
 } from './reportStore';
@@ -1652,6 +1654,16 @@ export default {
         }
       }
 
+      // 4b. ReportStore içinde silinen kullanıcının yazdığı serbest metin açıklamalarını temizle
+      if (env.REPORT_STORE) {
+        try {
+          const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
+          await reportStore.clearDetailsByReporter(uid);
+        } catch {
+          // Hesap silmeyi engelleme; serbest metin veya hassas bilgi günlüğe yazılmaz
+        }
+      }
+
       // 5. UserProfile DO verilerini temizle ve 24h tombstone kaydı bırak
       await profileStub.deleteProfile(uid);
 
@@ -2775,6 +2787,18 @@ export default {
         );
       }
 
+      let sanitizedDetails: string | null = null;
+      if (body.reason === 'other') {
+        const detailsRes = sanitizeReportDetails(body?.details);
+        if (!detailsRes.ok) {
+          return new Response(
+            JSON.stringify({ error: 'invalid_details', message: 'Geçersiz açıklama metni' }),
+            { status: 400, headers: jsonHeaders }
+          );
+        }
+        sanitizedDetails = detailsRes.value;
+      }
+
       if (!env.USER_PROFILE || !env.REPORT_STORE) {
         return new Response(JSON.stringify({ error: 'service_unavailable' }), {
           status: 503,
@@ -2821,6 +2845,7 @@ export default {
             isGuest: pubResult.profile.isGuest,
           }),
           answers: [],
+          details: sanitizedDetails,
         });
 
         if (!addRes.ok) {
@@ -3188,6 +3213,7 @@ export default {
         totalReports: number;
         byReason: UserReportReasonCounts;
         lastReportedAtMs: number;
+        otherDetails: readonly UserReportOtherDetail[];
       }
 
       const matched: AdminUserReportItem[] = [];
@@ -3217,6 +3243,7 @@ export default {
                 totalReports: agg.totalReports,
                 byReason: agg.byReason,
                 lastReportedAtMs: agg.lastReportedAtMs,
+                otherDetails: agg.otherDetails,
               };
             } catch {
               return null;

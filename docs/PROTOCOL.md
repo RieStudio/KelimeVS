@@ -818,7 +818,7 @@ Tüm isteklerde `Authorization: Bearer <token>` başlığı zorunludur. Silinmi�
   - Sınır dolmadan gelen isteklerde `429 Too Many Requests` döner (`{ "error": "nickname_cooldown", "message": "Takma adını 24 saat içinde en fazla 2 kez değiştirebilirsin. Bir sonraki değişiklik hakkın: 14 saat sonra.", "remainingSeconds": 50400 }`). Yanıtta ayrıca `Retry-After: <saniye>` başlığı bulunur. Hak bittiğinde sonraki hak zamanı pencere içindeki en eski değişikliğin zamanı + 24 saattir.
   - Sistem tarafından ayrılmış takma adlar (RESERVED: admin, moderator, sistem, destek, support, kelimevs, riestudio, yetkili, official vb. varyasyonları) ve misafir oyuncular için ayrılmış `M-####` kalıbı (M-1234, m-1234, M 1234, m_1234 vb.) seçilemez; seçilirse `400 Bad Request` döner (`{ "error": "reserved_nickname", "message": "Bu takma ad sistem tarafından ayrılmıştır, lütfen başka bir ad seçin." }`).
   - Takma ad 3-16 karakter uzunluğunda olmalı, yalnızca harf, rakam ve alt çizgi içermelidir (`400 invalid_nickname`).
-- `DELETE /me`: Hesabı siler (`200 OK`, 24 saatlik tombstone kaydı bırakır).
+- `DELETE /me`: Hesabı siler (`200 OK`, 24 saatlik tombstone kaydı bırakır). Ayrıca `ReportStore` içinde silinen kullanıcının yazdığı (`reporter_uid = uid`) rapor satırlarındaki serbest metin `details` alanını `NULL` yapar (rapor satırının kendisi ve diğer alanlar korunur; bu temizleme adımı hata toleranslıdır ve hesap silmeyi engellemez).
 - `PUT /me/frame`: Avatar çerçevesini kuşandırır (`{ "frameId": "..." }`).
   - Sahip olunmayan çerçeve için `400 item_not_owned` döner.
   - `clientBuild >= 11` istemcilerde emekli bir çerçeve kuşanılmaya çalışılırsa `400 item_retired` döner (`{ "error": "item_retired", "message": "Bu çerçeve emekliye ayrılmıştır ve artık kuşanılamaz" }`).
@@ -953,7 +953,7 @@ Hedef oyuncunun herkese açık profil bilgilerini döndürür. Salt-okunurdur; v
   - `410 Gone`: `{"error": "deleted", "message": "Hesap silinmiş"}` (Hesap silinmişse / tombstone)
 
 #### Profil Üzerinden Oyuncu Bildirimi ve Fotoğraf Moderasyonu
-- `POST /users/:uid/report`: Profil üzerinden oyuncu bildirimi (`{ "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other" }`). `profile_photo` sebebinde `match_id` anahtarı `photo_<targetUid>` olarak saklanır (diğer sebeplerle çakışmaz) ve farklı kullanıcılardan gelen bildirim sayısı `PHOTO_AUTO_BLOCK_REPORTS` (varsayılan 3) eşiğine ulaştığında hedefin `photoBlocked` bayrağı otomatik `true` olur.
+- `POST /users/:uid/report`: Profil üzerinden oyuncu bildirimi (`{ "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other", "details"?: string }`). `details` alanı opsiyoneldir ve yalnızca `reason === "other"` için temizlenerek (en fazla 300 karakter) saklanır; diğer sebeplerde yok sayılıp `null` kaydedilir. `profile_photo` sebebinde `match_id` anahtarı `photo_<targetUid>` olarak saklanır (diğer sebeplerle çakışmaz) ve farklı kullanıcılardan gelen bildirim sayısı `PHOTO_AUTO_BLOCK_REPORTS` (varsayılan 3) eşiğine ulaştığında hedefin `photoBlocked` bayrağı otomatik `true` olur.
 - `POST /admin/users/:uid/photo-block` (Admin Token): Kullanıcının Google profil fotoğrafını yönetici kararıyla gizler veya açar (ayrıntılı sözleşme için aşağıdaki yönetici bölümüne bakın).
 - `GET /admin/user-reports` (Admin Token, **tercih edilen**): Şikayet edilen kullanıcı başına tüm sebepleri (`inappropriate_nickname`, `cheating`, `profile_photo`, `other`) birleştirerek listeler.
 - `DELETE /admin/user-reports/:uid` (Admin Token, **tercih edilen**): Hedef kullanıcının tüm şikayetlerini veya belirli bir sebebe ait şikayet satırlarını kapatır/siler.
@@ -986,15 +986,23 @@ Hedef oyuncunun engelini kaldırır.
   ```
 
 #### Profil Üzerinden Oyuncuyu Bildirme: `POST /users/:uid/report`
-> **Not:** Bu endpoint sunucuda ve istemci API katmanında mevcuttur ancak şu an istemci arayüzünde kullanılmamaktadır.
+> **Not:** Bu uç nokta istemci arayüzünde herkese açık profil ekranı (`PublicProfileScreen`) üzerinden aktiftir. (Maç içi `POST /matches/:matchId/report` ucu ise sunucuda korunmakta olup istemci arayüzünde kullanılmamaktadır.)
 
-Hedef oyuncuyu `ReportStore` üzerinden inceleme amacıyla yönetici havuzuna bildirir. Maça bağlı olmadığı için sentetik `matchId: "profile_<uid>"` kullanılır.
+Hedef oyuncuyu `ReportStore` üzerinden inceleme amacıyla yönetici havuzuna bildirir. Maça bağlı olmadığı için sentetik `matchId` olarak `profile_photo` sebebinde `"photo_<uid>"`, diğer sebeplerde `"profile_<uid>"` kullanılır.
 - **İstek Gövdesi:**
   ```json
   {
-    "reason": "inappropriate_nickname" | "cheating" | "other"
+    "reason": "inappropriate_nickname" | "cheating" | "profile_photo" | "other",
+    "details": "İsteğe bağlı açıklama metni (yalnızca reason === \"other\" için)"
   }
   ```
+  - `details` (opsiyonel `string`):
+    - Yalnızca `reason === "other"` iken işlenir ve saklanır; diğer sebeplerde gönderilse bile yok sayılıp `null` kaydedilir (hata dönmez).
+    - Eksik, `null`, boş veya yalnızca boşluk/kontrol karakterlerinden oluşuyorsa `null` kaydedilir (eski istemcilerle tam uyumlu).
+    - `reason === "other"` iken `string` dışındaki tipler `400 invalid_details` döner.
+    - Temizleme kuralları: `\r\n` ve `\r` -> `\n`; kontrol (`\u0000-\u0008`, `\u000B`, `\u000C`, `\u000E-\u001F`, `\u007F`) ve bidi (`\u202A-\u202E`, `\u2066-\u2069`) karakterleri silinir; `trim` uygulanır; ardışık 3+ satır sonu en fazla 2'ye indirilir.
+    - Temizleme sonrası karakter uzunluğu (`Array.from(text).length`) **300** karakteri aşarsa `400 invalid_details` döner.
+    - Serbest metin gizlilik gereği sunucu günlüklerine veya hata mesajlarına yazılmaz; raporlar 90 gün sonra otomatik temizlenir ve `DELETE /me` ile hesabı silinen raporlayanın yazdığı `details` alanları `NULL` yapılır.
 - **Başarılı Yanıt (200 OK):**
   ```json
   {
@@ -1002,10 +1010,10 @@ Hedef oyuncuyu `ReportStore` üzerinden inceleme amacıyla yönetici havuzuna bi
   }
   ```
 - **Hata Durumları:**
-  - `400 Bad Request`: Geçersiz sebep (`{"error": "invalid_reason"}`), kendini bildirme (`{"error": "cannot_report_self"}`) veya geçersiz UID.
+  - `400 Bad Request`: Geçersiz sebep (`{"error": "invalid_reason"}`), geçersiz açıklama metni (`{"error": "invalid_details"}`), kendini bildirme (`{"error": "cannot_report_self"}`) veya geçersiz UID (`{"error": "invalid_uid"}`).
   - `404 Not Found`: `{"error": "not_found"}`
   - `409 Conflict`: Aynı hedef profil için mükerrer bildirim (`{"error": "already_reported"}`).
-  - `410 Gone`: `{"error": "deleted"}`
+  - `410 Gone`: `{"error": "deleted"}` (hedef silinmiş) veya `{"error": "account_deleted"}` (istek sahibi silinmiş).
   - `429 Too Many Requests`: 24 saatlik günlük bildirim kotası (10) aşıldığında (`{"error": "daily_limit_exceeded"}`).
 
 ### Bot Maçı Güçlendirici Harcama (`POST /powerups/spend`)
@@ -1266,6 +1274,7 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - `reporterCount`: Hedef kullanıcı için tüm sebepler genelinde `DISTINCT reporter_uid` sayısı.
   - `totalReports`: Hedef kullanıcı için `reports` tablosundaki toplam satır sayısı (hem profil hem maç şikayetleri dahil).
   - `byReason`: Her sebep için o sebep özelinde `DISTINCT reporter_uid` sayısı (kayıt yoksa `0`).
+  - `otherDetails`: Hedef kullanıcı için `reason = 'other'` ve `details` alanı dolu olan en yeni en fazla **10** şikayet açıklaması (`createdAt` azalan sırada; kayıt yoksa `[]`). Her öğe yalnızca `{ "id", "details", "createdAt" }` içerir; şikayetçi (`reporterUid`) bilgisi **dönülmez**.
   - Sıralama: `reporterCount` azalan, ardından `lastReportedAtMs` azalan.
   - Silinmiş (`isDeleted`) veya profili bulunmayan kullanıcılar listeden çıkarılır.
   - `photoUrl` profildeki ham normalize `google_photo_url` değeridir (kullanıcı kapatmış veya gizlenmiş olsa bile yönetici incelemesi için döner; yoksa `null`). E-posta veya `uid` dışı kimlik bilgisi dönülmez.
@@ -1287,7 +1296,8 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
           "profile_photo": 3,
           "other": 0
         },
-        "lastReportedAtMs": 1733800000000
+        "lastReportedAtMs": 1733800000000,
+        "otherDetails": []
       }
     ],
     "total": 1
@@ -1315,6 +1325,33 @@ Maç Detayı ekranındaki üç giriş noktasından (doğru cevapta yazım hatas�
   - `400 Bad Request`: `{ "error": "invalid_uid" | "bad_request", "message": "..." }`
   - `401 Unauthorized`: `{ "error": "unauthorized" }`
   - `503 Service Unavailable`: `{ "error": "service_unavailable" }`
+
+#### Yönetici Ham Şikayet Satırları Listesi: `GET /admin/reports`
+- **Kimlik Doğrulama:** `Authorization: Bearer <ADMIN_TOKEN>`.
+- **Sorgu Parametreleri (opsiyonel):**
+  - `view`: `'summary'` verilirse kullanıcı bazlı özet (`{ "summary": [...] }`) döner.
+  - `limit` (varsayılan `50`, en fazla `100`), `offset` (varsayılan `0`), `reportedUid` (belirli hedef kullanıcıya göre filtreler ve geçerli UID ise `photoBlocked` alanını da ekler).
+- **Başarılı Yanıt (`200 OK`):**
+  ```json
+  {
+    "reports": [
+      {
+        "id": "uuid",
+        "reporterUid": "user_reporter",
+        "reportedUid": "user_target",
+        "matchId": "profile_user_target",
+        "reason": "other",
+        "reportedNickname": "KelimeUstasi",
+        "answers": [],
+        "createdAt": 1733800000000,
+        "details": "Açıklama metni veya null"
+      }
+    ],
+    "total": 1,
+    "photoBlocked": false
+  }
+  ```
+  - Eski kayıtlar, `reason !== "other"` satırları veya açıklaması olmayan / `DELETE /me` ile temizlenmiş satırlarda `details: null` döner.
 
 ### Yönetici Fotoğraf Şikayeti ve Moderasyon Uç Noktaları (Eski / Geriye Uyumlu)
 

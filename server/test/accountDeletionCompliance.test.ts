@@ -604,4 +604,111 @@ describe('Account Deletion & Tombstone Compliance (server/)', () => {
     expect(getTableCount(profileStub, 'processed_matches')).toBe(0);
     expect(getTableCount(profileStub, 'economy_ledger')).toBe(0);
   });
+
+  it('7. DELETE /me: raporlayanın details alanı temizlenirken başka raporlayanlar etkilenmez ve REPORT_STORE hatası hesap silmeyi engellemez', async () => {
+    const { ReportStore } = await import('../src/reportStore');
+    const rsCtx = createMockCtx();
+    let rsInstance: InstanceType<typeof ReportStore> | null = null;
+
+    const { env } = createEnv({
+      ADMIN_TOKEN: 'admin-del-test',
+      REPORT_STORE: {
+        idFromName: () => ({ toString: () => 'rs_global' }),
+        get: () => {
+          if (!rsInstance) {
+            rsInstance = new ReportStore(rsCtx, {} as Env);
+          }
+          return rsInstance;
+        },
+      } as any,
+    });
+
+    const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName('del_rep_target'));
+    await targetStub.getProfile('del_rep_target');
+    const delReporterStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName('del_reporter_a'));
+    await delReporterStub.getProfile('del_reporter_a');
+    const otherReporterStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName('keep_reporter_b'));
+    await otherReporterStub.getProfile('keep_reporter_b');
+
+    // Her iki kullanıcı da hedefi reason=other + details ile bildirsin
+    const rA = await worker.fetch(
+      new Request('http://127.0.0.1/users/del_rep_target/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:del_reporter_a',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other', details: 'A kullanicisinin aciklamasi' }),
+      }),
+      env
+    );
+    expect(rA.status).toBe(200);
+
+    const rB = await worker.fetch(
+      new Request('http://127.0.0.1/users/del_rep_target/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:keep_reporter_b',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other', details: 'B kullanicisinin aciklamasi' }),
+      }),
+      env
+    );
+    expect(rB.status).toBe(200);
+
+    // del_reporter_a hesabını siler -> 200
+    const delResA = await worker.fetch(
+      new Request('http://127.0.0.1/me', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer dev:del_reporter_a' },
+      }),
+      env
+    );
+    expect(delResA.status).toBe(200);
+    expect(await delResA.json()).toEqual({ ok: true, deleted: true });
+
+    // A'nın satırı korunmuş ama details=null; B'nin details alanı hiç etkilenmemiş olmalı
+    const adminRes = await worker.fetch(
+      new Request('http://127.0.0.1/admin/reports?reportedUid=del_rep_target', {
+        headers: { Authorization: 'Bearer admin-del-test' },
+      }),
+      env
+    );
+    expect(adminRes.status).toBe(200);
+    const adminBody = (await adminRes.json()) as {
+      reports: Array<{ reporterUid: string; reason: string; details: string | null }>;
+    };
+    expect(adminBody.reports).toHaveLength(2);
+    const rowA = adminBody.reports.find((r) => r.reporterUid === 'del_reporter_a');
+    const rowB = adminBody.reports.find((r) => r.reporterUid === 'keep_reporter_b');
+    expect(rowA?.reason).toBe('other');
+    expect(rowA?.details).toBeNull();
+    expect(rowB?.details).toBe('B kullanicisinin aciklamasi');
+
+    // REPORT_STORE hata fırlatsa bile DELETE /me başarılı olmalı ve profil silinmeli
+    const failingEnv = createEnv({
+      REPORT_STORE: {
+        idFromName: () => ({ toString: () => 'rs_fail' }),
+        get: () => ({
+          clearDetailsByReporter: vi.fn().mockRejectedValue(new Error('ReportStore unavailable')),
+        }),
+      } as any,
+    });
+    const failUserStub = failingEnv.env.USER_PROFILE.get(
+      failingEnv.env.USER_PROFILE.idFromName('del_rs_fail_user')
+    );
+    await failUserStub.getProfile('del_rs_fail_user');
+
+    const delFailRes = await worker.fetch(
+      new Request('http://127.0.0.1/me', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer dev:del_rs_fail_user' },
+      }),
+      failingEnv.env
+    );
+    expect(delFailRes.status).toBe(200);
+    expect(await delFailRes.json()).toEqual({ ok: true, deleted: true });
+    expect(failUserStub.isDeleted()).toBe(true);
+  });
 });

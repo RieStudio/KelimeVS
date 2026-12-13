@@ -12,16 +12,25 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { ReportStore } from '../src/reportStore';
+import {
+  MAX_REPORT_DETAILS_LENGTH,
+  ReportStore,
+  sanitizeReportDetails,
+} from '../src/reportStore';
 import type { Env } from '../src/index';
 
-function createMockCtx() {
-  const db = new DatabaseSync(':memory:');
+function createMockCtx(existingDb?: DatabaseSync) {
+  const db = existingDb ?? new DatabaseSync(':memory:');
   let alarmTime: number | null = null;
   const sql = {
     exec<T extends Record<string, any>>(query: string, ...bindings: any[]) {
       const trimmed = query.trim();
-      if (trimmed.toUpperCase().startsWith('SELECT')) {
+      const upper = trimmed.toUpperCase();
+      if (
+        upper.startsWith('SELECT') ||
+        upper.startsWith('WITH') ||
+        upper.startsWith('PRAGMA')
+      ) {
         const stmt = db.prepare(trimmed);
         const rows = stmt.all(...bindings) as T[];
         return {
@@ -57,8 +66,10 @@ function createMockCtx() {
       async deleteAlarm() {
         alarmTime = null;
       },
+      transactionSync: <T>(fn: () => T): T => fn(),
     },
-  } as unknown as DurableObjectState;
+    db,
+  } as unknown as DurableObjectState & { db: DatabaseSync };
 }
 
 describe('ReportStore Durable Object Tests', () => {
@@ -242,6 +253,150 @@ describe('ReportStore Durable Object Tests', () => {
     const nextAlarm = await ctx.storage.getAlarm();
     expect(nextAlarm).not.toBeNull();
     expect(nextAlarm).toBeGreaterThanOrEqual(nowMs + 24 * 60 * 60 * 1000);
+  });
+
+  it('6. sanitizeReportDetails: tip, boşluk, uzunluk (300/301, emoji), kontrol/bidi ve satır sonu kuralları', () => {
+    expect(MAX_REPORT_DETAILS_LENGTH).toBe(300);
+
+    // Eksik, null, boş veya yalnız boşluk -> null
+    expect(sanitizeReportDetails(undefined)).toEqual({ ok: true, value: null });
+    expect(sanitizeReportDetails(null)).toEqual({ ok: true, value: null });
+    expect(sanitizeReportDetails('')).toEqual({ ok: true, value: null });
+    expect(sanitizeReportDetails('   \n\t\r\n  ')).toEqual({ ok: true, value: null });
+
+    // String dışı tipler -> invalid_details
+    for (const bad of [123, true, false, {}, ['a']]) {
+      expect(sanitizeReportDetails(bad)).toEqual({ ok: false, error: 'invalid_details' });
+    }
+
+    // Kontrol ve bidi karakterleri silinir; yalnız bunlardan oluşuyorsa null
+    expect(sanitizeReportDetails('\u0000\u0007\u000B\u000C\u001F\u007F\u202E\u2066')).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(
+      sanitizeReportDetails('  Merhaba\u0000\u202E dünya\r\n\r\n\r\n\r\nikinci\rsatır\u007F\u2069  ')
+    ).toEqual({
+      ok: true,
+      value: 'Merhaba dünya\n\nikinci\nsatır',
+    });
+
+    // 300 karakter geçerli, 301 geçersiz
+    const exactly300 = 'a'.repeat(300);
+    expect(sanitizeReportDetails(exactly300)).toEqual({ ok: true, value: exactly300 });
+    expect(sanitizeReportDetails('a'.repeat(301))).toEqual({
+      ok: false,
+      error: 'invalid_details',
+    });
+
+    // Çok baytlı / surrogate pair emoji sayımı (Array.from ile 300 karakter, UTF-16 length = 600)
+    const emojis300 = '😀'.repeat(300);
+    expect(emojis300.length).toBe(600);
+    expect(sanitizeReportDetails(emojis300)).toEqual({ ok: true, value: emojis300 });
+
+    const emojis301 = '😀'.repeat(301);
+    expect(sanitizeReportDetails(emojis301)).toEqual({
+      ok: false,
+      error: 'invalid_details',
+    });
+  });
+
+  it('7. ALTER TABLE migrasyonu: details sütunu olmayan eski tabloda sütun eklenir, eski satırlar null döner ve soğuk başlangıç idempotenttir', async () => {
+    const legacyDb = new DatabaseSync(':memory:');
+    legacyDb.exec(`
+      CREATE TABLE reports (
+        id TEXT PRIMARY KEY,
+        reporter_uid TEXT NOT NULL,
+        reported_uid TEXT NOT NULL,
+        match_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        reported_nickname TEXT NOT NULL,
+        answers_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE(reporter_uid, match_id)
+      );
+    `);
+    legacyDb
+      .prepare(
+        `INSERT INTO reports (
+          id, reporter_uid, reported_uid, match_id, reason, reported_nickname, answers_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'legacy_rep_1',
+        'u_old_reporter',
+        'u_old_target',
+        'profile_u_old_target',
+        'other',
+        'EskiHedef',
+        '[]',
+        Date.now() - 1000
+      );
+
+    // 1. soğuk başlangıç: sütun eklenmeli ve eski satır details: null dönmeli
+    const ctx1 = createMockCtx(legacyDb);
+    const store1 = new ReportStore(ctx1, mockEnv);
+    const list1 = await store1.getReports();
+    expect(list1.total).toBe(1);
+    expect(list1.reports[0].id).toBe('legacy_rep_1');
+    expect(list1.reports[0].details).toBeNull();
+
+    // 2. soğuk başlangıç (yeni ReportStore örneği, aynı DB): hata vermemeli
+    const ctx2 = createMockCtx(legacyDb);
+    const store2 = new ReportStore(ctx2, mockEnv);
+    const addRes = await store2.addReport({
+      reporterUid: 'u_new_reporter',
+      reportedUid: 'u_old_target',
+      matchId: 'profile_u_old_target',
+      reason: 'other',
+      reportedNickname: 'EskiHedef',
+      answers: [],
+      details: 'Yeni açıklama',
+    });
+    expect(addRes.ok).toBe(true);
+
+    const list2 = await store2.getReports({ reportedUid: 'u_old_target' });
+    expect(list2.total).toBe(2);
+    const newRow = list2.reports.find((r) => r.reporterUid === 'u_new_reporter');
+    const oldRow = list2.reports.find((r) => r.id === 'legacy_rep_1');
+    expect(newRow?.details).toBe('Yeni açıklama');
+    expect(oldRow?.details).toBeNull();
+  });
+
+  it('8. clearDetailsByReporter yalnız silinen raporlayanın details alanını NULL yapar, satırı ve diğer alanları korur', async () => {
+    const ctx = createMockCtx();
+    const store = new ReportStore(ctx, { MAX_REPORTS_PER_DAY: '50' } as unknown as Env);
+
+    await store.addReport({
+      reporterUid: 'u_deleted',
+      reportedUid: 'u_target',
+      matchId: 'profile_u_target',
+      reason: 'other',
+      reportedNickname: 'Hedef',
+      answers: [],
+      details: 'Silinecek metin',
+    });
+    await store.addReport({
+      reporterUid: 'u_kept',
+      reportedUid: 'u_target',
+      matchId: 'profile_u_target',
+      reason: 'other',
+      reportedNickname: 'Hedef',
+      answers: [],
+      details: 'Korunacak metin',
+    });
+
+    const clearRes = await store.clearDetailsByReporter('u_deleted');
+    expect(clearRes).toEqual({ cleared: 1 });
+
+    const list = await store.getReports({ reportedUid: 'u_target' });
+    expect(list.total).toBe(2);
+    const deletedReporterRow = list.reports.find((r) => r.reporterUid === 'u_deleted');
+    const keptReporterRow = list.reports.find((r) => r.reporterUid === 'u_kept');
+    expect(deletedReporterRow).toBeDefined();
+    expect(deletedReporterRow?.reason).toBe('other');
+    expect(deletedReporterRow?.details).toBeNull();
+    expect(keptReporterRow?.details).toBe('Korunacak metin');
   });
 });
 

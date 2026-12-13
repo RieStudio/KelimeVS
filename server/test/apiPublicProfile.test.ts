@@ -510,5 +510,246 @@ describe('API Routes: Public Player Profile (/users/:uid/*)', () => {
       const data2 = (await res2.json()) as any;
       expect(data2.ok).toBe(true);
     });
+
+    it('5. details sınır (300/301, emoji code point), tip (sayı/nesne/dizi) doğrulaması ve 400 gövdesinde metin sızıntısı olmaması', async () => {
+      const { env, getOrCreateProfile } = createEnv({ ADMIN_TOKEN: 'admin-tok' });
+      const target = getOrCreateProfile('details_bound_target');
+      await target.getProfile('details_bound_target', 0, false);
+
+      // Tam 300 ASCII karakter -> 200
+      const ascii300 = 'a'.repeat(300);
+      const res300 = await worker.fetch(
+        new Request('http://127.0.0.1/users/details_bound_target/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:rep_ascii_300',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: ascii300 }),
+        }),
+        env
+      );
+      expect(res300.status).toBe(200);
+      expect(await res300.json()).toEqual({ ok: true });
+
+      // Tam 300 emoji (UTF-16 length 600, code point 300) -> 200
+      const emoji300 = '😀'.repeat(300);
+      const resEmoji300 = await worker.fetch(
+        new Request('http://127.0.0.1/users/details_bound_target/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:rep_emoji_300',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: emoji300 }),
+        }),
+        env
+      );
+      expect(resEmoji300.status).toBe(200);
+      expect(await resEmoji300.json()).toEqual({ ok: true });
+
+      // 301 ASCII karakter (gizli belirteç içeren) -> 400 invalid_details, gövdede metin yansıtılmaz
+      const secretMarker = 'GIZLI_METIN_YANSIMAMALI';
+      const ascii301 = secretMarker + 'b'.repeat(301 - secretMarker.length);
+      const res301 = await worker.fetch(
+        new Request('http://127.0.0.1/users/details_bound_target/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:rep_ascii_301',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: ascii301 }),
+        }),
+        env
+      );
+      expect(res301.status).toBe(400);
+      const raw301 = await res301.text();
+      expect(raw301).not.toContain(secretMarker);
+      expect(JSON.parse(raw301).error).toBe('invalid_details');
+
+      // 301 emoji -> 400 invalid_details
+      const resEmoji301 = await worker.fetch(
+        new Request('http://127.0.0.1/users/details_bound_target/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:rep_emoji_301',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: '😀'.repeat(301) }),
+        }),
+        env
+      );
+      expect(resEmoji301.status).toBe(400);
+      const rawEmoji301 = await resEmoji301.text();
+      expect(rawEmoji301).not.toContain('😀');
+      expect(JSON.parse(rawEmoji301).error).toBe('invalid_details');
+
+      // String olmayan tipler (sayı, nesne, dizi) -> 400 invalid_details
+      for (const [idx, badDetails] of [999, { secret: 'OBJ_SECRET' }, ['ARR_SECRET']].entries()) {
+        const resBad = await worker.fetch(
+          new Request('http://127.0.0.1/users/details_bound_target/report', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer dev:rep_bad_type_${idx}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ reason: 'other', details: badDetails }),
+          }),
+          env
+        );
+        expect(resBad.status).toBe(400);
+        const rawBad = await resBad.text();
+        expect(rawBad).not.toContain('OBJ_SECRET');
+        expect(rawBad).not.toContain('ARR_SECRET');
+        expect(JSON.parse(rawBad).error).toBe('invalid_details');
+      }
+
+      // Kaydedilen 300 karakterlik ASCII ve emoji raporları admin /reports'ta tam saklanmış olmalı
+      const adminRes = await worker.fetch(
+        new Request('http://127.0.0.1/admin/reports?reportedUid=details_bound_target', {
+          headers: { Authorization: 'Bearer admin-tok' },
+        }),
+        env
+      );
+      expect(adminRes.status).toBe(200);
+      const adminBody = (await adminRes.json()) as {
+        reports: Array<{ reporterUid: string; details: string | null }>;
+      };
+      const byRep = new Map(adminBody.reports.map((r) => [r.reporterUid, r.details]));
+      expect(byRep.get('rep_ascii_300')).toBe(ascii300);
+      expect(byRep.get('rep_emoji_300')).toBe(emoji300);
+    });
+
+    it('6. other dışı sebeplerde çok uzun/geçersiz tipte details yok sayılır (200, null); other için eksik/null/boş string null saklanır', async () => {
+      const { env, getOrCreateProfile } = createEnv({ ADMIN_TOKEN: 'admin-tok' });
+      const target = getOrCreateProfile('details_ignore_target');
+      await target.getProfile('details_ignore_target', 0, false);
+
+      // other dışı sebepler: çok uzun string, sayı, nesne bile olsa 200 ve details: null
+      const nonOtherCases: Array<{ reporter: string; reason: string; details: unknown }> = [
+        { reporter: 'rep_cheat_long', reason: 'cheating', details: 'z'.repeat(500) },
+        { reporter: 'rep_nick_obj', reason: 'inappropriate_nickname', details: { bad: true } },
+        { reporter: 'rep_photo_num', reason: 'profile_photo', details: 12345 },
+      ];
+      for (const tc of nonOtherCases) {
+        const res = await worker.fetch(
+          new Request('http://127.0.0.1/users/details_ignore_target/report', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer dev:${tc.reporter}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ reason: tc.reason, details: tc.details }),
+          }),
+          env
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true });
+      }
+
+      // Eski istemci ({ reason: 'other' }), details: null, details: '' -> 200 ve details: null
+      const emptyOtherCases: Array<{ reporter: string; body: Record<string, unknown> }> = [
+        { reporter: 'rep_legacy_other', body: { reason: 'other' } },
+        { reporter: 'rep_null_other', body: { reason: 'other', details: null } },
+        { reporter: 'rep_empty_other', body: { reason: 'other', details: '' } },
+      ];
+      for (const tc of emptyOtherCases) {
+        const res = await worker.fetch(
+          new Request('http://127.0.0.1/users/details_ignore_target/report', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer dev:${tc.reporter}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(tc.body),
+          }),
+          env
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true });
+      }
+
+      const adminRes = await worker.fetch(
+        new Request('http://127.0.0.1/admin/reports?reportedUid=details_ignore_target', {
+          headers: { Authorization: 'Bearer admin-tok' },
+        }),
+        env
+      );
+      expect(adminRes.status).toBe(200);
+      const adminBody = (await adminRes.json()) as {
+        reports: Array<{ reporterUid: string; details: string | null }>;
+      };
+      expect(adminBody.reports).toHaveLength(6);
+      for (const r of adminBody.reports) {
+        expect(r.details).toBeNull();
+      }
+    });
+
+    it('7. details ile 409 already_reported ve 429 daily_limit_exceeded davranışları korunur', async () => {
+      const { env, getOrCreateProfile } = createEnv({ MAX_REPORTS_PER_DAY: '2' });
+
+      for (const uid of ['lim_target_1', 'lim_target_2', 'lim_target_3']) {
+        const p = getOrCreateProfile(uid);
+        await p.getProfile(uid, 0, false);
+      }
+
+      // 1. bildirim -> 200
+      const r1 = await worker.fetch(
+        new Request('http://127.0.0.1/users/lim_target_1/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:limit_reporter',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: 'İlk açıklama' }),
+        }),
+        env
+      );
+      expect(r1.status).toBe(200);
+
+      // Aynı hedefe details ile tekrar -> 409 already_reported
+      const rDup = await worker.fetch(
+        new Request('http://127.0.0.1/users/lim_target_1/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:limit_reporter',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: 'Tekrar açıklama' }),
+        }),
+        env
+      );
+      expect(rDup.status).toBe(409);
+      expect(((await rDup.json()) as any).error).toBe('already_reported');
+
+      // 2. farklı hedef -> 200 (günlük limit 2 doldu)
+      const r2 = await worker.fetch(
+        new Request('http://127.0.0.1/users/lim_target_2/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:limit_reporter',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: 'İkinci açıklama' }),
+        }),
+        env
+      );
+      expect(r2.status).toBe(200);
+
+      // 3. farklı hedef -> 429 daily_limit_exceeded
+      const r3 = await worker.fetch(
+        new Request('http://127.0.0.1/users/lim_target_3/report', {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer dev:limit_reporter',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: 'Üçüncü açıklama' }),
+        }),
+        env
+      );
+      expect(r3.status).toBe(429);
+      expect(((await r3.json()) as any).error).toBe('daily_limit_exceeded');
+    });
   });
 });

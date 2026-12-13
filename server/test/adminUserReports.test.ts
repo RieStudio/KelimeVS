@@ -364,6 +364,11 @@ describe('Admin unified user-reports endpoints', () => {
           other: number;
         };
         lastReportedAtMs: number;
+        otherDetails: Array<{
+          id: string;
+          details: string;
+          createdAt: number;
+        }>;
       }>;
       total: number;
     };
@@ -394,6 +399,7 @@ describe('Admin unified user-reports endpoints', () => {
       'byReason',
       'lastReportedAtMs',
       'nickname',
+      'otherDetails',
       'photoBlocked',
       'photoUrl',
       'reporterCount',
@@ -401,6 +407,7 @@ describe('Admin unified user-reports endpoints', () => {
       'uid',
       'useGooglePhoto',
     ]);
+    expect(bodyAll.reports[0].otherDetails).toEqual([]);
 
     // Filter by reason=inappropriate_nickname -> alpha & gamma (alpha's byReason still shows all reasons)
     const resNick = await worker.fetch(
@@ -528,5 +535,202 @@ describe('Admin unified user-reports endpoints', () => {
       env.USER_PROFILE!.idFromName('user_del_all')
     ) as unknown as UserProfile;
     expect((await stub.getAdminPhotoSummary()).photoBlocked).toBe(true);
+  });
+
+  it('POST /users/:uid/report details akışı: other saklama, diğer sebepte yoksayma, doğrulama, otherDetails(max 10, en yeni önce, reporter yok) ve DELETE /me temizliği', async () => {
+    const { env, rsCtx } = createEnv({ ALLOW_DEV_AUTH: 'true' });
+    await seedProfile(env, 'target_details_user', { nickname: 'HedefKullanici' });
+    await seedProfile(env, 'reporter_del_user', { nickname: 'SilinecekUye' });
+
+    const logSpy = vi.spyOn(console, 'log');
+    const warnSpy = vi.spyOn(console, 'warn');
+    const errSpy = vi.spyOn(console, 'error');
+
+    const secretText = 'Ozel serbest metin kontrol 123';
+
+    // (a) details ile other raporu -> 200 { ok: true }
+    const resOther = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_del_user',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          reason: 'other',
+          details: `  ${secretText}\r\n\r\n\r\nsatir2\u202E  `,
+        }),
+      }),
+      env
+    );
+    expect(resOther.status).toBe(200);
+    expect(await resOther.json()).toEqual({ ok: true });
+
+    // (b) başka sebepte details yok sayılır (hata yok, null kaydedilir)
+    const resCheating = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_cheating',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          reason: 'cheating',
+          details: 'Yok sayilmali',
+        }),
+      }),
+      env
+    );
+    expect(resCheating.status).toBe(200);
+
+    // (f) eski istemci gövdesi { reason: 'other' } çalışır -> details null
+    const resOldClient = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_old_client',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other' }),
+      }),
+      env
+    );
+    expect(resOldClient.status).toBe(200);
+
+    // (c) boş/yalnız boşluk details -> null, hata yok
+    const resWhitespace = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_ws',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other', details: '   \n\t  ' }),
+      }),
+      env
+    );
+    expect(resWhitespace.status).toBe(200);
+
+    // (d) 301 karakter -> 400 invalid_details; string olmayan tip -> 400 invalid_details
+    const resTooLong = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_too_long',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other', details: 'x'.repeat(301) }),
+      }),
+      env
+    );
+    expect(resTooLong.status).toBe(400);
+    expect(((await resTooLong.json()) as any).error).toBe('invalid_details');
+
+    const resWrongType = await worker.fetch(
+      new Request('https://api.test/users/target_details_user/report', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer dev:reporter_wrong_type',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'other', details: 42 }),
+      }),
+      env
+    );
+    expect(resWrongType.status).toBe(400);
+    expect(((await resWrongType.json()) as any).error).toBe('invalid_details');
+
+    // GET /admin/reports içinde details kontrolü
+    const adminReportsRes = await worker.fetch(
+      new Request('https://api.test/admin/reports?reportedUid=target_details_user', {
+        headers: { Authorization: 'Bearer admin-secret-token' },
+      }),
+      env
+    );
+    expect(adminReportsRes.status).toBe(200);
+    const adminReportsBody = (await adminReportsRes.json()) as {
+      reports: Array<{ reporterUid: string; reason: string; details: string | null }>;
+    };
+    const byRep = new Map(adminReportsBody.reports.map((r) => [r.reporterUid, r]));
+    expect(byRep.get('reporter_del_user')?.details).toBe(`${secretText}\n\nsatir2`);
+    expect(byRep.get('reporter_cheating')?.details).toBeNull();
+    expect(byRep.get('reporter_old_client')?.details).toBeNull();
+    expect(byRep.get('reporter_ws')?.details).toBeNull();
+
+    // (i) 12 adet ek other + details ekle -> otherDetails en fazla 10 ve en yeni önce, reporter bilgisi yok
+    const baseTime = Date.now() + 10_000;
+    for (let i = 1; i <= 12; i++) {
+      const r = await worker.fetch(
+        new Request('https://api.test/users/target_details_user/report', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer dev:reporter_bulk_${i}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ reason: 'other', details: `Aciklama #${i}` }),
+        }),
+        env
+      );
+      expect(r.status).toBe(200);
+      rsCtx.db
+        .prepare('UPDATE reports SET created_at = ? WHERE reporter_uid = ?')
+        .run(baseTime + i * 1000, `reporter_bulk_${i}`);
+    }
+
+    const userReportsRes = await worker.fetch(
+      new Request('https://api.test/admin/user-reports?reason=other', {
+        headers: { Authorization: 'Bearer admin-secret-token' },
+      }),
+      env
+    );
+    expect(userReportsRes.status).toBe(200);
+    const userReportsBody = (await userReportsRes.json()) as {
+      reports: Array<{
+        uid: string;
+        otherDetails: Array<Record<string, unknown>>;
+      }>;
+    };
+    const targetItem = userReportsBody.reports.find((r) => r.uid === 'target_details_user');
+    expect(targetItem).toBeDefined();
+    expect(targetItem!.otherDetails).toHaveLength(10);
+    expect(targetItem!.otherDetails[0].details).toBe('Aciklama #12');
+    expect(targetItem!.otherDetails[9].details).toBe('Aciklama #3');
+    for (const d of targetItem!.otherDetails) {
+      expect(Object.keys(d).sort()).toEqual(['createdAt', 'details', 'id']);
+    }
+
+    // (h) DELETE /me sonrası reporter_del_user'ın yazdığı details NULL olur, satır korunur
+    const delMeRes = await worker.fetch(
+      new Request('https://api.test/me', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer dev:reporter_del_user' },
+      }),
+      env
+    );
+    expect(delMeRes.status).toBe(200);
+
+    const afterDelReportsRes = await worker.fetch(
+      new Request('https://api.test/admin/reports?reportedUid=target_details_user', {
+        headers: { Authorization: 'Bearer admin-secret-token' },
+      }),
+      env
+    );
+    const afterDelBody = (await afterDelReportsRes.json()) as {
+      reports: Array<{ reporterUid: string; reason: string; details: string | null }>;
+    };
+    const deletedAuthorRow = afterDelBody.reports.find(
+      (r) => r.reporterUid === 'reporter_del_user'
+    );
+    expect(deletedAuthorRow).toBeDefined();
+    expect(deletedAuthorRow?.reason).toBe('other');
+    expect(deletedAuthorRow?.details).toBeNull();
+
+    // Serbest metin hiçbir loga yazılmamış olmalı
+    for (const spy of [logSpy, warnSpy, errSpy]) {
+      for (const call of spy.mock.calls) {
+        expect(call.map(String).join(' ')).not.toContain(secretText);
+      }
+      spy.mockRestore();
+    }
   });
 });
