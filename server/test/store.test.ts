@@ -610,13 +610,24 @@ describe('Store & Avatar Frames - Server Tests', () => {
         expect(silver.tier).toBe('basic');
         expect(silver.order).toBe(13);
 
-        const bronze = data.items.find((i: any) => i.id === 'bronze_engraved');
-        expect(bronze).toBeDefined();
-        expect(bronze.name).toBe('Bronz Oyma');
-        expect(bronze.cost).toBe(420);
-        expect(bronze.kind).toBe('visual');
-        expect(bronze.tier).toBe('basic');
-        expect(bronze.order).toBe(12);
+        if (Number(build) < 23) {
+          const bronze = data.items.find((i: any) => i.id === 'bronze_engraved');
+          expect(bronze).toBeDefined();
+          expect(bronze.name).toBe('Bronz Oyma');
+          expect(bronze.cost).toBe(420);
+          expect(bronze.kind).toBe('visual');
+          expect(bronze.tier).toBe('basic');
+          expect(bronze.order).toBe(12);
+        } else {
+          expect(data.items.find((i: any) => i.id === 'bronze_engraved')).toBeUndefined();
+          const carbon = data.items.find((i: any) => i.id === 'carbon');
+          expect(carbon).toBeDefined();
+          expect(carbon.name).toBe('Karbon');
+          expect(carbon.cost).toBe(420);
+          expect(carbon.kind).toBe('visual');
+          expect(carbon.tier).toBe('basic');
+          expect(carbon.order).toBe(12);
+        }
 
         const emerald = data.items.find((i: any) => i.id === 'emerald');
         expect(emerald).toBeDefined();
@@ -1190,7 +1201,7 @@ describe('Store & Avatar Frames - Server Tests', () => {
         [9, 'wood', 150, 'basic'],
         [10, 'rope', 220, 'basic'],
         [11, 'gear', 300, 'basic'],
-        [12, 'bronze_engraved', 420, 'basic'],
+        [12, 'carbon', 420, 'basic'],
         [13, 'silver_engraved', 550, 'basic'],
         [14, 'ice', 750, 'medium'],
         [15, 'iznik', 950, 'medium'],

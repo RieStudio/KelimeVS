@@ -36,7 +36,7 @@ void main() {
       const validFrames = {
         'classic',
         'silver_engraved',
-        'bronze_engraved',
+        'carbon',
         'gear',
         'ice',
         'emerald',

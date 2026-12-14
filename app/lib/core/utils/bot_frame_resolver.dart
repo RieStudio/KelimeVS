@@ -5,7 +5,7 @@
 /// Dağılım:
 /// - %60 Klasik (classic)
 /// - %8 Gümüş Oyma (silver_engraved)
-/// - %8 Bronz Oyma (bronze_engraved)
+/// - %8 Karbon (carbon)
 /// - %6 Dişli (gear)
 /// - %5 Buz (ice)
 /// - %4 Zümrüt (emerald)
@@ -31,7 +31,7 @@ abstract final class BotFrameResolver {
     } else if (bucket < 68) {
       return 'silver_engraved';
     } else if (bucket < 76) {
-      return 'bronze_engraved';
+      return 'carbon';
     } else if (bucket < 82) {
       return 'gear';
     } else if (bucket < 87) {

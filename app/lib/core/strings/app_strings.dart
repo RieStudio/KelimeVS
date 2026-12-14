@@ -690,6 +690,15 @@ abstract final class AppStrings {
   static const String frameIce = 'Buz';
   static const String frameGear = 'Dişli';
   static const String frameNazar = 'Nazar Boncuğu';
+  static const String frameWood = 'Ahşap';
+  static const String frameRope = 'Denizci Halatı';
+  static const String frameCarbon = 'Karbon';
+  static const String frameIznik = 'İznik Çini';
+  static const String frameAmethyst = 'Ametist';
+  static const String frameCelestial = 'Gece';
+  static const String frameFlame = 'Alev';
+  static const String frameCyber = 'Siber';
+  static const String frameLaurel = 'Şampiyon Defnesi';
 
   static String frameMigrationNotice(int refundedCoins) =>
       'Eski çerçeveler kaldırıldı, $refundedCoins jeton hesabına iade edildi.';
@@ -728,6 +737,24 @@ abstract final class AppStrings {
         return frameGear;
       case 'nazar':
         return frameNazar;
+      case 'wood':
+        return frameWood;
+      case 'rope':
+        return frameRope;
+      case 'carbon':
+        return frameCarbon;
+      case 'iznik':
+        return frameIznik;
+      case 'amethyst':
+        return frameAmethyst;
+      case 'celestial':
+        return frameCelestial;
+      case 'flame':
+        return frameFlame;
+      case 'cyber':
+        return frameCyber;
+      case 'laurel':
+        return frameLaurel;
       case 'classic':
       default:
         return frameClassic;

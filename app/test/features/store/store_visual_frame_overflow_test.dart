@@ -31,7 +31,7 @@ void main() {
     final testFrames = [
       ('vine', 'Sarmaşık', 900, 'premium', 'visual'),
       ('silver_engraved', 'Gümüş Oyma', 400, 'basic', 'visual'),
-      ('bronze_engraved', 'Bronz Oyma', 250, 'basic', 'visual'),
+      ('carbon', 'Karbon', 420, 'basic', 'visual'),
       ('gold_leaf', 'Altın Yaprak', 600, 'medium', 'visual'),
       ('classic', 'Klasik', 0, null, 'procedural'),
       ('diamond', 'Elmas', 800, null, 'procedural'),
@@ -118,7 +118,7 @@ void main() {
     final testFrames = [
       ('vine', 'Sarmaşık', 900),
       ('silver_engraved', 'Gümüş Oyma', 400),
-      ('bronze_engraved', 'Bronz Oyma', 250),
+      ('carbon', 'Karbon', 420),
       ('gold_leaf', 'Altın Yaprak', 600),
     ];
 

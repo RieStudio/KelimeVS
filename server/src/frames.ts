@@ -76,6 +76,17 @@ export const FRAME_CATALOG: readonly FrameCatalogItem[] = [
     kind: 'visual',
     tier: 'basic',
     minClientBuild: DEFAULT_VISUAL_FRAMES_MIN_BUILD,
+    retiredFromBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
+  },
+  {
+    id: 'carbon',
+    name: 'Karbon',
+    cost: 420,
+    description: 'Mat karbon fiber dokulu ve titanyum vidalı çerçeve',
+    order: 12,
+    kind: 'visual',
+    tier: 'basic',
+    minClientBuild: DEFAULT_NEW_VISUAL_FRAMES_MIN_BUILD,
   },
   {
     id: 'silver_engraved',
@@ -236,7 +247,10 @@ export function getRetiredFromBuildForFrame(
   item: FrameCatalogItem,
   env?: { RETIRED_FRAMES_BUILD?: string }
 ): number | undefined {
-  if (item.retiredFromBuild !== undefined && env?.RETIRED_FRAMES_BUILD) {
+  if (
+    item.retiredFromBuild === DEFAULT_RETIRED_FRAMES_BUILD &&
+    env?.RETIRED_FRAMES_BUILD
+  ) {
     const parsed = parseInt(env.RETIRED_FRAMES_BUILD, 10);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;
   }

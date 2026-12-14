@@ -135,13 +135,13 @@ void main() {
       expect(dimVine44.frameSize, closeTo(57.2, 0.01));
       expect(dimVine44.avatarSize, closeTo(57.2 * 0.678, 0.01));
 
-      final dimBronze44 = VisualFrameRegistry.calculateDimensionsForFrame(
-        frameId: 'bronze_engraved',
+      final dimCarbon44 = VisualFrameRegistry.calculateDimensionsForFrame(
+        frameId: 'carbon',
         avatarSize: 44.0,
       );
-      expect(dimBronze44.isClamped, isFalse);
-      expect(dimBronze44.frameSize, closeTo(44.0 / 0.821, 0.01));
-      expect(dimBronze44.avatarSize, equals(44.0));
+      expect(dimCarbon44.isClamped, isFalse);
+      expect(dimCarbon44.frameSize, closeTo(44.0 / 0.797, 0.01));
+      expect(dimCarbon44.avatarSize, equals(44.0));
     });
 
     test('sizing math for large area (D > 48 dp) does not clamp', () {
@@ -179,8 +179,10 @@ void main() {
       expect(AvatarFrameType.fromId('vine'), equals(AvatarFrameType.vine));
       expect(AvatarFrameType.fromId('silver_engraved'),
           equals(AvatarFrameType.silverEngraved));
+      expect(AvatarFrameType.fromId('carbon'),
+          equals(AvatarFrameType.carbon));
       expect(AvatarFrameType.fromId('bronze_engraved'),
-          equals(AvatarFrameType.bronzeEngraved));
+          equals(AvatarFrameType.classic));
       expect(AvatarFrameType.fromId('gold_leaf'),
           equals(AvatarFrameType.goldLeaf));
       expect(AvatarFrameType.fromId('emerald'),
@@ -334,7 +336,7 @@ void main() {
     final frames = [
       ('vine', 'assets/frames/frame_vine.png'),
       ('silver_engraved', 'assets/frames/frame_silver.png'),
-      ('bronze_engraved', 'assets/frames/frame_bronze.png'),
+      ('carbon', 'assets/frames/frame_carbon.png'),
       ('gold_leaf', 'assets/frames/frame_gold.png'),
     ];
 
@@ -357,7 +359,7 @@ void main() {
     final frames = [
       ('vine', 'assets/frames/frame_vine.png'),
       ('silver_engraved', 'assets/frames/frame_silver.png'),
-      ('bronze_engraved', 'assets/frames/frame_bronze.png'),
+      ('carbon', 'assets/frames/frame_carbon.png'),
       ('gold_leaf', 'assets/frames/frame_gold.png'),
     ];
 

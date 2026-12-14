@@ -43,11 +43,11 @@ abstract final class VisualFrameRegistry {
       innerRatio: 0.821,
       fileName: 'frame_silver.png',
     ),
-    'bronze_engraved': VisualFrameDefinition(
-      id: 'bronze_engraved',
-      assetPath: 'assets/frames/frame_bronze.png',
-      innerRatio: 0.821,
-      fileName: 'frame_bronze.png',
+    'carbon': VisualFrameDefinition(
+      id: 'carbon',
+      assetPath: 'assets/frames/frame_carbon.png',
+      innerRatio: 0.797,
+      fileName: 'frame_carbon.png',
     ),
     'gold_leaf': VisualFrameDefinition(
       id: 'gold_leaf',

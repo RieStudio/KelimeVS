@@ -111,39 +111,9 @@ class _PurchaseBottomSheetState extends State<PurchaseBottomSheet> {
                 );
               },
             ),
-            const SizedBox(height: AppDimens.space16),
-
-            // Fiyat Rozeti veya Durum
-            if (!item.owned) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppDimens.space16,
-                  vertical: AppDimens.space8,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: AppDimens.borderRadiusFull,
-                  border: Border.all(
-                    color: AppColors.ink,
-                    width: AppDimens.borderThin,
-                  ),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CoinIcon(size: 24),
-                      const SizedBox(width: AppDimens.space8),
-                      Text(
-                        '${item.price}${AppStrings.coinSuffix}',
-                        style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ] else ...[
+            // Koleksiyon Durumu (yalnızca sahip olunan çerçevelerde)
+            if (item.owned) ...[
+              const SizedBox(height: AppDimens.space16),
               Text(
                 item.isEquipped
                     ? AppStrings.equippedStatus
@@ -183,8 +153,8 @@ class _PurchaseBottomSheetState extends State<PurchaseBottomSheet> {
               _isSubmitting
                   ? const Center(child: CircularProgressIndicator())
                   : PrimaryButton(
-                      text:
-                          '${AppStrings.buyAction} (${item.price}${AppStrings.coinSuffix})',
+                      text: '${AppStrings.buyAction} ${item.price}',
+                      trailingIcon: const CoinIcon(size: 24),
                       onPressed: () async {
                         if (_isSubmitting) return;
                         final nav = Navigator.of(context);
@@ -198,8 +168,9 @@ class _PurchaseBottomSheetState extends State<PurchaseBottomSheet> {
                       },
                     )
             else
-              const SecondaryButton(
-                text: AppStrings.insufficientCoins,
+              SecondaryButton(
+                text: '${AppStrings.insufficientCoins} ${item.price}',
+                trailingIcon: const CoinIcon(size: 24),
                 onPressed: null, // Yetersiz bakiye
               ),
             const SizedBox(height: AppDimens.space8),

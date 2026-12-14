@@ -21,6 +21,7 @@ class PrimaryButton extends StatelessWidget {
   final Color? backgroundColor;
   final Color? shadowColor;
   final Widget? leadingIcon;
+  final Widget? trailingIcon;
   final GameSoundEvent? feedbackEvent;
 
   const PrimaryButton({
@@ -36,6 +37,7 @@ class PrimaryButton extends StatelessWidget {
     this.backgroundColor,
     this.shadowColor,
     this.leadingIcon,
+    this.trailingIcon,
     this.feedbackEvent = GameSoundEvent.tap,
   });
 
@@ -152,6 +154,10 @@ class PrimaryButton extends StatelessWidget {
                                           textAlign: TextAlign.center,
                                           maxLines: 1,
                                         ),
+                                        if (trailingIcon != null) ...[
+                                          const SizedBox(width: AppDimens.space6),
+                                          trailingIcon!,
+                                        ],
                                       ],
                                     ),
                                   ),

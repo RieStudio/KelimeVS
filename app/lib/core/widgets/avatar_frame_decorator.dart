@@ -5,7 +5,7 @@ enum AvatarFrameType {
   classic,
   vine,
   silverEngraved,
-  bronzeEngraved,
+  carbon,
   goldLeaf,
   emerald,
   sakura,
@@ -31,8 +31,8 @@ enum AvatarFrameType {
         return AvatarFrameType.vine;
       case 'silver_engraved':
         return AvatarFrameType.silverEngraved;
-      case 'bronze_engraved':
-        return AvatarFrameType.bronzeEngraved;
+      case 'carbon':
+        return AvatarFrameType.carbon;
       case 'gold_leaf':
         return AvatarFrameType.goldLeaf;
       case 'emerald':

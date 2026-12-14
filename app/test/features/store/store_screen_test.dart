@@ -300,13 +300,12 @@ void main() {
       await tester.tap(buyButton);
       await tester.pumpAndSettle();
 
-      // PurchaseBottomSheet should be open
+      // PurchaseBottomSheet should be open; bakiye yeterliyken ayrı fiyat etiketi gizlenir
       expect(find.byType(PurchaseBottomSheet), findsOneWidget);
-      expect(find.text('100${AppStrings.coinSuffix}'), findsOneWidget);
+      expect(find.text('100${AppStrings.coinSuffix}'), findsNothing);
 
       // Tap confirm button in sheet
-      final confirmButton =
-          find.text('${AppStrings.buyAction} (100${AppStrings.coinSuffix})');
+      final confirmButton = find.text('${AppStrings.buyAction} 100');
       expect(confirmButton, findsOneWidget);
       await tester.tap(confirmButton);
       await tester.pumpAndSettle();
@@ -368,7 +367,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester
-          .tap(find.text('${AppStrings.buyAction} (100${AppStrings.coinSuffix})'));
+          .tap(find.text('${AppStrings.buyAction} 100'));
       await tester.pumpAndSettle();
 
       // Satın alma sonrası:
@@ -495,9 +494,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(PurchaseBottomSheet), findsOneWidget);
-      expect(find.text('100${AppStrings.coinSuffix}'), findsOneWidget);
-      expect(find.text('${AppStrings.buyAction} (100${AppStrings.coinSuffix})'),
-          findsOneWidget);
+      expect(find.text('100${AppStrings.coinSuffix}'), findsNothing);
+      expect(find.text('${AppStrings.buyAction} 100'), findsOneWidget);
     });
 
     testWidgets(
@@ -1186,7 +1184,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(
-          find.text('${AppStrings.buyAction} (100${AppStrings.coinSuffix})'),
+          find.text('${AppStrings.buyAction} 100'),
         );
         await tester.pumpAndSettle();
 

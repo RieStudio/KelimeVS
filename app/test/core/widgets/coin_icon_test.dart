@@ -175,15 +175,36 @@ void main() {
       expect(find.text('G'), findsNothing);
     });
 
-    testWidgets('10. PurchaseBottomSheet içinde CoinIcon(size: 24) kullanılır', (tester) async {
+    testWidgets('10. PurchaseBottomSheet: Satın Al ve Yetersiz jeton butonlarında CoinIcon(size: 24) kullanılır', (tester) async {
       const testItem = StoreItem(
-        id: 'frame_gold',
-        name: 'Altın Çerçeve',
+        id: 'gold_leaf',
+        name: 'Altın Yaprak',
         price: 250,
         owned: false,
         isEquipped: false,
       );
 
+      // Yetersiz bakiye (100 < 250): 'Yetersiz jeton 250' + CoinIcon(size: 24), ayrı rozet yok
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PurchaseBottomSheet(
+              item: testItem,
+              userCoins: 100,
+              playerName: 'Ahmet',
+            ),
+          ),
+        ),
+      );
+
+      final iconFinderInsufficient = find.byType(CoinIcon);
+      expect(iconFinderInsufficient, findsOneWidget);
+      expect(tester.widget<CoinIcon>(iconFinderInsufficient).size, 24.0);
+      expect(find.text('Yetersiz jeton 250'), findsOneWidget);
+      expect(find.text('250 jeton'), findsNothing);
+      expect(find.text('G'), findsNothing);
+
+      // Yeterli bakiye (500 >= 250): 'Satın Al 250' + CoinIcon(size: 24), ayrı rozet yok
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -196,11 +217,11 @@ void main() {
         ),
       );
 
-      final iconFinder = find.byType(CoinIcon);
-      expect(iconFinder, findsOneWidget);
-      final icon = tester.widget<CoinIcon>(iconFinder);
-      expect(icon.size, 24.0);
-      expect(find.text('G'), findsNothing);
+      final iconFinderBuy = find.byType(CoinIcon);
+      expect(iconFinderBuy, findsOneWidget);
+      expect(tester.widget<CoinIcon>(iconFinderBuy).size, 24.0);
+      expect(find.text('Satın Al 250'), findsOneWidget);
+      expect(find.text('250 jeton'), findsNothing);
     });
 
     testWidgets('11. StoreFrameCard içinde CoinIcon(size: 18) kullanılır', (tester) async {

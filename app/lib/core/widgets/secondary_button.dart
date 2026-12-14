@@ -19,6 +19,7 @@ class SecondaryButton extends StatelessWidget {
   final Color? borderColor;
   final List<BoxShadow>? boxShadow;
   final double? horizontalPadding;
+  final Widget? trailingIcon;
   final GameSoundEvent? feedbackEvent;
 
   const SecondaryButton({
@@ -32,6 +33,7 @@ class SecondaryButton extends StatelessWidget {
     this.borderColor,
     this.boxShadow,
     this.horizontalPadding,
+    this.trailingIcon,
     this.feedbackEvent = GameSoundEvent.tap,
   });
 
@@ -42,6 +44,7 @@ class SecondaryButton extends StatelessWidget {
     this.width,
     this.height = AppDimens.secondaryButtonHeight,
     this.horizontalPadding,
+    this.trailingIcon,
     this.feedbackEvent = GameSoundEvent.tap,
   })  : backgroundColor = AppColors.card,
         textColor = AppColors.dangerText,
@@ -108,13 +111,22 @@ class SecondaryButton extends StatelessWidget {
                           ),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Text(
-                              text,
-                              style: AppTextStyles.secondaryButton.copyWith(
-                                color: textColor ?? AppColors.ink,
-                              ),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  text,
+                                  style: AppTextStyles.secondaryButton.copyWith(
+                                    color: textColor ?? AppColors.ink,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                ),
+                                if (trailingIcon != null) ...[
+                                  const SizedBox(width: AppDimens.space6),
+                                  trailingIcon!,
+                                ],
+                              ],
                             ),
                           ),
                         ),
