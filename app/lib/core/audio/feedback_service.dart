@@ -499,10 +499,10 @@ class VibratorHapticDriver implements HapticDriver {
   static const int maxDurationMs = 60;
 
   static const Map<HapticPattern, VibratorSpec> patternSpecs = {
-    HapticPattern.selectionClick: VibratorSpec(durationMs: 15, amplitude: 90),
-    HapticPattern.lightImpact: VibratorSpec(durationMs: 22, amplitude: 130),
-    HapticPattern.mediumImpact: VibratorSpec(durationMs: 32, amplitude: 185),
-    HapticPattern.heavyImpact: VibratorSpec(durationMs: 48, amplitude: 235),
+    HapticPattern.selectionClick: VibratorSpec(durationMs: 20, amplitude: 135),
+    HapticPattern.lightImpact: VibratorSpec(durationMs: 28, amplitude: 175),
+    HapticPattern.mediumImpact: VibratorSpec(durationMs: 40, amplitude: 220),
+    HapticPattern.heavyImpact: VibratorSpec(durationMs: 56, amplitude: 255),
   };
 
   final VibratorBackend _backend;

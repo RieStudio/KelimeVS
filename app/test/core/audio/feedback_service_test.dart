@@ -422,10 +422,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(backend.vibrated, [
-        (duration: 15, amplitude: 90),
-        (duration: 22, amplitude: 130),
-        (duration: 32, amplitude: 185),
-        (duration: 48, amplitude: 235),
+        (duration: 20, amplitude: 135),
+        (duration: 28, amplitude: 175),
+        (duration: 40, amplitude: 220),
+        (duration: 56, amplitude: 255),
       ]);
       for (final call in backend.vibrated) {
         expect(call.duration, lessThanOrEqualTo(60));
@@ -442,7 +442,7 @@ void main() {
       await driver.trigger(HapticPattern.mediumImpact);
       await Future<void>.delayed(Duration.zero);
 
-      expect(backend.vibrated, [(duration: 32, amplitude: -1)]);
+      expect(backend.vibrated, [(duration: 40, amplitude: -1)]);
     });
 
     test('(b) hasVibrator false iken fallback HapticDriver kullanır', () async {
