@@ -612,7 +612,8 @@ void main() {
       expect(find.byKey(const Key('coins_tab_ad_reward_card')), findsNothing);
       expect(find.text('Ücretsiz Jeton'), findsNothing);
       expect(find.byKey(const Key('coins_tab_watch_ad_button')), findsOneWidget);
-      expect(find.text('Reklamla +15 jeton'), findsOneWidget);
+      expect(find.text('+15 jeton'), findsOneWidget);
+      expect(find.textContaining('Reklamla'), findsNothing);
       expect(find.textContaining('Bugün'), findsNothing);
     });
 

@@ -343,5 +343,70 @@ void main() {
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(find.text(AppStrings.settingsTitle), findsOneWidget);
     });
+
+    testWidgets('yüksek ekranda (390x900) içerik sığar ve sayfa kaydırılamaz', (tester) async {
+      tester.view.physicalSize = const Size(390, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(createWidget(isDebug: false));
+      await tester.pumpAndSettle();
+
+      final scrollableState = tester.state<ScrollableState>(
+        find.byType(Scrollable),
+      );
+      expect(scrollableState.position.maxScrollExtent, equals(0.0));
+
+      await tester.fling(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -300),
+        800,
+      );
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, equals(0.0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('küçük ekranda (320x480) ve büyük yazı ölçeğinde (2.0) kaydırılabilir ve overflow olmaz', (tester) async {
+      for (final (size, scale) in const [
+        (Size(320, 480), 1.0),
+        (Size(390, 900), 2.0),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              networkStatusProvider.overrideWith(() => _FakeNetworkNotifier(true)),
+              packageInfoProvider.overrideWith((ref) async => testPackageInfo),
+            ],
+            child: MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: const MaterialApp(
+                home: SettingsScreen(isDebug: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        final scrollableState = tester.state<ScrollableState>(
+          find.byType(Scrollable),
+        );
+        expect(scrollableState.position.maxScrollExtent, greaterThan(0.0));
+      }
+    });
   });
 }

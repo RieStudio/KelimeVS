@@ -853,7 +853,7 @@ abstract final class AppStrings {
   static String adWatchForEnergy(int amount) => 'Reklam İzle +$amount Enerji';
   static String adWatchForCoins(int amount) => 'Reklam İzle +$amount Jeton';
   static String adWallEnergyButton(int amount) => 'Reklamla +$amount enerji';
-  static String adStoreCoinsButton(int amount) => 'Reklamla +$amount jeton';
+  static String adStoreCoinsButton(int amount) => '+$amount jeton';
   static String adRemainingToday(int remaining, int cap) =>
       'Bugün $remaining/$cap';
   static String adWinDoubleButton(int amount) =>

@@ -1103,10 +1103,11 @@ void main() {
             ),
           );
 
-      // CoinsTabView (Bugün x/y satırı yok)
+      // CoinsTabView (Bugün x/y satırı ve "Reklamla" öneki yok)
       await tester.pumpWidget(wrap(const CoinsTabView()));
       await tester.pump();
-      expect(find.text('Reklamla +20 jeton'), findsOneWidget);
+      expect(find.text('+20 jeton'), findsOneWidget);
+      expect(find.textContaining('Reklamla'), findsNothing);
       expect(find.textContaining('Bugün'), findsNothing);
       expect(tester.takeException(), isNull);
 
@@ -1218,7 +1219,8 @@ void main() {
       // Süre dolduğunda (300 sn tamamlandığında) buton otomatik aktif olur
       fakeNowMs += 299_000;
       await tester.pump(const Duration(seconds: 299));
-      expect(find.text('Reklamla +20 jeton'), findsOneWidget);
+      expect(find.text('+20 jeton'), findsOneWidget);
+      expect(find.textContaining('Reklamla'), findsNothing);
       expect(find.text('4:59'), findsNothing);
     });
   });

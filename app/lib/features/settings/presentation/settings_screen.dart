@@ -107,20 +107,29 @@ class SettingsScreen extends ConsumerWidget {
 
             // Ayarlar Listesi
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppDimens.screenPaddingHorizontal,
-                  vertical: AppDimens.space8,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final minContentHeight =
+                      (constraints.maxHeight - AppDimens.space8 * 2)
+                          .clamp(0.0, double.infinity);
+
+                  return SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppDimens.screenPaddingHorizontal,
+                      vertical: AppDimens.space8,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: minContentHeight),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                     // 0. Oyun / Maç İstekleri Grubu
                     const Text(
                       AppStrings.settingsSectionMatchRequests,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space8),
+                    const SizedBox(height: AppDimens.space6),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -160,14 +169,14 @@ class SettingsScreen extends ConsumerWidget {
                         },
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space24),
+                    const SizedBox(height: AppDimens.space16),
 
                     // 0.5. Ses ve Titreşim Grubu
                     const Text(
                       AppStrings.settingsSectionAudioHaptics,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space8),
+                    const SizedBox(height: AppDimens.space6),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -230,14 +239,14 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space24),
+                    const SizedBox(height: AppDimens.space16),
 
                     // 1. Yasal ve Bilgilendirme Grubu
                     const Text(
                       AppStrings.settingsSectionLegal,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space8),
+                    const SizedBox(height: AppDimens.space6),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -328,14 +337,14 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space24),
+                    const SizedBox(height: AppDimens.space16),
 
                     // 2. Destek Grubu
                     const Text(
                       AppStrings.settingsSectionSupport,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space8),
+                    const SizedBox(height: AppDimens.space6),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -415,7 +424,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ],
 
-                    const SizedBox(height: AppDimens.space32),
+                    const SizedBox(height: AppDimens.space16),
 
                     // 4. Alt Bilgi / Sürüm Gösterimi
                     versionAsync.when(
@@ -448,9 +457,12 @@ class SettingsScreen extends ConsumerWidget {
                     const Center(
                       child: _RieStudioFooterLogo(),
                     ),
-                    const SizedBox(height: AppDimens.space24),
+                    const SizedBox(height: AppDimens.space12),
                   ],
                 ),
+                      ),
+                    );
+                },
               ),
             ),
           ],
@@ -486,7 +498,7 @@ class _SettingsTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: AppDimens.space16,
-            vertical: AppDimens.space12,
+            vertical: AppDimens.space10,
           ),
           child: Row(
             children: [
@@ -565,7 +577,7 @@ class _SettingsSwitchTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimens.space16,
-        vertical: AppDimens.space12,
+        vertical: AppDimens.space10,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
