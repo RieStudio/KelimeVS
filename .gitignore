@@ -19,3 +19,7 @@ server/.ghost-session.json
 **/*.aab
 admob_ids.json
 
+# Node caches & Android Gradle build reports
+node_modules/
+app/android/build/
+
