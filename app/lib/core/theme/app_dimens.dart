@@ -167,5 +167,18 @@ abstract final class AppDimens {
   static const double friendBannerProgressHeight = 4.0;
   static const double friendBannerRadius = 16.0;
   static const double friendBannerMaxWidth = 520.0;
+
+  // Oda Bekleme Ekranı VS Harf Taşları ve Çatlak Çizgi Ölçüleri
+  static const double vsTileWidth = 34.0;
+  static const double vsTileHeight = 42.0;
+  static const double vsTileRadius = 10.0;
+  static const double vsTileShadowOffset = 3.0;
+  static const double vsTileOverlap = 5.0;
+  static const double vsTileFontSize = 22.0;
+  static const double vsTileOpticalBottomPadding = 3.0;
+  static const double vsCrackWidth = 24.0;
+  static const double vsCrackRefHeight = 130.0;
+  static const double vsLeftTileAngleDeg = -8.0;
+  static const double vsRightTileAngleDeg = 7.0;
 }
 

@@ -136,6 +136,7 @@ abstract final class AppStrings {
   static const String firstQuestionLabel = 'İlk soru';
   static const String nextQuestionLabel = 'Sıradaki soru';
   static const String vs = 'VS';
+  static const String versusSemantic = 'Karşılaşma';
   static const String searchTipTitle = 'İPUCU';
 
   // Maç Öncesi İpucu Havuzu

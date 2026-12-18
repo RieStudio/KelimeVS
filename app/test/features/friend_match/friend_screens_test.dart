@@ -15,6 +15,7 @@ import 'package:app/features/friend_match/data/friend_match_client.dart';
 import 'package:app/features/friend_match/presentation/friend_host_screen.dart';
 import 'package:app/features/friend_match/presentation/friend_join_screen.dart';
 import 'package:app/features/friend_match/presentation/friend_reveal_screen.dart';
+import 'package:app/features/friend_match/presentation/widgets/versus_tiles_badge.dart';
 import 'package:app/features/game/application/match_providers.dart';
 import 'package:app/features/game/application/match_ui_state.dart';
 import 'package:app/features/game/presentation/match_screen.dart';
@@ -346,6 +347,95 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(mockClient.cancelledCode, equals('K7M9P2'));
+    });
+
+    testWidgets(
+        '3e. Host: Oda bekleme kartında V/S harf taşları ve çatlak çizgi bulunur, eski VS rozeti yoktur, Semantics doğru ve 320/390 dp + textScaler 2.0 altında taşma olmaz',
+        (tester) async {
+      for (final (width, scale) in const [
+        (390.0, 1.0),
+        (320.0, 2.0),
+        (390.0, 2.0),
+      ]) {
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final localClient = MockFriendMatchClient();
+        final semanticsHandle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MediaQuery(
+                data: MediaQueryData(
+                  size: Size(width, 844),
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: MaterialApp(
+                  home: FriendHostScreen(client: localClient),
+                ),
+              ),
+            ),
+          );
+
+          localClient.emit(
+            FriendMatchRoomCreated(
+              code: 'K7M9P2',
+              expiresAt: DateTime.now().millisecondsSinceEpoch + 300000,
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          expect(tester.takeException(), isNull);
+
+          // (a) Eski tek "VS" rozeti yok; iki ayrı "V" ve "S" harf taşı var
+          expect(find.text('VS'), findsNothing);
+          final tileV = find.byKey(const Key('versus_tile_v'));
+          final tileS = find.byKey(const Key('versus_tile_s'));
+          expect(tileV, findsOneWidget);
+          expect(tileS, findsOneWidget);
+          expect(
+            find.descendant(of: tileV, matching: find.text('V')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: tileS, matching: find.text('S')),
+            findsOneWidget,
+          );
+
+          // (b) Taş çifti ve çatlak çizgi CustomPaint + VersusCrackPainter ile mevcut
+          final badgeFinder = find.byKey(const Key('versus_tiles_badge'));
+          final crackFinder = find.byKey(const Key('versus_crack_line'));
+          expect(badgeFinder, findsOneWidget);
+          expect(crackFinder, findsOneWidget);
+
+          final crackPaint = tester.widget<CustomPaint>(
+            find.descendant(
+              of: crackFinder,
+              matching: find.byType(CustomPaint),
+            ),
+          );
+          expect(crackPaint.painter, isA<VersusCrackPainter>());
+
+          // (c) Semantics etiketi "Karşılaşma" ve çizgi ExcludeSemantics içinde
+          final badgeSemantics = tester.getSemantics(badgeFinder);
+          expect(badgeSemantics.label, equals(AppStrings.versusSemantic));
+          expect(
+            find.descendant(
+              of: crackFinder,
+              matching: find.byType(ExcludeSemantics),
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          semanticsHandle.dispose();
+          localClient.close();
+        }
+      }
     });
   });
 

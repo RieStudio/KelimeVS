@@ -21,6 +21,7 @@ import '../../profile/application/profile_notifier.dart';
 import '../data/friend_match_client.dart';
 import '../../match_request/application/presence_controller.dart';
 import 'friend_reveal_screen.dart';
+import 'widgets/versus_tiles_badge.dart';
 
 /// "Oda Kur" ekranı: 6 haneli kodu üretir, gösterir, paylaşım menüsünü açar
 /// ve rakip katıldığında maça yönlendirir.
@@ -415,11 +416,11 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
         ? profile.nickname!.trim()
         : AppStrings.friendHostYouSlot;
 
+    final innerCardRadius = BorderRadius.circular(
+      AppDimens.radiusListCard - AppDimens.borderThick,
+    );
+
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimens.space16,
-        vertical: AppDimens.space14,
-      ),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: AppDimens.borderRadiusListCard,
@@ -435,141 +436,166 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
           ),
         ],
       ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    PlayerAvatar.selfMatch(
-                      name: selfName,
-                      frame: profile.equippedFrame,
-                      avatarId: profile.avatarId,
-                      photoUrl: profile.useGooglePhoto ? profile.photoUrl : null,
-                      size: 48,
-                      includeFramePadding: false,
-                    ),
-                    const SizedBox(height: AppDimens.space6),
-                    const Text(
-                      AppStrings.friendHostYouSlot,
-                      style: TextStyle(
-                        fontFamily: AppTextStyles.fontNunito,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.friendInk,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+      child: ClipRRect(
+        borderRadius: innerCardRadius,
+        child: Stack(
+          children: [
+            // Kartın arkasında, tam yüksekliği kaplayan kırık dikey çatlak çizgisi
+            const Positioned.fill(
+              child: Center(
+                child: VersusCrackLine(
+                  key: Key('versus_crack_line'),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppDimens.space8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppDimens.space10,
-                    vertical: AppDimens.space4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.friendAmberBadge,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.friendInk,
-                      width: AppDimens.borderThin,
-                    ),
-                  ),
-                  child: const Text(
-                    'VS',
-                    style: TextStyle(
-                      fontFamily: AppTextStyles.fontFredoka,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.friendInk,
-                    ),
-                  ),
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppDimens.space16,
+                vertical: AppDimens.space14,
               ),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.friendSubtitle,
-                          width: AppDimens.borderThin,
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PlayerAvatar.selfMatch(
+                              name: selfName,
+                              frame: profile.equippedFrame,
+                              avatarId: profile.avatarId,
+                              photoUrl: profile.useGooglePhoto
+                                  ? profile.photoUrl
+                                  : null,
+                              size: 48,
+                              includeFramePadding: false,
+                            ),
+                            const SizedBox(height: AppDimens.space6),
+                            const Text(
+                              AppStrings.friendHostYouSlot,
+                              style: TextStyle(
+                                fontFamily: AppTextStyles.fontNunito,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.friendInk,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
                       ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.person_outline_rounded,
-                        color: AppColors.friendSubtitle,
-                        size: 26,
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: AppDimens.space8,
+                        ),
+                        child: SizedBox(
+                          height: 48,
+                          child: Center(
+                            child: VersusTilesBadge(
+                              key: Key('versus_tiles_badge'),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.friendSubtitle,
+                                  width: AppDimens.borderThin,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.person_outline_rounded,
+                                color: AppColors.friendSubtitle,
+                                size: 26,
+                              ),
+                            ),
+                            const SizedBox(height: AppDimens.space6),
+                            const Text(
+                              AppStrings.friendHostWaitingSlot,
+                              style: TextStyle(
+                                fontFamily: AppTextStyles.fontNunito,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.friendSubtitle,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppDimens.space10),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      borderRadius: BorderRadius.circular(AppDimens.space8),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppDimens.space8,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              AppStrings.waitingForOpponent,
+                              style: AppTextStyles.bodyText.copyWith(
+                                color: AppColors.friendSubtitle,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: AppDimens.space8),
+                          ...List.generate(3, (index) {
+                            final isActive =
+                                !disableAnimations && index == _activeDotIndex;
+                            return AnimatedContainer(
+                              duration: disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 250),
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              width: isActive ? 10 : 7,
+                              height: isActive ? 10 : 7,
+                              decoration: BoxDecoration(
+                                color: index == 0
+                                    ? AppColors.primary
+                                    : index == 1
+                                        ? AppColors.bright
+                                        : AppColors.mint,
+                                shape: BoxShape.circle,
+                              ),
+                            );
+                          }),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space6),
-                    const Text(
-                      AppStrings.friendHostWaitingSlot,
-                      style: TextStyle(
-                        fontFamily: AppTextStyles.fontNunito,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.friendSubtitle,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppDimens.space10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  AppStrings.waitingForOpponent,
-                  style: AppTextStyles.bodyText.copyWith(
-                    color: AppColors.friendSubtitle,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                ],
               ),
-              const SizedBox(width: AppDimens.space8),
-              ...List.generate(3, (index) {
-                final isActive = !disableAnimations && index == _activeDotIndex;
-                return AnimatedContainer(
-                  duration: disableAnimations
-                      ? Duration.zero
-                      : const Duration(milliseconds: 250),
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: isActive ? 10 : 7,
-                  height: isActive ? 10 : 7,
-                  decoration: BoxDecoration(
-                    color: index == 0
-                        ? AppColors.primary
-                        : index == 1
-                            ? AppColors.bright
-                            : AppColors.mint,
-                    shape: BoxShape.circle,
-                  ),
-                );
-              }),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
