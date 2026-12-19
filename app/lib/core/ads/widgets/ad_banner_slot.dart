@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../config/ad_config.dart';
+import '../../legal/legal_consent_provider.dart';
+import '../../legal/legal_consent_state.dart';
 import '../../network/network_status_provider.dart';
 import '../ad_providers.dart';
 
@@ -29,14 +31,22 @@ class AdBannerSlot extends ConsumerStatefulWidget {
 
 class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
   int? _lastRequestedWidth;
+  AdPersonalizationPreference? _lastRequestedPreference;
 
   bool get _isAdsEnabled =>
       widget.isAdsEnabledOverride ?? AdConfig.isAdsEnabled;
 
-  void _maybeLoadBanner(int widthPx) {
-    if (widthPx <= 0) return;
-    if (_lastRequestedWidth == widthPx) return;
+  void _maybeLoadBanner(
+    int widthPx,
+    AdPersonalizationPreference preference,
+  ) {
+    if (widthPx <= 0 || preference == AdPersonalizationPreference.unset) return;
+    if (_lastRequestedWidth == widthPx &&
+        _lastRequestedPreference == preference) {
+      return;
+    }
     _lastRequestedWidth = widthPx;
+    _lastRequestedPreference = preference;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
@@ -56,7 +66,9 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
 
     final networkStatus = ref.watch(networkStatusProvider).status;
     final consent = ref.watch(adConsentProvider);
+    final legalConsent = ref.watch(legalConsentProvider);
     if (networkStatus == NetworkStatus.offline ||
+        !legalConsent.isAdPreferenceSelected ||
         !consent.isSdkInitialized ||
         !consent.canRequestAds) {
       return const SizedBox.shrink();
@@ -67,10 +79,10 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
     return ValueListenableBuilder<bool>(
       valueListenable: adService.isBannerLoadedListenable,
       builder: (context, isLoaded, _) {
-        // Banner yüklenememişse veya dispose edilmişse kilit genişliğini sıfırla ki yeniden denenebilsin
+        // Banner yüklenememişse veya tercih değişimiyle dispose edilmişse yeniden yükle
         if (!isLoaded) {
           final widthPx = MediaQuery.sizeOf(context).width.truncate();
-          _maybeLoadBanner(widthPx);
+          _maybeLoadBanner(widthPx, legalConsent.adPreference);
           return const SizedBox.shrink();
         }
 

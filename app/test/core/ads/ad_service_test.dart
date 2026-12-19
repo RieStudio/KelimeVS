@@ -1,5 +1,7 @@
 import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +54,11 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           adServiceProvider.overrideWithValue(fakeService),
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           adConsentProvider.overrideWith(
             () => AdConsentNotifier(isAdsEnabledOverride: () => true),
           ),
@@ -190,6 +197,11 @@ void main() {
         overrides: [
           adServiceProvider.overrideWithValue(fakeService),
           networkStatusProvider.overrideWith(_OnlineNetworkNotifier.new),
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           adConsentProvider.overrideWith(
             () => _TestAdConsentNotifier(
               const AdConsentState(

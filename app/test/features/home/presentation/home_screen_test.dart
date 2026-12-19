@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/core/icons/app_icons.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/theme/app_colors.dart';
 import 'package:app/core/theme/app_dimens.dart';
@@ -81,6 +83,11 @@ class _FakeMatchmakingClient extends MatchmakingClient {
 Widget _buildTestApp(MatchHistoryRepository repo, {ProfileState? profileState}) {
   return ProviderScope(
     overrides: [
+      legalConsentProvider.overrideWith(
+        () => LegalConsentNotifier(
+          initialStateOverride: LegalConsentState.accepted(),
+        ),
+      ),
       matchHistoryRepositoryProvider.overrideWithValue(repo),
       matchmakingClientFactoryProvider.overrideWithValue(() => _FakeMatchmakingClient()),
       if (profileState != null)
@@ -115,6 +122,11 @@ Widget _buildMainShellTestApp(
 }) {
   return ProviderScope(
     overrides: [
+      legalConsentProvider.overrideWith(
+        () => LegalConsentNotifier(
+          initialStateOverride: LegalConsentState.accepted(),
+        ),
+      ),
       authRepositoryProvider.overrideWithValue(_HomeTestAuthRepo()),
       matchHistoryRepositoryProvider.overrideWithValue(repo),
       matchmakingClientFactoryProvider.overrideWithValue(() => _FakeMatchmakingClient()),
@@ -330,6 +342,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+      legalConsentProvider.overrideWith(
+        () => LegalConsentNotifier(
+          initialStateOverride: LegalConsentState.accepted(),
+        ),
+      ),
           matchHistoryRepositoryProvider.overrideWithValue(repo),
         ],
         child: Consumer(
@@ -704,6 +721,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+      legalConsentProvider.overrideWith(
+        () => LegalConsentNotifier(
+          initialStateOverride: LegalConsentState.accepted(),
+        ),
+      ),
             authRepositoryProvider.overrideWithValue(_HomeTestAuthRepo()),
             matchHistoryRepositoryProvider.overrideWithValue(repo),
             profileProvider.overrideWith(() => _MockProfileNotifier(profile)),

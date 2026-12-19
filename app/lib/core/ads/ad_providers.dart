@@ -12,6 +12,8 @@ import '../../features/store/application/store_notifier.dart';
 import '../audio/feedback_provider.dart';
 import '../audio/feedback_service.dart';
 import '../config/ad_config.dart';
+import '../legal/legal_consent_provider.dart';
+import '../legal/legal_consent_state.dart';
 import '../network/network_status_provider.dart';
 import '../strings/app_strings.dart';
 import 'ad_rewards_api_client.dart';
@@ -52,10 +54,15 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
   @override
   AdConsentState build() => const AdConsentState();
 
-  /// Kill-switch kapalıysa (devre dışıysa) UMP veya SDK'yı hiç çağırmaz.
+  /// Kill-switch kapalıysa veya reklam tercihi henüz seçilmediyse SDK'yı hiç çağırmaz.
   Future<void> initialize({bool force = false}) async {
     if (!_isAdsEnabled) {
       adsLog('AdConsentNotifier.initialize skipped: isAdsEnabled=false');
+      return;
+    }
+    final legalConsent = ref.read(legalConsentProvider);
+    if (!legalConsent.isAdPreferenceSelected) {
+      adsLog('AdConsentNotifier.initialize skipped: adPreference=unset');
       return;
     }
     if (_isInitializing || state.isSdkInitialized) {
@@ -77,6 +84,7 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
     _lastAttemptAt = now;
     try {
       final service = ref.read(adServiceProvider);
+      service.setAdPersonalizationPreference(legalConsent.adPreference);
       final result = await service.initialize();
       state = result;
       if (result.isSdkInitialized && AdConfig.rewardedAdUnitId.isNotEmpty) {
@@ -93,6 +101,33 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
       }
     } finally {
       _isInitializing = false;
+    }
+  }
+
+  /// Reklam kişiselleştirme tercihi değiştiğinde önbellekteki reklamları
+  /// temizler ve yeni tercihle yeniden yükler (SDK henüz başlamadıysa başlatır).
+  Future<void> onAdPreferenceChanged(
+    AdPersonalizationPreference preference,
+  ) async {
+    final service = ref.read(adServiceProvider);
+    service.setAdPersonalizationPreference(preference);
+
+    if (preference == AdPersonalizationPreference.unset) {
+      await service.resetCachedAds();
+      return;
+    }
+
+    if (!_isAdsEnabled) return;
+
+    if (state.isSdkInitialized) {
+      await service.resetCachedAds();
+      if (state.canRequestAds && AdConfig.rewardedAdUnitId.isNotEmpty) {
+        unawaited(
+          service.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId),
+        );
+      }
+    } else {
+      await initialize(force: true);
     }
   }
 
@@ -297,6 +332,10 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       adsLog('rewarded load skipped reason=disabled');
       return;
     }
+    if (!ref.read(legalConsentProvider).isAdPreferenceSelected) {
+      adsLog('rewarded load skipped reason=adPreferenceUnset');
+      return;
+    }
     final network = ref.read(networkStatusProvider).status;
     if (network == NetworkStatus.offline) {
       adsLog('rewarded load skipped reason=offline');
@@ -351,6 +390,13 @@ class AdRewardController extends Notifier<AdRewardControllerState> {
       return const RewardedClaimOutcome(
         status: RewardedClaimOutcomeStatus.error,
         message: AppStrings.adRewardDisabledError,
+      );
+    }
+    if (!ref.read(legalConsentProvider).isAdPreferenceSelected) {
+      adsLog('rewarded show skipped reason=adPreferenceUnset');
+      return const RewardedClaimOutcome(
+        status: RewardedClaimOutcomeStatus.notReady,
+        message: AppStrings.adRewardNotReady,
       );
     }
 

@@ -4,6 +4,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/audio/feedback_provider.dart';
 import 'package:app/core/audio/feedback_service.dart';
@@ -173,6 +175,20 @@ class _FakeAdService implements AdService {
   @override
   Future<void> preloadRewarded({String? adUnitId}) async {}
 
+  AdPersonalizationPreference _adPreference =
+      AdPersonalizationPreference.personalized;
+
+  @override
+  AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
+
+  @override
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference) {
+    _adPreference = preference;
+  }
+
+  @override
+  Future<void> resetCachedAds() async {}
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -317,6 +333,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           feedbackServiceProvider.overrideWithValue(feedback),
           profileApiClientProvider.overrideWithValue(fakeProfileApi),
           storeApiClientProvider.overrideWithValue(fakeStoreApi),
@@ -507,6 +528,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           feedbackServiceProvider.overrideWithValue(feedback),
           profileApiClientProvider.overrideWithValue(fakeProfileApi),
           profileProvider.overrideWith(
@@ -555,6 +581,11 @@ void main() {
       // 1. İptal durumu
       final cancelContainer = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           feedbackServiceProvider.overrideWithValue(feedback),
           currentUserIdProvider.overrideWithValue('u1'),
           profileProvider.overrideWith(
@@ -612,6 +643,11 @@ void main() {
       // 2. Başarı durumu
       final okContainer = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           feedbackServiceProvider.overrideWithValue(feedback),
           currentUserIdProvider.overrideWithValue('u1'),
           profileProvider.overrideWith(
@@ -675,6 +711,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           feedbackServiceProvider.overrideWithValue(feedback),
           storeApiClientProvider.overrideWithValue(fakeStoreApi),
         ],

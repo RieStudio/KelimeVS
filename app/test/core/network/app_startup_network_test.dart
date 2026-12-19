@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:app/core/network/network_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/global_offline_banner.dart';
@@ -129,6 +131,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
             networkServiceProvider.overrideWithValue(netService),
             matchHistoryRepositoryProvider.overrideWithValue(FakeMatchHistoryRepository()),
@@ -166,6 +173,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
             networkServiceProvider.overrideWithValue(netService),
             matchHistoryRepositoryProvider.overrideWithValue(FakeMatchHistoryRepository()),
@@ -214,6 +226,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
             networkServiceProvider.overrideWithValue(netService),
             matchHistoryRepositoryProvider.overrideWithValue(FakeMatchHistoryRepository()),
@@ -248,6 +265,11 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
               authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
               networkServiceProvider.overrideWithValue(delayedNet),
               matchHistoryRepositoryProvider
@@ -291,6 +313,11 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
               authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
               networkServiceProvider.overrideWithValue(delayedNet),
               matchHistoryRepositoryProvider
@@ -324,6 +351,11 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
               authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
               networkServiceProvider.overrideWithValue(netService),
               matchHistoryRepositoryProvider
@@ -368,6 +400,11 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
               authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
               networkServiceProvider.overrideWithValue(netService),
               matchHistoryRepositoryProvider

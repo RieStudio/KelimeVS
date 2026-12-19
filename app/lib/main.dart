@@ -10,6 +10,8 @@ import 'core/ads/ad_providers.dart';
 import 'core/ads/widgets/ad_banner_slot.dart';
 import 'core/audio/feedback_provider.dart';
 import 'core/config/ad_config.dart';
+import 'core/legal/legal_consent_provider.dart';
+import 'core/legal/legal_consent_state.dart';
 import 'core/network/app_build_info.dart';
 import 'core/network/network_status_provider.dart';
 import 'core/strings/app_strings.dart';
@@ -28,6 +30,8 @@ import 'features/game/application/match_providers.dart';
 import 'features/home/presentation/home_screen.dart';
 import 'features/leaderboard/application/leaderboard_providers.dart';
 import 'features/leaderboard/presentation/leaderboard_screen.dart';
+import 'features/legal/presentation/ad_consent_screen.dart';
+import 'features/legal/presentation/legal_consent_screen.dart';
 import 'features/match_request/application/match_requests_providers.dart';
 import 'features/match_request/presentation/global_match_request_overlay.dart';
 import 'features/profile/application/profile_notifier.dart';
@@ -193,6 +197,7 @@ class _MainShellState extends ConsumerState<MainShell>
       _processPendingSoloMatches();
       unawaited(ref.read(adRewardControllerProvider.notifier).retryPendingClaim());
       if (ref.read(networkStatusProvider).status != NetworkStatus.offline &&
+          ref.read(legalConsentProvider).isAdPreferenceSelected &&
           !ref.read(adConsentProvider).isSdkInitialized) {
         unawaited(ref.read(adConsentProvider.notifier).initialize());
       }
@@ -221,6 +226,7 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   void _initAds() {
+    if (!ref.read(legalConsentProvider).isAdPreferenceSelected) return;
     unawaited(ref.read(adConsentProvider.notifier).initialize());
     unawaited(ref.read(adRewardControllerProvider.notifier).retryPendingClaim());
   }
@@ -313,6 +319,15 @@ class _MainShellState extends ConsumerState<MainShell>
       );
     }
 
+    // Yasal onay/reklam tercihi yüklendiğinde tercih zaten varsa reklamları başlat
+    ref.listen<LegalConsentState>(legalConsentProvider, (prev, next) {
+      if (next.isAdPreferenceSelected &&
+          !(prev?.isAdPreferenceSelected ?? false) &&
+          ref.read(networkStatusProvider).status == NetworkStatus.online) {
+        _initAds();
+      }
+    });
+
     // İlk bağlantı durumu henüz netleşmemişken ara ekran (WelcomeScreen vb.) çakmasın
     if (!_hasInitialOnline && networkState.status == NetworkStatus.checking) {
       return const Scaffold(
@@ -323,6 +338,25 @@ class _MainShellState extends ConsumerState<MainShell>
           ),
         ),
       );
+    }
+
+    // Yasal onay ve reklam kişiselleştirme kapıları (hem yeni hem mevcut kullanıcılar)
+    final legalConsent = ref.watch(legalConsentProvider);
+    if (!legalConsent.isLoaded) {
+      return const Scaffold(
+        backgroundColor: AppColors.surface,
+        body: Center(
+          child: CircularProgressIndicator(
+            valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+          ),
+        ),
+      );
+    }
+    if (legalConsent.needsLegalConsent) {
+      return const LegalConsentScreen();
+    }
+    if (legalConsent.needsAdConsent) {
+      return const AdConsentScreen();
     }
 
     final authState = ref.watch(authNotifierProvider);

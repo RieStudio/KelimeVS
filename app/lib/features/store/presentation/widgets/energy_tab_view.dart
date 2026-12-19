@@ -10,6 +10,8 @@ import '../../../../core/ads/ad_rewards_state.dart';
 import '../../../../core/ads/ad_service.dart';
 import '../../../../core/ads/widgets/rewarded_ad_button.dart';
 import '../../../../core/config/ad_config.dart';
+import '../../../../core/legal/ad_consent_guard.dart';
+import '../../../../core/legal/legal_consent_provider.dart';
 import '../../../../core/network/network_guard.dart';
 import '../../../../core/strings/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -171,6 +173,8 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
 
   Future<void> _handleWatchRewardedAd() async {
     if (!ensureNetworkConnected(context, ref)) return;
+    if (!await ensureAdPreferenceSelected(context, ref)) return;
+    if (!mounted) return;
     final outcome = await ref
         .read(adRewardControllerProvider.notifier)
         .watchAndClaimPlacement(AdPlacement.wallEnergy);
@@ -284,7 +288,14 @@ class _EnergyTabViewState extends ConsumerState<EnergyTabView> {
                       onOfflineTap: () => ensureNetworkConnected(context, ref),
                       onLimitReachedTap: () =>
                           _showSnackBar(AppStrings.adRewardEnergyLimitToast),
-                      onNotReadyTap: () {
+                      onNotReadyTap: () async {
+                        if (!ref
+                            .read(legalConsentProvider)
+                            .isAdPreferenceSelected) {
+                          final selected =
+                              await ensureAdPreferenceSelected(context, ref);
+                          if (!selected || !mounted) return;
+                        }
                         final consent = ref.read(adConsentProvider);
                         if (!consent.isSdkInitialized) {
                           unawaited(

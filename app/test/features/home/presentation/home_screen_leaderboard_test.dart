@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/game/application/match_history_provider.dart';
 import 'package:app/features/game/domain/history/match_history_entry.dart';
@@ -85,6 +87,11 @@ Widget _buildMainShellApp({
   return ProviderScope(
     overrides: [
       authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+      legalConsentProvider.overrideWith(
+        () => LegalConsentNotifier(
+          initialStateOverride: LegalConsentState.accepted(),
+        ),
+      ),
       matchHistoryRepositoryProvider.overrideWithValue(
         FakeMatchHistoryRepository(),
       ),

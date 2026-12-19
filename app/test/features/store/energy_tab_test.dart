@@ -8,6 +8,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
@@ -187,6 +189,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
           child: MaterialApp(
@@ -335,6 +342,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
           child: MaterialApp(
@@ -387,6 +399,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             storeNotifierProvider.overrideWith(() => _MockStoreNotifier()),
           ],
           child: MaterialApp(
@@ -443,6 +460,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
@@ -499,6 +521,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
@@ -548,6 +575,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
@@ -601,6 +633,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             currentUserIdProvider.overrideWithValue('test_uid'),
             adServiceProvider.overrideWithValue(FakeAdService()),
             adRewardsApiClientProvider
@@ -809,6 +846,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             storeApiClientProvider.overrideWithValue(fakeApi),
             profileRepositoryProvider.overrideWithValue(_FakeProfileRepository()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
@@ -902,6 +944,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
           currentUserIdProvider.overrideWithValue('uid_ad_energy'),
           adServiceProvider.overrideWithValue(FakeAdService()),
           adRewardsApiClientProvider.overrideWithValue(_EnergyGrantAdRewardsApiClient()),
@@ -988,6 +1035,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
           storeApiClientProvider.overrideWithValue(fakeApi),
           profileRepositoryProvider.overrideWithValue(_FakeProfileRepository()),
           networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
@@ -1063,6 +1115,11 @@ void main() {
           ProviderScope(
             key: ValueKey('scope_$current'),
             overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
               adServiceProvider.overrideWithValue(FakeAdService()),
               networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
               profileProvider.overrideWith(
@@ -1138,6 +1195,11 @@ void main() {
         ProviderScope(
           key: const ValueKey('scope_sheet'),
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             adServiceProvider.overrideWithValue(FakeAdService()),
             networkStatusProvider.overrideWith(_TestNetworkNotifier.new),
             profileProvider.overrideWith(

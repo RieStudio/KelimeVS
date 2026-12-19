@@ -2,6 +2,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/ads/widgets/ad_banner_slot.dart';
 import 'package:app/core/ads/widgets/rewarded_ad_button.dart';
@@ -193,6 +195,11 @@ void main() {
       return ProviderScope(
         key: UniqueKey(),
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           adServiceProvider.overrideWithValue(adService),
           networkStatusProvider.overrideWith(() => _FakeNetworkNotifier(network)),
           adConsentProvider.overrideWith(() => _TestAdConsentNotifier(consent)),
@@ -249,6 +256,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             adServiceProvider.overrideWithValue(fakeAd),
             networkStatusProvider
                 .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
@@ -316,6 +328,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -367,6 +384,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -414,6 +436,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -484,6 +511,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -586,6 +618,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             adServiceProvider.overrideWithValue(fakeAd),
             networkStatusProvider
                 .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
@@ -624,6 +661,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             adServiceProvider.overrideWithValue(fakeAd),
             networkStatusProvider
                 .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
@@ -660,6 +702,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             adServiceProvider.overrideWithValue(fakeAd),
             networkStatusProvider
                 .overrideWith(() => _FakeNetworkNotifier(NetworkStatus.online)),
@@ -714,6 +761,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -835,6 +887,11 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
               adServiceProvider.overrideWithValue(fakeAd),
               networkStatusProvider.overrideWith(
                 () => _FakeNetworkNotifier(NetworkStatus.offline),

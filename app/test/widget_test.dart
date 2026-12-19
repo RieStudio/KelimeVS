@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/auth/domain/auth_link_result.dart';
@@ -67,6 +69,11 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(_SmokeAuthRepository()),
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
       ],
       child: const KelimeVSApp(),
     ));

@@ -372,8 +372,8 @@ void main() {
       expect(find.text(AppStrings.authServiceError), findsOneWidget);
     });
 
-    testWidgets('11. Gizlilik Politikası bilgilendirmesi görünür ve tıklandığında URL açılır', (tester) async {
-      Uri? launchedUri;
+    testWidgets('11. Yasal bağlantılar örtük onay ifadesi olmadan görünür ve URL açılır', (tester) async {
+      final launchedUris = <Uri>[];
       await tester.pumpWidget(MaterialApp(
         home: ProviderScope(
           overrides: [
@@ -383,7 +383,7 @@ void main() {
           ],
           child: WelcomeScreen(
             urlLauncher: (uri) async {
-              launchedUri = uri;
+              launchedUris.add(uri);
               return true;
             },
           ),
@@ -391,15 +391,18 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('welcome_privacy_policy_consent_text')), findsOneWidget);
-      expect(find.textContaining(AppStrings.privacyPolicyConsentPrefix), findsOneWidget);
-      expect(find.textContaining(AppStrings.privacyPolicyConsentLink), findsOneWidget);
+      expect(find.byKey(const Key('welcome_legal_links_text')), findsOneWidget);
+      expect(find.textContaining(AppStrings.privacyPolicy), findsOneWidget);
+      expect(find.textContaining(AppStrings.termsOfUse), findsOneWidget);
+      expect(find.textContaining('kabul etmiş olursun'), findsNothing);
 
-      await tester.tap(find.byKey(const Key('welcome_privacy_policy_consent_text')));
+      final linksFinder = find.byKey(const Key('welcome_legal_links_text'));
+      final topLeft = tester.getTopLeft(linksFinder);
+      await tester.tapAt(topLeft + const Offset(20, 6));
       await tester.pumpAndSettle();
 
-      expect(launchedUri, isNotNull);
-      expect(launchedUri.toString(), AppConfig.privacyPolicyUrl);
+      expect(launchedUris, isNotEmpty);
+      expect(launchedUris.first.toString(), AppConfig.privacyPolicyUrl);
     });
   });
 }

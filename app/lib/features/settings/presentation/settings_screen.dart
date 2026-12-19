@@ -14,14 +14,19 @@ import '../../../core/audio/feedback_service.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/icons/app_icons.dart';
+import '../../../core/legal/legal_consent_provider.dart';
+import '../../../core/legal/legal_consent_state.dart';
 import '../../../core/network/network_guard.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/app_icon_button.dart';
+import '../../../core/widgets/secondary_button.dart';
 import '../../../gallery/component_gallery.dart';
+import '../../auth/application/auth_notifier.dart';
 import '../../profile/application/profile_notifier.dart';
+import '../../profile/presentation/widgets/delete_account_dialog.dart';
 import 'licenses_screen.dart';
 
 /// Provider for retrieving application package information asynchronously.
@@ -61,6 +66,95 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  String _adPreferenceLabel(AdPersonalizationPreference preference) =>
+      switch (preference) {
+        AdPersonalizationPreference.personalized =>
+          AppStrings.adPreferencePersonalized,
+        AdPersonalizationPreference.nonPersonalized =>
+          AppStrings.adPreferenceNonPersonalized,
+        AdPersonalizationPreference.unset => AppStrings.adPreferenceUnset,
+      };
+
+  Future<void> _openExternalLink(
+    BuildContext context,
+    WidgetRef ref,
+    String rawUrl,
+  ) async {
+    if (!ensureNetworkConnected(context, ref)) return;
+    final uri = Uri.parse(rawUrl);
+    try {
+      final ok = await _launchUrl(uri);
+      if (!ok && context.mounted) {
+        _showLinkError(context);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        _showLinkError(context);
+      }
+    }
+  }
+
+  void _showAdPreferenceDialog(BuildContext context, WidgetRef ref) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        Future<void> select(AdPersonalizationPreference choice) async {
+          Navigator.of(dialogContext).pop();
+          await ref.read(legalConsentProvider.notifier).setAdPreference(choice);
+          unawaited(
+            ref.read(adConsentProvider.notifier).onAdPreferenceChanged(choice),
+          );
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(AppStrings.adPreferenceUpdated),
+                  backgroundColor: AppColors.ink,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+          }
+        }
+
+        return AlertDialog(
+          key: const Key('settings_ad_preference_dialog'),
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppDimens.borderRadiusDialog,
+            side: const BorderSide(
+              color: AppColors.ink,
+              width: AppDimens.borderThick,
+            ),
+          ),
+          title: const Text(
+            AppStrings.adPreferenceDialogTitle,
+            style: AppTextStyles.cardTitle,
+          ),
+          content: const Text(
+            AppStrings.adPreferenceDialogDescription,
+            style: AppTextStyles.bodyText,
+          ),
+          actions: [
+            SecondaryButton(
+              key: const Key('settings_ad_pref_personalized_button'),
+              text: AppStrings.adConsentAllowPersonalized,
+              onPressed: () => select(AdPersonalizationPreference.personalized),
+            ),
+            const SizedBox(height: AppDimens.space8),
+            SecondaryButton(
+              key: const Key('settings_ad_pref_non_personalized_button'),
+              text: AppStrings.adConsentContinueNonPersonalized,
+              onPressed: () =>
+                  select(AdPersonalizationPreference.nonPersonalized),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final versionAsync = ref.watch(packageInfoProvider);
@@ -68,6 +162,9 @@ class SettingsScreen extends ConsumerWidget {
         ref.watch(profileProvider.select((p) => p.allowMatchRequests));
     final audioSettings = ref.watch(audioSettingsProvider);
     final adConsent = ref.watch(adConsentProvider);
+    final legalConsent = ref.watch(legalConsentProvider);
+    final isAuthenticated =
+        ref.watch(authNotifierProvider.select((a) => a.isAuthenticated));
     final showAdPrivacyOptions = AdConfig.isAdsEnabled &&
         adConsent.privacyOptionsStatus == AdConsentPrivacyStatus.required;
 
@@ -80,7 +177,7 @@ class SettingsScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: AppDimens.screenPaddingHorizontal,
-                vertical: AppDimens.space12,
+                vertical: AppDimens.space8,
               ),
               child: Row(
                 children: [
@@ -110,14 +207,14 @@ class SettingsScreen extends ConsumerWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final minContentHeight =
-                      (constraints.maxHeight - AppDimens.space8 * 2)
+                      (constraints.maxHeight - AppDimens.space4 * 2)
                           .clamp(0.0, double.infinity);
 
                   return SingleChildScrollView(
                     physics: const ClampingScrollPhysics(),
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppDimens.screenPaddingHorizontal,
-                      vertical: AppDimens.space8,
+                      vertical: AppDimens.space4,
                     ),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(minHeight: minContentHeight),
@@ -129,7 +226,7 @@ class SettingsScreen extends ConsumerWidget {
                       AppStrings.settingsSectionMatchRequests,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space6),
+                    const SizedBox(height: AppDimens.space4),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -169,14 +266,14 @@ class SettingsScreen extends ConsumerWidget {
                         },
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space16),
+                    const SizedBox(height: AppDimens.space8),
 
                     // 0.5. Ses ve Titreşim Grubu
                     const Text(
                       AppStrings.settingsSectionAudioHaptics,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space6),
+                    const SizedBox(height: AppDimens.space4),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -239,14 +336,14 @@ class SettingsScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space16),
+                    const SizedBox(height: AppDimens.space8),
 
-                    // 1. Yasal ve Bilgilendirme Grubu
+                    // 1. Yasal Grubu
                     const Text(
                       AppStrings.settingsSectionLegal,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space6),
+                    const SizedBox(height: AppDimens.space4),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -267,20 +364,57 @@ class SettingsScreen extends ConsumerWidget {
                               size: 18,
                               color: AppColors.muted,
                             ),
-                            onTap: () async {
-                              if (!ensureNetworkConnected(context, ref)) return;
-                              final uri = Uri.parse(AppConfig.privacyPolicyUrl);
-                              try {
-                                final ok = await _launchUrl(uri);
-                                if (!ok && context.mounted) {
-                                  _showLinkError(context);
-                                }
-                              } catch (_) {
-                                if (context.mounted) {
-                                  _showLinkError(context);
-                                }
-                              }
-                            },
+                            onTap: () => _openExternalLink(
+                              context,
+                              ref,
+                              AppConfig.privacyPolicyUrl,
+                            ),
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: AppColors.surface,
+                          ),
+                          _SettingsTile(
+                            key: const Key('settings_terms_of_use'),
+                            icon: Icons.gavel_outlined,
+                            title: AppStrings.termsOfUse,
+                            trailing: const Icon(
+                              Icons.open_in_new,
+                              size: 18,
+                              color: AppColors.muted,
+                            ),
+                            onTap: () => _openExternalLink(
+                              context,
+                              ref,
+                              AppConfig.termsOfUseUrl,
+                            ),
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: AppColors.surface,
+                          ),
+                          _SettingsTile(
+                            key: const Key('settings_ad_preference'),
+                            icon: Icons.tune_outlined,
+                            title: AppStrings.adPreferenceTitle,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _adPreferenceLabel(legalConsent.adPreference),
+                                  style: AppTextStyles.secondaryText,
+                                ),
+                                const SizedBox(width: AppDimens.space4),
+                                const Icon(
+                                  Icons.chevron_right,
+                                  size: 20,
+                                  color: AppColors.muted,
+                                ),
+                              ],
+                            ),
+                            onTap: () => _showAdPreferenceDialog(context, ref),
                           ),
                           const Divider(
                             height: 1,
@@ -334,17 +468,38 @@ class SettingsScreen extends ConsumerWidget {
                               },
                             ),
                           ],
+                          if (isAuthenticated) ...[
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: AppColors.surface,
+                            ),
+                            _SettingsTile(
+                              key: const Key('settings_delete_account'),
+                              icon: Icons.delete_outline_rounded,
+                              title: AppStrings.deleteAccount,
+                              iconColor: AppColors.dangerText,
+                              titleColor: AppColors.dangerText,
+                              trailing: const Icon(
+                                Icons.chevron_right,
+                                size: 20,
+                                color: AppColors.dangerText,
+                              ),
+                              onTap: () =>
+                                  showDeleteAccountDialog(context, ref),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space16),
+                    const SizedBox(height: AppDimens.space8),
 
                     // 2. Destek Grubu
                     const Text(
                       AppStrings.settingsSectionSupport,
                       style: AppTextStyles.sectionLabel,
                     ),
-                    const SizedBox(height: AppDimens.space6),
+                    const SizedBox(height: AppDimens.space4),
                     Container(
                       decoration: BoxDecoration(
                         color: AppColors.card,
@@ -424,7 +579,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ],
 
-                    const SizedBox(height: AppDimens.space16),
+                    const SizedBox(height: AppDimens.space10),
 
                     // 4. Alt Bilgi / Sürüm Gösterimi
                     versionAsync.when(
@@ -453,11 +608,11 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: AppDimens.space6),
+                    const SizedBox(height: AppDimens.space4),
                     const Center(
                       child: _RieStudioFooterLogo(),
                     ),
-                    const SizedBox(height: AppDimens.space12),
+                    const SizedBox(height: AppDimens.space6),
                   ],
                 ),
                       ),
@@ -478,6 +633,8 @@ class _SettingsTile extends StatelessWidget {
   final String? subtitle;
   final Widget trailing;
   final VoidCallback onTap;
+  final Color? iconColor;
+  final Color? titleColor;
 
   const _SettingsTile({
     super.key,
@@ -486,6 +643,8 @@ class _SettingsTile extends StatelessWidget {
     this.subtitle,
     required this.trailing,
     required this.onTap,
+    this.iconColor,
+    this.titleColor,
   });
 
   @override
@@ -495,31 +654,33 @@ class _SettingsTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: AppDimens.borderRadiusListCard,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppDimens.space16,
-            vertical: AppDimens.space10,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.ink,
-                    width: AppDimens.borderThin,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDimens.space16,
+              vertical: AppDimens.space6,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: iconColor ?? AppColors.ink,
+                      width: AppDimens.borderThin,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: iconColor ?? AppColors.ink,
                   ),
                 ),
-                alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: 20,
-                  color: AppColors.ink,
-                ),
-              ),
               const SizedBox(width: AppDimens.space12),
               Expanded(
                 child: Column(
@@ -529,11 +690,11 @@ class _SettingsTile extends StatelessWidget {
                       title,
                       style: AppTextStyles.playerName.copyWith(
                         fontSize: 15,
-                        color: AppColors.ink,
+                        color: titleColor ?? AppColors.ink,
                       ),
                     ),
                     if (subtitle != null) ...[
-                      const SizedBox(height: AppDimens.space4),
+                      const SizedBox(height: 2),
                       Text(
                         subtitle!,
                         style: AppTextStyles.secondaryText,
@@ -545,8 +706,9 @@ class _SettingsTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppDimens.space8),
-              trailing,
-            ],
+                trailing,
+              ],
+            ),
           ),
         ),
       ),
@@ -577,7 +739,7 @@ class _SettingsSwitchTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppDimens.space16,
-        vertical: AppDimens.space10,
+        vertical: AppDimens.space6,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,

@@ -842,15 +842,42 @@ abstract final class AppStrings {
 
   // Ayarlar Ekranı
   static const String settingsTitle = 'Ayarlar';
-  static const String settingsSectionLegal = 'Yasal ve Bilgilendirme';
+  static const String settingsSectionLegal = 'Yasal';
   static const String settingsSectionSupport = 'Destek';
   static const String settingsSectionDeveloper = 'Geliştirici';
-  static const String privacyPolicy = 'Gizlilik Politikası';
-  static const String privacyPolicyConsentPrefix = 'Devam ederek ';
-  static const String privacyPolicyConsentLink = 'Gizlilik Politikası';
-  static const String privacyPolicyConsentSuffix = "'nı kabul etmiş olursun.";
+  static const String privacyPolicy = 'Aydınlatma Metni ve Gizlilik Politikası';
+  static const String termsOfUse = 'Kullanım Koşulları';
+  static const String adPreferenceTitle = 'Reklam Tercihi';
+  static const String adPreferencePersonalized = 'Kişiselleştirilmiş';
+  static const String adPreferenceNonPersonalized = 'Kişiselleştirilmemiş';
+  static const String adPreferenceUnset = 'Seçilmedi';
+  static const String adPreferenceUpdated = 'Reklam tercihin güncellendi.';
+  static const String adPreferenceDialogTitle = 'Reklam Tercihi';
+  static const String adPreferenceDialogDescription =
+      'Tercihini istediğin zaman değiştirebilirsin. Reklamlar her iki seçenekte de gösterilmeye devam eder.';
+  static const String welcomeLegalLinksSeparator = ' · ';
   static const String thirdPartyLicenses = 'Üçüncü Taraf Lisansları';
   static const String adPrivacyOptions = 'Reklam Gizliliği Seçenekleri';
+
+  // İlk Açılış Yasal Onay ve Reklam Tercihi Ekranları
+  static const String legalConsentTitle = 'Başlamadan Önce';
+  static const String legalConsentInfo =
+      'KelimeVS, oyun hizmetini sunmak, eşleştirme yapmak ve hesabını yönetmek için gerekli temel verileri işler. Ayrıntılı bilgi için Aydınlatma Metni ve Gizlilik Politikası belgesini inceleyebilirsin.';
+  static const String legalConsentPrivacyLink =
+      'Aydınlatma Metni ve Gizlilik Politikası';
+  static const String legalConsentTermsPrefix = '';
+  static const String legalConsentTermsLink = 'Kullanım Koşulları';
+  static const String legalConsentTermsSuffix =
+      "'nı okudum ve kabul ediyorum.";
+  static const String legalConsentAgeLabel = '13 yaşını doldurdum.';
+  static const String legalConsentContinue = 'Devam';
+  static const String adConsentTitle = 'Reklam Tercihin';
+  static const String adConsentInfo =
+      'KelimeVS ücretsiz kalabilmek için reklam gösterir. Reklam kimliği, ilgi alanlarına daha uygun reklamlar sunmak için kullanılabilir. Tercihini Ayarlar üzerinden her zaman değiştirebilirsin.';
+  static const String adConsentAllowPersonalized =
+      'Kişiselleştirilmiş reklamlara izin ver';
+  static const String adConsentContinueNonPersonalized =
+      'Kişiselleştirilmemiş reklamlarla devam et';
   static String adWatchForEnergy(int amount) => 'Reklam İzle +$amount Enerji';
   static String adWatchForCoins(int amount) => 'Reklam İzle +$amount Jeton';
   static String adWallEnergyButton(int amount) => 'Reklamla +$amount enerji';

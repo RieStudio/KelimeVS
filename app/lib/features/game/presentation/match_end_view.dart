@@ -14,6 +14,8 @@ import '../../../core/audio/feedback_provider.dart';
 import '../../../core/audio/feedback_service.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
+import '../../../core/legal/ad_consent_guard.dart';
+import '../../../core/legal/legal_consent_provider.dart';
 import '../../../core/network/network_guard.dart';
 import '../../../core/rewards/coin_pill_slide_overlay.dart';
 import '../../../core/rewards/reward_flight_overlay.dart';
@@ -255,6 +257,8 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
 
   Future<void> _handleWinDoubleAd(String matchId, int fallbackAmount) async {
     if (!ensureNetworkConnected(context, ref)) return;
+    if (!await ensureAdPreferenceSelected(context, ref)) return;
+    if (!mounted) return;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final pendingNotifier = _pendingNotifier;
@@ -320,7 +324,11 @@ class _MatchEndViewState extends ConsumerState<MatchEndView>
       );
   }
 
-  void _handleAdNotReadyTap(AdService adService) {
+  Future<void> _handleAdNotReadyTap(AdService adService) async {
+    if (!ref.read(legalConsentProvider).isAdPreferenceSelected) {
+      final selected = await ensureAdPreferenceSelected(context, ref);
+      if (!selected || !mounted) return;
+    }
     final consent = ref.read(adConsentProvider);
     if (!consent.isSdkInitialized) {
       unawaited(ref.read(adConsentProvider.notifier).initialize());

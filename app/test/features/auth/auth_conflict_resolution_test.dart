@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/features/auth/application/auth_notifier.dart';
 import 'package:app/features/auth/data/auth_repository.dart';
@@ -156,6 +158,11 @@ void main() {
   }) {
     return ProviderScope(
       overrides: [
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
         authRepositoryProvider.overrideWithValue(authRepo),
         profileApiClientProvider.overrideWithValue(apiClient),
         profileRepositoryProvider.overrideWithValue(repo),
@@ -309,6 +316,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
           authRepositoryProvider.overrideWithValue(authRepo),
           profileApiClientProvider.overrideWithValue(apiClient),
           profileRepositoryProvider.overrideWithValue(repo),
@@ -338,6 +350,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
           authRepositoryProvider.overrideWithValue(authRepo),
           profileApiClientProvider.overrideWithValue(apiClient),
           profileRepositoryProvider.overrideWithValue(repo),
@@ -371,6 +388,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
           authRepositoryProvider.overrideWithValue(authRepo),
           profileApiClientProvider.overrideWithValue(apiClient),
         ],
@@ -525,6 +547,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(
+            initialStateOverride: LegalConsentState.accepted(),
+          ),
+        ),
           authRepositoryProvider.overrideWithValue(authRepo),
           profileApiClientProvider.overrideWithValue(apiClient),
         ],

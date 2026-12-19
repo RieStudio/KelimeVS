@@ -139,9 +139,9 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
     }
   }
 
-  Future<void> _handleOpenPrivacyPolicy() async {
+  Future<void> _handleOpenLegalUrl(String rawUrl) async {
     if (!ensureNetworkConnected(context, ref)) return;
-    final uri = Uri.parse(AppConfig.privacyPolicyUrl);
+    final uri = Uri.parse(rawUrl);
     try {
       final ok = widget.urlLauncher != null
           ? await widget.urlLauncher!(uri)
@@ -237,19 +237,14 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                   ),
                   const SizedBox(height: AppDimens.space24),
 
-                  // Gizlilik Politikası Bilgilendirmesi ve Bağlantısı
+                  // Yasal Bilgilendirme Bağlantıları (örtük onay ifadesi olmadan)
                   Center(
                     child: Text.rich(
-                      key: const Key('welcome_privacy_policy_consent_text'),
+                      key: const Key('welcome_legal_links_text'),
                       TextSpan(
-                        text: AppStrings.privacyPolicyConsentPrefix,
-                        style: AppTextStyles.bodyText.copyWith(
-                          fontSize: 12,
-                          color: AppColors.muted,
-                        ),
                         children: [
                           TextSpan(
-                            text: AppStrings.privacyPolicyConsentLink,
+                            text: AppStrings.privacyPolicy,
                             style: AppTextStyles.bodyText.copyWith(
                               fontSize: 12,
                               color: AppColors.ink,
@@ -258,15 +253,34 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                               decorationColor: AppColors.ink,
                             ),
                             recognizer: TapGestureRecognizer()
-                              ..onTap =
-                                  isBusy ? null : _handleOpenPrivacyPolicy,
+                              ..onTap = isBusy
+                                  ? null
+                                  : () => _handleOpenLegalUrl(
+                                        AppConfig.privacyPolicyUrl,
+                                      ),
                           ),
                           TextSpan(
-                            text: AppStrings.privacyPolicyConsentSuffix,
+                            text: AppStrings.welcomeLegalLinksSeparator,
                             style: AppTextStyles.bodyText.copyWith(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
+                          ),
+                          TextSpan(
+                            text: AppStrings.termsOfUse,
+                            style: AppTextStyles.bodyText.copyWith(
+                              fontSize: 12,
+                              color: AppColors.ink,
+                              fontWeight: FontWeight.w700,
+                              decoration: TextDecoration.underline,
+                              decorationColor: AppColors.ink,
+                            ),
+                            recognizer: TapGestureRecognizer()
+                              ..onTap = isBusy
+                                  ? null
+                                  : () => _handleOpenLegalUrl(
+                                        AppConfig.termsOfUseUrl,
+                                      ),
                           ),
                         ],
                       ),

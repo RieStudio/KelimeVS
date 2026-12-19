@@ -8,6 +8,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/rewards/reward_flight_overlay.dart';
@@ -70,6 +72,20 @@ class _FakeReadyAdService implements AdService {
 
   @override
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable => _status;
+
+  AdPersonalizationPreference _adPreference =
+      AdPersonalizationPreference.personalized;
+
+  @override
+  AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
+
+  @override
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference) {
+    _adPreference = preference;
+  }
+
+  @override
+  Future<void> resetCachedAds() async {}
 
   @override
   Future<AdConsentState> initialize() async => const AdConsentState(
@@ -256,6 +272,11 @@ Widget _buildHarness({
   return ProviderScope(
     key: UniqueKey(),
     overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
       activeMatchSessionModeProvider.overrideWith(
         () => _TestSessionModeNotifier(mode),
       ),
@@ -309,6 +330,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             profileProvider.overrideWith(() => _TestProfileNotifier(profileState)),
             networkStatusProvider.overrideWith(
               () => _TestNetworkStatusNotifier(NetworkStatus.online),
@@ -657,6 +683,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             activeMatchSessionModeProvider.overrideWith(
               () => _TestSessionModeNotifier(MatchSessionMode.online),
             ),
@@ -744,6 +775,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             activeMatchSessionModeProvider.overrideWith(
               () => _TestSessionModeNotifier(MatchSessionMode.online),
             ),
@@ -1371,6 +1407,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             activeMatchSessionModeProvider.overrideWith(
               () => _TestSessionModeNotifier(MatchSessionMode.online),
             ),
@@ -1464,6 +1505,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
             activeMatchSessionModeProvider.overrideWith(
               () => _TestSessionModeNotifier(MatchSessionMode.online),
             ),

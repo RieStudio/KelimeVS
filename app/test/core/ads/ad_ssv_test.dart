@@ -4,6 +4,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/ads/widgets/rewarded_ad_button.dart';
 import 'package:app/core/network/network_status_provider.dart';
@@ -177,6 +179,11 @@ void main() {
       // 1) Missing uid -> does not start session or show ad
       final noUidContainer = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue(null),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -212,6 +219,11 @@ void main() {
       // 2) Valid uid -> passes userId & token to showRewarded
       final validContainer = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('uid_ssv_123'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -270,6 +282,11 @@ void main() {
 
       final containerA = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('uid_1'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(apiA),
@@ -329,6 +346,11 @@ void main() {
 
       final containerB = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('uid_1'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(apiB),
@@ -396,6 +418,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('uid_combo'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -465,6 +492,11 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             currentUserIdProvider.overrideWithValue('uid_btn'),
             adServiceProvider.overrideWithValue(fakeAd),
             adRewardsApiClientProvider.overrideWithValue(api),

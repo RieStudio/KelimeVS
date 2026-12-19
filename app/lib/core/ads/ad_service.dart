@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../config/ad_config.dart';
+import '../legal/legal_consent_state.dart';
 import 'ads_log.dart';
 
 /// UMP gizlilik seçenekleri gereksinim durumu.
@@ -76,6 +77,15 @@ abstract interface class AdService {
   ValueListenable<bool> get isInMatchBannerLoadedListenable;
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable;
 
+  /// Geçerli reklam kişiselleştirme tercihi.
+  AdPersonalizationPreference get adPersonalizationPreference;
+
+  /// Reklam kişiselleştirme tercihini günceller (`npa=1` kontrolü için).
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference);
+
+  /// Önbellekteki tüm reklam nesnelerini (banner, maç içi banner, ödüllü) temizler.
+  Future<void> resetCachedAds();
+
   /// UMP onay akışını çalıştırır ve izin varsa MobileAds SDK'yı başlatır.
   Future<AdConsentState> initialize();
 
@@ -135,6 +145,7 @@ class GoogleMobileAdsService implements AdService {
   BannerAd? _inMatchBannerAd;
   bool _isInMatchBannerLoading = false;
   bool _sdkReady = false;
+  AdPersonalizationPreference _adPreference = AdPersonalizationPreference.unset;
 
   RewardedAd? _rewardedAd;
   bool _isRewardedLoading = false;
@@ -186,6 +197,40 @@ class GoogleMobileAdsService implements AdService {
   @override
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable =>
       _rewardedStatus;
+
+  @override
+  AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
+
+  @override
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference) {
+    _adPreference = preference;
+  }
+
+  /// Geçerli reklam tercihine göre [AdRequest] oluşturur.
+  ///
+  /// Tercih `nonPersonalized` ise `extras: {'npa': '1'}` gönderir,
+  /// `personalized` ise `npa` eklemeden standart istek döner.
+  @visibleForTesting
+  AdRequest buildAdRequest() {
+    if (_adPreference == AdPersonalizationPreference.nonPersonalized) {
+      return const AdRequest(extras: {'npa': '1'});
+    }
+    return const AdRequest();
+  }
+
+  @override
+  Future<void> resetCachedAds() async {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
+    _isRewardedLoading = false;
+    final rewarded = _rewardedAd;
+    _rewardedAd = null;
+    _rewardedStatus.value = AdRewardedLoadStatus.idle;
+    await rewarded?.dispose();
+    await disposeBanner();
+    await disposeInMatchBanner();
+  }
 
   static Future<void> _defaultRequestConsentInfoUpdate(
     ConsentRequestParameters params,
@@ -331,10 +376,14 @@ class GoogleMobileAdsService implements AdService {
 
   @override
   Future<void> loadBanner({required String adUnitId, required int width}) async {
-    if (!_isAdsEnabled() || !_sdkReady || adUnitId.isEmpty || width <= 0) {
+    if (!_isAdsEnabled() ||
+        !_sdkReady ||
+        _adPreference == AdPersonalizationPreference.unset ||
+        adUnitId.isEmpty ||
+        width <= 0) {
       adsLog(
         'loadBanner skipped: enabled=${_isAdsEnabled()} sdkReady=$_sdkReady '
-        'id=(${maskAdUnitId(adUnitId)}) width=$width',
+        'adPref=${_adPreference.name} id=(${maskAdUnitId(adUnitId)}) width=$width',
       );
       return;
     }
@@ -363,7 +412,7 @@ class GoogleMobileAdsService implements AdService {
       final banner = BannerAd(
         adUnitId: adUnitId,
         size: size,
-        request: const AdRequest(),
+        request: buildAdRequest(),
         listener: BannerAdListener(
           onAdLoaded: (ad) {
             final loaded = ad as BannerAd;
@@ -419,10 +468,13 @@ class GoogleMobileAdsService implements AdService {
 
   @override
   Future<void> loadInMatchBanner({required String adUnitId}) async {
-    if (!_isAdsEnabled() || !_sdkReady || adUnitId.isEmpty) {
+    if (!_isAdsEnabled() ||
+        !_sdkReady ||
+        _adPreference == AdPersonalizationPreference.unset ||
+        adUnitId.isEmpty) {
       adsLog(
         'loadInMatchBanner skipped: enabled=${_isAdsEnabled()} '
-        'sdkReady=$_sdkReady id=(${maskAdUnitId(adUnitId)})',
+        'sdkReady=$_sdkReady adPref=${_adPreference.name} id=(${maskAdUnitId(adUnitId)})',
       );
       return;
     }
@@ -440,7 +492,7 @@ class GoogleMobileAdsService implements AdService {
       final banner = BannerAd(
         adUnitId: adUnitId,
         size: AdSize.banner,
-        request: const AdRequest(),
+        request: buildAdRequest(),
         listener: BannerAdListener(
           onAdLoaded: (ad) {
             adsDebugLog('inMatchBanner onAdLoaded');
@@ -500,6 +552,10 @@ class GoogleMobileAdsService implements AdService {
       adsLog('rewarded load skipped reason=sdkNotReady unit=${maskAdUnitId(adUnitId)}');
       return;
     }
+    if (_adPreference == AdPersonalizationPreference.unset) {
+      adsLog('rewarded load skipped reason=adPreferenceUnset unit=${maskAdUnitId(adUnitId)}');
+      return;
+    }
     if (adUnitId.isEmpty) {
       adsLog('rewarded load skipped reason=emptyUnit unit=empty');
       return;
@@ -535,7 +591,7 @@ class GoogleMobileAdsService implements AdService {
     try {
       await RewardedAd.load(
         adUnitId: adUnitId,
-        request: const AdRequest(),
+        request: buildAdRequest(),
         rewardedAdLoadCallback: RewardedAdLoadCallback(
           onAdLoaded: (ad) {
             adsLog('rewarded loaded unit=${maskAdUnitId(adUnitId)}');
@@ -685,6 +741,8 @@ class FakeAdService implements AdService {
   int disposeInMatchBannerCallCount = 0;
   int preloadRewardedCallCount = 0;
   int showRewardedCallCount = 0;
+  int resetCachedAdsCallCount = 0;
+  AdPersonalizationPreference _adPreference;
   String? lastShowUserId;
   String? lastShowCustomData;
   final List<String> callLog = <String>[];
@@ -702,10 +760,30 @@ class FakeAdService implements AdService {
     bool initialBannerLoaded = false,
     bool initialInMatchBannerLoaded = false,
     AdRewardedLoadStatus initialRewardedStatus = AdRewardedLoadStatus.ready,
-  }) {
+    AdPersonalizationPreference initialAdPreference =
+        AdPersonalizationPreference.personalized,
+  }) : _adPreference = initialAdPreference {
     _isBannerLoaded.value = initialBannerLoaded;
     _isInMatchBannerLoaded.value = initialInMatchBannerLoaded;
     _rewardedStatus.value = initialRewardedStatus;
+  }
+
+  @override
+  AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
+
+  @override
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference) {
+    _adPreference = preference;
+    callLog.add('setAdPreference:${preference.name}');
+  }
+
+  @override
+  Future<void> resetCachedAds() async {
+    resetCachedAdsCallCount++;
+    callLog.add('resetCachedAds');
+    _isBannerLoaded.value = false;
+    _isInMatchBannerLoaded.value = false;
+    _rewardedStatus.value = AdRewardedLoadStatus.idle;
   }
 
   @override

@@ -8,6 +8,8 @@ import 'package:app/core/ads/ad_providers.dart';
 import 'package:app/core/ads/ad_rewards_api_client.dart';
 import 'package:app/core/ads/ad_rewards_state.dart';
 import 'package:app/core/ads/ad_service.dart';
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/ads/pending_ad_claim_store.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
@@ -52,6 +54,20 @@ class _FakeAdService implements AdService {
   @override
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable =>
       _rewardedStatus;
+
+  AdPersonalizationPreference _adPreference =
+      AdPersonalizationPreference.personalized;
+
+  @override
+  AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
+
+  @override
+  void setAdPersonalizationPreference(AdPersonalizationPreference preference) {
+    _adPreference = preference;
+  }
+
+  @override
+  Future<void> resetCachedAds() async {}
 
   @override
   Future<AdConsentState> initialize() async => const AdConsentState(
@@ -318,6 +334,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -476,6 +497,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -517,6 +543,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -555,6 +586,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -637,6 +673,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           adServiceProvider.overrideWithValue(fakeAd),
           adRewardsApiClientProvider.overrideWithValue(api),
@@ -748,6 +789,11 @@ void main() {
       return ProviderScope(
         key: UniqueKey(),
         overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
           currentUserIdProvider.overrideWithValue('test_uid'),
           activeMatchSessionModeProvider
               .overrideWith(() => _FakeSessionModeNotifier(mode)),
@@ -1078,6 +1124,11 @@ void main() {
       Widget wrap(Widget child) => ProviderScope(
             key: UniqueKey(),
             overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
               currentUserIdProvider.overrideWithValue('test_uid'),
               adServiceProvider.overrideWithValue(_FakeAdService()),
               adRewardsApiClientProvider
@@ -1184,6 +1235,11 @@ void main() {
         ProviderScope(
           key: UniqueKey(),
           overrides: [
+          legalConsentProvider.overrideWith(
+            () => LegalConsentNotifier(
+              initialStateOverride: LegalConsentState.accepted(),
+            ),
+          ),
             adServiceProvider.overrideWithValue(fakeAd),
             adRewardsApiClientProvider.overrideWithValue(api),
             pendingAdClaimStoreProvider.overrideWithValue(_InMemoryPendingStore()),

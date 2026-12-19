@@ -7,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:app/core/legal/legal_consent_provider.dart';
+import 'package:app/core/legal/legal_consent_repository.dart';
+import 'package:app/core/legal/legal_consent_state.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
 import 'package:app/core/widgets/primary_button.dart';
@@ -16,6 +19,7 @@ import 'package:app/features/auth/data/auth_repository.dart';
 import 'package:app/features/auth/domain/auth_link_result.dart';
 import 'package:app/features/auth/presentation/welcome_screen.dart';
 import 'package:app/features/home/presentation/home_screen.dart';
+import 'package:app/features/legal/presentation/legal_consent_screen.dart';
 import 'package:app/features/profile/application/profile_notifier.dart';
 import 'package:app/features/profile/data/profile_api_client.dart';
 import 'package:app/features/profile/data/profile_repository.dart';
@@ -176,12 +180,19 @@ void main() {
     LocalProfileRepository repo = const LocalProfileRepository(),
     bool isOnline = true,
   }) {
+    final acceptedLegal = LegalConsentState.accepted();
     return ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(authRepo),
         profileApiClientProvider.overrideWithValue(apiClient),
         profileRepositoryProvider.overrideWithValue(repo),
         networkStatusProvider.overrideWith(() => _TestNetworkNotifier(isOnline)),
+        legalConsentRepositoryProvider.overrideWithValue(
+          FakeLegalConsentRepository(initialState: acceptedLegal),
+        ),
+        legalConsentProvider.overrideWith(
+          () => LegalConsentNotifier(initialStateOverride: acceptedLegal),
+        ),
       ],
       child: const MaterialApp(
         home: MainShell(),
@@ -418,12 +429,12 @@ void main() {
 
       expect(find.byType(HomeScreen), findsOneWidget);
 
-      // Hesap sil
+      // Hesap sil (yasal onay anahtarları da temizlendiği için LegalConsentScreen açılır)
       final container = ProviderScope.containerOf(tester.element(find.byType(MainShell)));
       await container.read(authNotifierProvider.notifier).deleteAccount();
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(LegalConsentScreen), findsOneWidget);
       expect(find.byType(HomeScreen), findsNothing);
 
       // Otomatik yeni anonim hesap AÇILMAMALIDIR
@@ -448,12 +459,12 @@ void main() {
 
       expect(find.byType(HomeScreen), findsOneWidget);
 
-      // 410 account_deleted tetiklendiğinde
+      // 410 account_deleted tetiklendiğinde (yasal onay da temizlenir)
       final container = ProviderScope.containerOf(tester.element(find.byType(MainShell)));
       await container.read(authNotifierProvider.notifier).handleAccountDeletedElsewhere();
       await tester.pumpAndSettle();
 
-      expect(find.byType(WelcomeScreen), findsOneWidget);
+      expect(find.byType(LegalConsentScreen), findsOneWidget);
       expect(find.byType(HomeScreen), findsNothing);
       expect(authRepo.signInAnonymouslyCallCount, 0);
     });

@@ -1,3 +1,5 @@
+import 'legal_documents.dart';
+
 // TODO: ekonomi kararı
 
 /// Uygulama yapılandırması ve geçici sabitler.
@@ -16,12 +18,14 @@ abstract final class AppConfig {
     defaultValue: true,
   );
 
-  /// Gizlilik Politikası web sayfası adresi.
-  static const String privacyPolicyUrl =
-      'https://riestudio.com.tr/privacy/kelimevs';
+  /// Aydınlatma Metni ve Gizlilik Politikası web sayfası adresi.
+  static const String privacyPolicyUrl = LegalDocuments.privacyPolicyUrl;
+
+  /// Kullanım Koşulları web sayfası adresi.
+  static const String termsOfUseUrl = LegalDocuments.termsOfUseUrl;
 
   /// Destek ve iletişim e-posta adresi.
-  static const String supportEmail = 'contact@riestudio.com.tr';
+  static const String supportEmail = LegalDocuments.supportEmail;
 
   /// Destek e-postası varsayılan konu başlığı.
   static const String supportSubject = 'KelimeVS Destek';

@@ -3,6 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ads/ad_providers.dart';
+import '../../../core/legal/legal_consent_provider.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../friends/application/friends_notifier.dart';
 import '../../friends/application/room_invites_notifier.dart';
@@ -341,6 +343,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
     ref.invalidate(roomInvitesProvider);
     await ref.read(objectionRepositoryProvider).clear();
     await ref.read(profileProvider.notifier).clearNickname();
+    await ref.read(pendingAdClaimStoreProvider).clear();
+    await ref.read(legalConsentProvider.notifier).clear();
 
     // 5. Oturumları sıfırla
     await repo.completeAccountDeletionAndReset();
@@ -377,6 +381,8 @@ class AuthNotifier extends Notifier<AuthUiState> {
       ref.invalidate(userInboxClientProvider);
       await ref.read(objectionRepositoryProvider).clear();
       await ref.read(profileProvider.notifier).clearNickname();
+      await ref.read(pendingAdClaimStoreProvider).clear();
+      await ref.read(legalConsentProvider.notifier).clear();
 
       // Firebase kullanıcısını silmeyi dene, oturumu kapat, yeni anonim hesap aç
       await repo.completeAccountDeletionAndReset();
