@@ -24,9 +24,7 @@ import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/secondary_button.dart';
 import '../../../gallery/component_gallery.dart';
-import '../../auth/application/auth_notifier.dart';
 import '../../profile/application/profile_notifier.dart';
-import '../../profile/presentation/widgets/delete_account_dialog.dart';
 import 'licenses_screen.dart';
 
 /// Provider for retrieving application package information asynchronously.
@@ -163,8 +161,6 @@ class SettingsScreen extends ConsumerWidget {
     final audioSettings = ref.watch(audioSettingsProvider);
     final adConsent = ref.watch(adConsentProvider);
     final legalConsent = ref.watch(legalConsentProvider);
-    final isAuthenticated =
-        ref.watch(authNotifierProvider.select((a) => a.isAuthenticated));
     final showAdPrivacyOptions = AdConfig.isAdsEnabled &&
         adConsent.privacyOptionsStatus == AdConsentPrivacyStatus.required;
 
@@ -468,27 +464,6 @@ class SettingsScreen extends ConsumerWidget {
                               },
                             ),
                           ],
-                          if (isAuthenticated) ...[
-                            const Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: AppColors.surface,
-                            ),
-                            _SettingsTile(
-                              key: const Key('settings_delete_account'),
-                              icon: Icons.delete_outline_rounded,
-                              title: AppStrings.deleteAccount,
-                              iconColor: AppColors.dangerText,
-                              titleColor: AppColors.dangerText,
-                              trailing: const Icon(
-                                Icons.chevron_right,
-                                size: 20,
-                                color: AppColors.dangerText,
-                              ),
-                              onTap: () =>
-                                  showDeleteAccountDialog(context, ref),
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -633,8 +608,6 @@ class _SettingsTile extends StatelessWidget {
   final String? subtitle;
   final Widget trailing;
   final VoidCallback onTap;
-  final Color? iconColor;
-  final Color? titleColor;
 
   const _SettingsTile({
     super.key,
@@ -643,8 +616,6 @@ class _SettingsTile extends StatelessWidget {
     this.subtitle,
     required this.trailing,
     required this.onTap,
-    this.iconColor,
-    this.titleColor,
   });
 
   @override
@@ -670,7 +641,7 @@ class _SettingsTile extends StatelessWidget {
                     color: AppColors.surface,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: iconColor ?? AppColors.ink,
+                      color: AppColors.ink,
                       width: AppDimens.borderThin,
                     ),
                   ),
@@ -678,7 +649,7 @@ class _SettingsTile extends StatelessWidget {
                   child: Icon(
                     icon,
                     size: 17,
-                    color: iconColor ?? AppColors.ink,
+                    color: AppColors.ink,
                   ),
                 ),
               const SizedBox(width: AppDimens.space12),
@@ -690,7 +661,7 @@ class _SettingsTile extends StatelessWidget {
                       title,
                       style: AppTextStyles.playerName.copyWith(
                         fontSize: 15,
-                        color: titleColor ?? AppColors.ink,
+                        color: AppColors.ink,
                       ),
                     ),
                     if (subtitle != null) ...[
