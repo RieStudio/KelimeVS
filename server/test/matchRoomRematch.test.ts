@@ -525,7 +525,7 @@ describe('Matchmaker.createDirectMatch RPC & Energy/Blocks/Deletion Logic', () =
     expect(callArgs.matchType).toBe('ranked');
   });
 
-  it('7. Ranked rövanş maçında isRematch: true verildiğinde connect timeout 15 saniyedir', async () => {
+  it('7. Ranked rövanş maçında isRematch: true verildiğinde connect timeout 25 saniyedir', async () => {
     const fixedNow = 1_700_000_000_000;
     vi.setSystemTime(fixedNow);
 
@@ -547,8 +547,8 @@ describe('Matchmaker.createDirectMatch RPC & Energy/Blocks/Deletion Logic', () =
     const roomData = store.get('roomData');
     expect(roomData).toBeDefined();
     // In normal ranked, this would be 10000ms. In rematch, it must be 15000ms!
-    expect(roomData.schedule.connectTimeoutAtMs).toBe(fixedNow + 15000);
-    expect(getAlarm()).toBe(fixedNow + 15000);
+    expect(roomData.schedule.connectTimeoutAtMs).toBe(fixedNow + 25000);
+    expect(getAlarm()).toBe(fixedNow + 25000);
   });
 
   it('8. validateRematchRequest doğrulama kuralları: durum, oyuncular, bot, bitiş şekli ve tekillik', async () => {

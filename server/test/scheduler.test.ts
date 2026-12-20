@@ -16,7 +16,7 @@ describe('Scheduler and Alarm Management', () => {
       expect(d.disconnectTimeoutMs).toBe(30000);
       expect(d.connectTimeoutMs).toBe(10000);
       expect(d.friendlyConnectTimeoutMs).toBe(FRIENDLY_CONNECT_TIMEOUT_MS);
-      expect(d.friendlyConnectTimeoutMs).toBe(15000);
+      expect(d.friendlyConnectTimeoutMs).toBe(25000);
       expect(d.cleanupMs).toBe(600000);
     });
 

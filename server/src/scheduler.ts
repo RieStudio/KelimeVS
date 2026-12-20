@@ -23,7 +23,7 @@ export type DueActionType =
   | 'refundRetry'
   | 'energyRefundRetry';
 
-export const FRIENDLY_CONNECT_TIMEOUT_MS = 15000;
+export const FRIENDLY_CONNECT_TIMEOUT_MS = 25000;
 
 export interface RoomDurations {
   readonly answerSeconds: number;

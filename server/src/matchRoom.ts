@@ -94,6 +94,7 @@ interface StoredRoomData {
   readonly questions: Question[];
   readonly questionOrder: string[];
   readonly status: 'waiting_for_players' | 'active' | 'finished' | 'voided';
+  readonly createdAtMs?: number;
   readonly voidedReason?: 'opponent_absent' | 'both_disconnected' | 'draw_limit_reached';
   readonly matchType?: 'ranked' | 'friendly';
   readonly engineState?: SerializedMatchState;
@@ -231,6 +232,7 @@ export class MatchRoom extends DurableObject<Env> {
       questions: [...params.questions],
       questionOrder: [...params.questionOrder],
       status: 'waiting_for_players',
+      createdAtMs: nowMs,
       matchType: params.matchType ?? 'ranked',
       energyChargedUids: params.energyChargedUids ? [...params.energyChargedUids] : [],
       schedule: { connectTimeoutAtMs },
@@ -567,6 +569,19 @@ export class MatchRoom extends DurableObject<Env> {
             turnDeadlineMs: res.state.deadlineMs + this.turnGraceMs,
           },
         };
+        const waitElapsedMs =
+          this.data.createdAtMs !== undefined
+            ? Math.max(0, nowMs - this.data.createdAtMs)
+            : 0;
+        console.log(
+          JSON.stringify({
+            event: 'match_started',
+            mid: this.shortMid(),
+            waitElapsedMs,
+            tsMs: nowMs,
+          })
+        );
+
         await this.persist();
         await this.updateAlarm();
         this.broadcastState();
@@ -580,6 +595,17 @@ export class MatchRoom extends DurableObject<Env> {
     const tags = this.ctx.getTags(ws);
     const uid = tags[0];
     if (!uid || !this.data) return;
+
+    console.log(
+      JSON.stringify({
+        event: 'match_ws_close',
+        mid: this.shortMid(),
+        slot: this.slotOf(uid),
+        status: this.data.status,
+        code,
+        tsMs: Date.now(),
+      })
+    );
 
     // Oyuncunun başka açık soketi kalmış mı kontrol et
     const remainingSockets = this.ctx.getWebSockets(uid).filter((s) => s !== ws);
@@ -662,7 +688,9 @@ export class MatchRoom extends DurableObject<Env> {
               event: 'match_voided',
               reason: 'opponent_absent',
               matchId: this.data.matchId,
+              mid: this.shortMid(),
               roundsPlayed: 0,
+              tsMs: nowMs,
             })
           );
           this.data = {
@@ -700,7 +728,9 @@ export class MatchRoom extends DurableObject<Env> {
                 event: 'match_voided',
                 reason: 'both_disconnected',
                 matchId: this.data.matchId,
+                mid: this.shortMid(),
                 roundsPlayed,
+                tsMs: nowMs,
               })
             );
             this.data = {
@@ -933,6 +963,19 @@ export class MatchRoom extends DurableObject<Env> {
           },
         };
 
+        const waitElapsedMs =
+          this.data.createdAtMs !== undefined
+            ? Math.max(0, nowMs - this.data.createdAtMs)
+            : 0;
+        console.log(
+          JSON.stringify({
+            event: 'match_started',
+            mid: this.shortMid(),
+            waitElapsedMs,
+            tsMs: nowMs,
+          })
+        );
+
         await this.persist();
         await this.updateAlarm();
         this.broadcastState();
@@ -1033,8 +1076,10 @@ export class MatchRoom extends DurableObject<Env> {
       JSON.stringify({
         event: 'match_voided',
         matchId: this.data.matchId,
+        mid: this.shortMid(),
         reason: 'draw_limit_reached',
         totalRounds,
+        tsMs: nowMs,
       })
     );
     this.data = {
@@ -1849,6 +1894,19 @@ export class MatchRoom extends DurableObject<Env> {
             nextRoundAtMs: currentNowMs + this.durations.roundTransitionMs,
           },
         };
+        const waitElapsedMs =
+          this.data.createdAtMs !== undefined
+            ? Math.max(0, nowMs - this.data.createdAtMs)
+            : 0;
+        console.log(
+          JSON.stringify({
+            event: 'match_started',
+            mid: this.shortMid(),
+            waitElapsedMs,
+            tsMs: nowMs,
+          })
+        );
+
         await this.persist();
         await this.updateAlarm();
         this.broadcastState();
@@ -2161,13 +2219,32 @@ export class MatchRoom extends DurableObject<Env> {
     this.sendToUid(uid, JSON.stringify(msg));
   }
 
+  private shortMid(): string {
+    const id = this.data?.matchId ?? '';
+    return id.length <= 8 ? id : id.slice(0, 8);
+  }
+
+  private slotOf(uid: string): 'p1' | 'p2' | 'unknown' {
+    if (!this.data) return 'unknown';
+    if (uid === this.data.p1.uid) return 'p1';
+    if (uid === this.data.p2.uid) return 'p2';
+    return 'unknown';
+  }
+
   private sendToUid(uid: string, text: string): void {
     const sockets = this.ctx.getWebSockets(uid);
     for (const ws of sockets) {
       try {
         ws.send(text);
       } catch {
-        // yoksay
+        console.log(
+          JSON.stringify({
+            event: 'match_ws_send_failed',
+            mid: this.shortMid(),
+            slot: this.slotOf(uid),
+            tsMs: Date.now(),
+          })
+        );
       }
     }
   }
