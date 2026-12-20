@@ -665,3 +665,122 @@ describe('Arkadaş Düellosu - MatchRoom Ödül ve İstatistik İzolasyonu', () 
     expect(final1.coinsAwarded).toBe(0);
   });
 });
+
+describe('Arkadaş Düellosu - Profil Fotoğrafı Akışı', () => {
+  it('12. Oda kurma, koda katılma ve MatchRoom state/final mesajlarında her iki oyuncunun photoUrl alanı taşınır', async () => {
+    const hostPhoto = 'https://lh3.googleusercontent.com/a/host-avatar=s96-c';
+    const guestPhoto = 'https://lh3.googleusercontent.com/a/guest-avatar=s96-c';
+    const expectedHostPhoto = 'https://lh3.googleusercontent.com/a/host-avatar=s128-c';
+    const expectedGuestPhoto = 'https://lh3.googleusercontent.com/a/guest-avatar=s128-c';
+
+    const { state, sockets } = createMockMatchmakerState();
+    const initMatchSpy = vi.fn(async (_params: any) => {});
+
+    const profiles: Record<string, any> = {
+      host_u: {
+        uid: 'host_u',
+        nickname: 'EvSahibi',
+        equippedFrame: 'gold',
+        avatarId: 'm2',
+        photoUrl: hostPhoto,
+        isGuest: false,
+      },
+      guest_u: {
+        uid: 'guest_u',
+        nickname: 'MisafirArkadas',
+        equippedFrame: 'silver',
+        avatarId: 'f3',
+        photoUrl: guestPhoto,
+        isGuest: false,
+      },
+    };
+
+    const env = {
+      MATCH_ROOM: {
+        idFromName: vi.fn((id: string) => ({ toString: () => id })),
+        get: vi.fn(() => ({ initMatch: initMatchSpy })),
+      },
+      USER_PROFILE: {
+        idFromName: vi.fn((uid: string) => uid),
+        get: vi.fn((uid: string) => ({
+          isDeleted: vi.fn(async () => false),
+          getBlockedUids: vi.fn(async () => []),
+          getProfile: vi.fn(async () => profiles[uid]),
+        })),
+      },
+      FAST_TIMERS: 'true',
+    } as unknown as Env;
+
+    const mm = new Matchmaker(state as any, env, createMockContentProvider());
+
+    const wsHost = new FakeWebSocket();
+    const wsGuest = new FakeWebSocket();
+    sockets.set('host_u', [wsHost]);
+    sockets.set('guest_u', [wsGuest]);
+
+    await mm.webSocketMessage(wsHost as any, JSON.stringify({ t: 'create_room' }));
+    const created = wsHost.getLastMessage();
+    expect(created.t).toBe('room_created');
+
+    await mm.webSocketMessage(
+      wsGuest as any,
+      JSON.stringify({ t: 'join_room', code: created.code })
+    );
+
+    const guestMatched = wsGuest.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'matched');
+    const hostMatched = wsHost.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'matched');
+
+    expect(guestMatched.opponentPhotoUrl).toBe(expectedHostPhoto);
+    expect(hostMatched.opponentPhotoUrl).toBe(expectedGuestPhoto);
+
+    expect(initMatchSpy).toHaveBeenCalledTimes(1);
+    const initArgs = initMatchSpy.mock.calls[0][0];
+    expect(initArgs.p1.photoUrl).toBe(expectedHostPhoto);
+    expect(initArgs.p2.photoUrl).toBe(expectedGuestPhoto);
+
+    // MatchRoom state ve final mesajlarında da taşındığını doğrula
+    const roomStore = new Map<string, any>();
+    const roomSockets = new Map<string, FakeWebSocket[]>();
+    const roomState = {
+      storage: {
+        get: vi.fn(async (key: string) => roomStore.get(key)),
+        put: vi.fn(async (key: string, val: any) => roomStore.set(key, val)),
+        delete: vi.fn(async (key: string) => roomStore.delete(key)),
+        deleteAll: vi.fn(async () => roomStore.clear()),
+        setAlarm: vi.fn(async () => {}),
+      },
+      blockConcurrencyWhile: vi.fn(async (cb: () => Promise<void>) => {
+        await cb();
+      }),
+      getWebSockets: vi.fn((uid?: string) => (uid ? roomSockets.get(uid) ?? [] : [])),
+      getTags: vi.fn((ws: any) => {
+        for (const [uid, list] of roomSockets.entries()) {
+          if (list.includes(ws)) return [uid];
+        }
+        return ['host_u'];
+      }),
+    };
+
+    const room = new MatchRoom(roomState as any, env);
+    await room.initMatch(initArgs);
+
+    const rws1 = new FakeWebSocket();
+    const rws2 = new FakeWebSocket();
+    roomSockets.set('host_u', [rws1]);
+    roomSockets.set('guest_u', [rws2]);
+
+    await (room as any).handlePlayerConnected('host_u');
+    await (room as any).handlePlayerConnected('guest_u');
+
+    const stateForHost = rws1.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'state');
+    const stateForGuest = rws2.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'state');
+    expect(stateForHost.opponentPhotoUrl).toBe(expectedGuestPhoto);
+    expect(stateForGuest.opponentPhotoUrl).toBe(expectedHostPhoto);
+
+    await room.webSocketMessage(rws1 as any, JSON.stringify({ t: 'leave' }));
+    const finalForHost = rws1.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'final');
+    const finalForGuest = rws2.sent.map((s) => JSON.parse(s)).find((m) => m.t === 'final');
+    expect(finalForHost.opponentPhotoUrl).toBe(expectedGuestPhoto);
+    expect(finalForGuest.opponentPhotoUrl).toBe(expectedHostPhoto);
+  });
+});

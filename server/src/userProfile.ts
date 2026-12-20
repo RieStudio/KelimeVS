@@ -140,6 +140,9 @@ export interface OutgoingFriendRequestItem {
   readonly id: string;
   readonly toUid: string;
   readonly nickname: string;
+  readonly avatarId?: string;
+  readonly photoUrl?: string | null;
+  readonly frame?: string;
   readonly createdAtMs: number;
 }
 
@@ -1119,6 +1122,9 @@ export class UserProfile extends DurableObject<Env> {
         id TEXT PRIMARY KEY,
         to_uid TEXT NOT NULL,
         to_nickname TEXT NOT NULL,
+        to_frame TEXT NOT NULL DEFAULT 'classic',
+        to_avatar_id TEXT NOT NULL DEFAULT 'm1',
+        to_photo_url TEXT,
         created_at INTEGER NOT NULL,
         status TEXT NOT NULL
       );
@@ -1179,6 +1185,46 @@ export class UserProfile extends DurableObject<Env> {
       try {
         this.ctx.storage.sql.exec(
           'ALTER TABLE incoming_requests ADD COLUMN from_photo_url TEXT'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+
+    const outgoingFriendReqCols = this.ctx.storage.sql
+      .exec<{ name: string }>('PRAGMA table_info(friend_requests_out)')
+      .toArray();
+    if (!outgoingFriendReqCols.some((c) => c.name === 'to_frame')) {
+      try {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE friend_requests_out ADD COLUMN to_frame TEXT NOT NULL DEFAULT 'classic'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+    if (!outgoingFriendReqCols.some((c) => c.name === 'to_avatar_id')) {
+      try {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE friend_requests_out ADD COLUMN to_avatar_id TEXT NOT NULL DEFAULT 'm1'"
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('duplicate column name')) {
+          throw err;
+        }
+      }
+    }
+    if (!outgoingFriendReqCols.some((c) => c.name === 'to_photo_url')) {
+      try {
+        this.ctx.storage.sql.exec(
+          'ALTER TABLE friend_requests_out ADD COLUMN to_photo_url TEXT'
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -7913,9 +7959,12 @@ export class UserProfile extends DurableObject<Env> {
         id: string;
         to_uid: string;
         to_nickname: string;
+        to_frame: string | null;
+        to_avatar_id: string | null;
+        to_photo_url: string | null;
         created_at: number;
       }>(
-        "SELECT id, to_uid, to_nickname, created_at FROM friend_requests_out WHERE status = 'pending' ORDER BY created_at DESC"
+        "SELECT id, to_uid, to_nickname, to_frame, to_avatar_id, to_photo_url, created_at FROM friend_requests_out WHERE status = 'pending' ORDER BY created_at DESC"
       )
       .toArray();
 
@@ -7958,6 +8007,9 @@ export class UserProfile extends DurableObject<Env> {
         id: r.id,
         toUid: r.to_uid,
         nickname: r.to_nickname,
+        avatarId: normalizeAvatarId(r.to_avatar_id),
+        photoUrl: normalizeGooglePhotoUrl(r.to_photo_url),
+        frame: r.to_frame || 'classic',
         createdAtMs: Number(r.created_at),
       }));
 
@@ -8203,10 +8255,13 @@ export class UserProfile extends DurableObject<Env> {
         nowMs
       );
       this.ctx.storage.sql.exec(
-        "INSERT OR REPLACE INTO friend_requests_out (id, to_uid, to_nickname, created_at, status) VALUES (?, ?, ?, ?, 'pending')",
+        "INSERT OR REPLACE INTO friend_requests_out (id, to_uid, to_nickname, to_frame, to_avatar_id, to_photo_url, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')",
         remoteRes.id,
         toUid,
         remoteRes.toNickname,
+        remoteRes.toFrame || 'classic',
+        normalizeAvatarId(remoteRes.toAvatarId),
+        normalizeGooglePhotoUrl(remoteRes.toPhotoUrl),
         nowMs
       );
     });
@@ -8222,7 +8277,15 @@ export class UserProfile extends DurableObject<Env> {
     readonly fromSummary: FriendProfileSummary;
     readonly nowMs?: number;
   }): Promise<
-    | { readonly ok: true; readonly crossAccepted: false; readonly id: string; readonly toNickname: string }
+    | {
+        readonly ok: true;
+        readonly crossAccepted: false;
+        readonly id: string;
+        readonly toNickname: string;
+        readonly toFrame: string;
+        readonly toAvatarId: string;
+        readonly toPhotoUrl: string | null;
+      }
     | { readonly ok: true; readonly crossAccepted: true; readonly friend: FriendListItem }
     | {
         readonly ok: false;
@@ -8437,6 +8500,9 @@ export class UserProfile extends DurableObject<Env> {
       crossAccepted: false,
       id: requestId,
       toNickname: mySnap.summary.nickname,
+      toFrame: mySnap.summary.frame,
+      toAvatarId: mySnap.summary.avatarId,
+      toPhotoUrl: mySnap.summary.photoUrl,
     };
   }
 
