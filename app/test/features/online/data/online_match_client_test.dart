@@ -87,30 +87,40 @@ void main() {
 
       await client.connect('m_123');
 
+      // İlk başarılı bağlantıda otomatik sync gönderilir
+      expect(
+        fakeConnection.sentMessages.any((m) => m.contains('"sync"')),
+        isTrue,
+      );
+
+      List<String> submitMessages() => fakeConnection.sentMessages
+          .where((m) => m.contains('"submit"'))
+          .toList();
+
       // 1. İlk gönderim başarılı
       final res1 = client.submit('ankara');
       expect(res1, isTrue);
-      expect(fakeConnection.sentMessages.length, 1);
-      expect(fakeConnection.sentMessages[0], contains('"ankara"'));
+      expect(submitMessages().length, 1);
+      expect(submitMessages()[0], contains('"ankara"'));
 
       // 2. 300 ms sonra gönderim (600 ms dolmadı) -> false döner, mesaj gitmez
       simulatedTimeMs += 300;
       final res2 = client.submit('izmir');
       expect(res2, isFalse);
-      expect(fakeConnection.sentMessages.length, 1);
+      expect(submitMessages().length, 1);
 
       // 3. 650 ms sonra gönderim (toplam 950 ms) -> başarılı
       simulatedTimeMs += 350;
       final res3 = client.submit('istanbul');
       expect(res3, isTrue);
-      expect(fakeConnection.sentMessages.length, 2);
-      expect(fakeConnection.sentMessages[1], contains('"istanbul"'));
+      expect(submitMessages().length, 2);
+      expect(submitMessages()[1], contains('"istanbul"'));
 
       // 4. Boş metin gönderilmez
       simulatedTimeMs += 700;
       final resEmpty = client.submit('   ');
       expect(resEmpty, isFalse);
-      expect(fakeConnection.sentMessages.length, 2);
+      expect(submitMessages().length, 2);
 
       await client.dispose();
     });
@@ -257,6 +267,43 @@ void main() {
         OnlineMatchClient.defaultMaxReconnectDuration,
         const Duration(seconds: 35),
       );
+    });
+
+    test('ilk connect() başarısız olunca reconnect başlatır ve 35 sn pencere dolunca permanent üretir', () async {
+      var simulatedTimeMs = 1000;
+      fakeConnector.errorToThrow = Exception('İlk bağlantı hatası');
+
+      final client = OnlineMatchClient(
+        connector: fakeConnector,
+        tokenProvider: fakeTokenProvider,
+        reconnectDelays: [const Duration(milliseconds: 5)],
+        maxReconnectDuration: const Duration(milliseconds: 30),
+        clock: () => simulatedTimeMs,
+        delayFunction: (d) async {
+          simulatedTimeMs += 15;
+          await Future<void>.delayed(Duration.zero);
+        },
+      );
+
+      final events = <OnlineMatchEvent>[];
+      final sub = client.events.listen(events.add);
+
+      await client.connect('m_init_fail');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(events.any((e) => e is OnlineMatchError), isTrue);
+      expect(events.any((e) => e is OnlineMatchReconnecting), isTrue);
+      expect(
+        events.any(
+          (e) =>
+              e is OnlineMatchDisconnected &&
+              e.reason == DisconnectReason.permanent,
+        ),
+        isTrue,
+      );
+
+      await sub.cancel();
+      await client.dispose();
     });
   });
 }

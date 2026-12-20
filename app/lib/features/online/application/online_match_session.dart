@@ -167,6 +167,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   final TextFilter? _injectedTextFilter;
   final FeedbackService? _injectedFeedbackService;
   final Duration leaveTimeoutDuration;
+  final Duration initialStateSyncInterval;
+  final int maxInitialStateSyncRetries;
   final Timer Function(Duration duration, void Function() callback)?
   _injectedTimerFactory;
 
@@ -176,6 +178,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     TextFilter? textFilter,
     FeedbackService? feedbackService,
     this.leaveTimeoutDuration = const Duration(seconds: 3),
+    this.initialStateSyncInterval = const Duration(seconds: 4),
+    this.maxInitialStateSyncRetries = 4,
     Timer Function(Duration duration, void Function() callback)? timerFactory,
   }) : _injectedClock = clock,
        _injectedRandom = random,
@@ -188,12 +192,16 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   Timer? _tickTimer;
   Timer? _leaveTimeoutTimer;
   Timer? _opponentBannerTimer;
+  Timer? _initialStateTimer;
 
   OnlineMatchState? _lastOnlineState;
   String? _currentMatchId;
   String? _opponentUid;
   bool _isMatchSaved = false;
   bool _hasReceivedFinal = false;
+  bool _hasReceivedFirstState = false;
+  int _initialStateSyncAttempts = 0;
+  int _matchStartMs = 0;
   bool _isLeaving = false;
   bool _wasReconnecting = false;
   bool _opponentEverDisconnected = false;
@@ -279,6 +287,9 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     _isFriendly = isFriendly;
     _isMatchSaved = false;
     _hasReceivedFinal = false;
+    _hasReceivedFirstState = false;
+    _initialStateSyncAttempts = 0;
+    _matchStartMs = _clock.nowMs();
     _isLeaving = false;
     _wasReconnecting = false;
     _opponentEverDisconnected = false;
@@ -291,12 +302,19 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     _lastProcessedPhase = null;
     _feedbackTracker.reset();
 
+    if (kDebugMode) {
+      debugPrint(
+        '[MatchDiag] start mid=${_shortMid(matchId)} friendly=$isFriendly ts=$_matchStartMs',
+      );
+    }
+
     state = MatchUiState(
       isLoading: true,
       opponentName: opponentName,
       connectionStatus: ConnectionStatus.connected,
       opponentConnected: true,
       isVoided: false,
+      isStartTimedOut: false,
       isDisconnectedPermanent: false,
       isDisconnectedReplaced: false,
       isFriendly: isFriendly,
@@ -310,9 +328,77 @@ class OnlineMatchSession extends Notifier<MatchUiState>
 
     _subscription = activeClient.events.listen(_handleEvent);
     _startTickTimer();
+    _startInitialStateWatchdog();
     _feedbackTracker.onRoundStart(roundNumber: 1);
 
     await activeClient.connect(matchId);
+  }
+
+  static String _shortMid(String? id) {
+    if (id == null || id.isEmpty) return 'none';
+    return id.length <= 8 ? id : id.substring(0, 8);
+  }
+
+  void _startInitialStateWatchdog() {
+    _cancelInitialStateWatchdog();
+    _initialStateTimer = Timer.periodic(initialStateSyncInterval, (_) {
+      if (_hasReceivedFirstState ||
+          _hasReceivedFinal ||
+          state.isVoided ||
+          state.isStartTimedOut ||
+          state.isDisconnectedPermanent ||
+          state.isDisconnectedReplaced) {
+        _cancelInitialStateWatchdog();
+        return;
+      }
+
+      if (_initialStateSyncAttempts < maxInitialStateSyncRetries) {
+        _initialStateSyncAttempts++;
+        unawaited(_client?.sync());
+      } else {
+        _handleInitialStateTimeout();
+      }
+    });
+  }
+
+  void _cancelInitialStateWatchdog() {
+    _initialStateTimer?.cancel();
+    _initialStateTimer = null;
+  }
+
+  void _handleInitialStateTimeout() {
+    _cancelInitialStateWatchdog();
+    if (_hasReceivedFirstState ||
+        _hasReceivedFinal ||
+        state.isVoided ||
+        state.isDisconnectedPermanent ||
+        state.isDisconnectedReplaced) {
+      return;
+    }
+
+    if (kDebugMode) {
+      debugPrint(
+        '[MatchDiag] exit_event mid=${_shortMid(_currentMatchId)} type=initial_state_timeout elapsedMs=${_clock.nowMs() - _matchStartMs}',
+      );
+    }
+
+    try {
+      ref.read(presenceControllerProvider.notifier).releaseBusy('online_match');
+    } catch (_) {}
+    _cancelAllTimers();
+    final client = _client;
+    _client = null;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    if (client != null) {
+      unawaited(client.close());
+    }
+
+    state = state.copyWith(
+      isLoading: false,
+      isStartTimedOut: true,
+      errorMessage: AppStrings.matchStartTimeoutNotice,
+    );
   }
 
   void _handleEvent(OnlineMatchEvent event) {
@@ -333,12 +419,27 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       _handlePowerupAck(event.message);
     } else if (event is OnlineMatchOpponentPowerup) {
       _handleOpponentPowerup(event.message);
+    } else if (event is OnlineMatchError) {
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] connect_fail mid=${_shortMid(_currentMatchId)} stage=event errType=${event.runtimeType}',
+        );
+      }
     } else if (event is OnlineMatchDisconnected) {
-      _handleDisconnected(event.reason);
+      _handleDisconnected(event.reason, closeCode: event.closeCode);
     }
   }
 
   void _handleStateUpdate(OnlineMatchState onlineState) {
+    if (!_hasReceivedFirstState) {
+      _hasReceivedFirstState = true;
+      _cancelInitialStateWatchdog();
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] first_state mid=${_shortMid(_currentMatchId)} phase=${onlineState.phase.name} hasQ=${onlineState.question != null} elapsedMs=${_clock.nowMs() - _matchStartMs}',
+        );
+      }
+    }
     final prevOnlineState = _lastOnlineState;
     _lastOnlineState = onlineState;
 
@@ -904,6 +1005,11 @@ class OnlineMatchSession extends Notifier<MatchUiState>
   }
 
   void _handleVoided() {
+    if (kDebugMode) {
+      debugPrint(
+        '[MatchDiag] exit_event mid=${_shortMid(_currentMatchId)} type=voided elapsedMs=${_clock.nowMs() - _matchStartMs}',
+      );
+    }
     try {
       ref.read(presenceControllerProvider.notifier).releaseBusy('online_match');
     } catch (_) {}
@@ -983,7 +1089,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
     unawaited(_persistHistoryEntry(entry));
   }
 
-  void _handleDisconnected(DisconnectReason reason) {
+  void _handleDisconnected(DisconnectReason reason, {int? closeCode}) {
     if (reason == DisconnectReason.rematchStarted) {
       // Rövanş başladı, eski oda soketi beklenen şekilde kapandı. Hata üretme.
       return;
@@ -1001,6 +1107,11 @@ class OnlineMatchSession extends Notifier<MatchUiState>
 
     if (reason == DisconnectReason.permanent ||
         reason == DisconnectReason.replaced) {
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] exit_event mid=${_shortMid(_currentMatchId)} type=${reason.name} code=$closeCode elapsedMs=${_clock.nowMs() - _matchStartMs}',
+        );
+      }
       _cancelAllTimers();
       final client = _client;
       _client = null;
@@ -1275,6 +1386,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
 
   void _cancelAllTimers() {
     _cancelTickTimer();
+    _cancelInitialStateWatchdog();
     _leaveTimeoutTimer?.cancel();
     _leaveTimeoutTimer = null;
     _opponentBannerTimer?.cancel();

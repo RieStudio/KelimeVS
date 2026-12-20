@@ -115,6 +115,7 @@ class _FriendJoinScreenState extends ConsumerState<FriendJoinScreen> {
     if (_isMatched) return;
     _isMatched = true;
     _subscription?.cancel();
+    unawaited(_client.close());
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(

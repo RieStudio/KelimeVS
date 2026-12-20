@@ -212,6 +212,7 @@ class _FriendHostScreenState extends ConsumerState<FriendHostScreen>
     _countdownTimer?.cancel();
     _dotsTimer?.cancel();
     _subscription?.cancel();
+    unawaited(_client.close());
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(

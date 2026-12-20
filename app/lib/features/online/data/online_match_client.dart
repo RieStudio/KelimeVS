@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import '../../../core/config/server_config.dart';
 import '../domain/models/online_match_state.dart';
 import '../domain/models/online_messages.dart';
@@ -163,7 +165,7 @@ class OnlineMatchClient {
   final Duration _maxReconnectDuration;
   final List<Duration>? _reconnectDelays;
   final int Function() _clock;
-  final Future<void> Function(Duration) _delayFunction;
+  final Future<void> Function(Duration)? _customDelayFunction;
 
   final StreamController<OnlineMatchEvent> _controller =
       StreamController<OnlineMatchEvent>.broadcast(sync: true);
@@ -175,6 +177,7 @@ class OnlineMatchClient {
   bool _isClosed = false;
   bool _isReconnecting = false;
   bool _isPaused = false;
+  Timer? _reconnectDelayTimer;
   Completer<void>? _delayCompleter;
   Completer<void>? _resumeCompleter;
   int _lastSubmitTimeMs = 0;
@@ -208,10 +211,15 @@ class OnlineMatchClient {
         _tokenProvider = tokenProvider ?? FirebaseAuthTokenProvider(),
         _customServerWsUrl = serverWsUrl,
         _clock = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
-        _delayFunction = delayFunction ?? Future.delayed;
+        _customDelayFunction = delayFunction;
 
   /// Maç olay akışı.
   Stream<OnlineMatchEvent> get events => _controller.stream;
+
+  static String _shortMid(String? id) {
+    if (id == null || id.isEmpty) return 'none';
+    return id.length <= 8 ? id : id.substring(0, 8);
+  }
 
   /// Belirtilen maça bağlanır.
   Future<void> connect(String matchId) async {
@@ -220,17 +228,29 @@ class OnlineMatchClient {
     _reconnectStartTimeMs = null;
     _reconnectAttempt = 0;
 
-    await _performConnect();
+    final ok = await _performConnect();
+    if (ok && !_isClosed) {
+      await sync();
+    } else if (!ok && !_isClosed && !_isReconnecting) {
+      unawaited(_scheduleReconnection());
+    }
   }
 
   Future<bool> _performConnect() async {
     if (_isClosed || _currentMatchId == null) return false;
+
+    final connectStartMs = _clock();
 
     // 1. Token al
     final String? token;
     try {
       token = await _tokenProvider.getIdToken().timeout(_connectTimeout);
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] connect_fail mid=${_shortMid(_currentMatchId)} stage=token errType=${e.runtimeType} elapsedMs=${_clock() - connectStartMs}',
+        );
+      }
       if (!_isClosed && !_isReconnecting) {
         _emit(OnlineMatchError('Token alınamadı: $e'));
       }
@@ -240,6 +260,11 @@ class OnlineMatchClient {
     if (_isClosed) return false;
 
     if (token == null || token.isEmpty) {
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] connect_fail mid=${_shortMid(_currentMatchId)} stage=token errType=EmptyToken elapsedMs=${_clock() - connectStartMs}',
+        );
+      }
       if (!_isClosed && !_isReconnecting) {
         _emit(const OnlineMatchError('Kimlik jetonu bulunamadı.'));
       }
@@ -275,11 +300,21 @@ class OnlineMatchClient {
         onDone: _handleStreamDone,
       );
 
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] connect_ok mid=${_shortMid(_currentMatchId)} elapsedMs=${_clock() - connectStartMs}',
+        );
+      }
       _emit(const OnlineMatchConnected());
       _reconnectStartTimeMs = null;
       _reconnectAttempt = 0;
       return true;
     } catch (e) {
+      if (kDebugMode) {
+        debugPrint(
+          '[MatchDiag] connect_fail mid=${_shortMid(_currentMatchId)} stage=ws errType=${e.runtimeType} elapsedMs=${_clock() - connectStartMs}',
+        );
+      }
       if (!_isClosed && !_isReconnecting) {
         _emit(OnlineMatchError('Bağlantı kurulamadı: $e'));
       }
@@ -406,10 +441,22 @@ class OnlineMatchClient {
       if (actualDelay.inMilliseconds > 0) {
         final delayCompleter = Completer<void>();
         _delayCompleter = delayCompleter;
-        await Future.any([
-          _delayFunction(actualDelay),
-          delayCompleter.future,
-        ]);
+        if (_customDelayFunction != null) {
+          await Future.any([
+            _customDelayFunction(actualDelay),
+            delayCompleter.future,
+          ]);
+        } else {
+          _reconnectDelayTimer?.cancel();
+          _reconnectDelayTimer = Timer(actualDelay, () {
+            if (!delayCompleter.isCompleted) {
+              delayCompleter.complete();
+            }
+          });
+          await delayCompleter.future;
+          _reconnectDelayTimer?.cancel();
+          _reconnectDelayTimer = null;
+        }
         _delayCompleter = null;
       }
 
@@ -527,9 +574,15 @@ class OnlineMatchClient {
     _isClosed = true;
     _isReconnecting = false;
     _isPaused = false;
-    _delayCompleter?.complete();
+    _reconnectDelayTimer?.cancel();
+    _reconnectDelayTimer = null;
+    if (_delayCompleter != null && !_delayCompleter!.isCompleted) {
+      _delayCompleter!.complete();
+    }
     _delayCompleter = null;
-    _resumeCompleter?.complete();
+    if (_resumeCompleter != null && !_resumeCompleter!.isCompleted) {
+      _resumeCompleter!.complete();
+    }
     _resumeCompleter = null;
 
     await _cleanupConnection();

@@ -122,12 +122,8 @@ class _FriendMatchRevealScreenState
 
     final safeOpponent = AppStrings.safeOpponentName(widget.opponentName);
 
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => const MatchScreen(),
-      ),
-    );
-
+    // Önce çevrimiçi maç oturumunu başlat ki MatchScreen ilk frame'de
+    // isLoading: true ve dolu opponentName ile çizilsin.
     unawaited(
       ref.read(onlineMatchSessionProvider.notifier).startOnlineMatch(
             matchId: widget.matchId,
@@ -138,6 +134,12 @@ class _FriendMatchRevealScreenState
             opponentPhotoUrl: widget.opponentPhotoUrl,
             isFriendly: widget.isFriendly,
           ),
+    );
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => const MatchScreen(),
+      ),
     );
   }
 

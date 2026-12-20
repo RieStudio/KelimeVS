@@ -87,6 +87,7 @@ class MatchUiState {
   final ConnectionStatus connectionStatus;
   final bool opponentConnected;
   final bool isVoided;
+  final bool isStartTimedOut;
   final bool isDisconnectedPermanent;
   final bool isDisconnectedReplaced;
   final int? coinsAwarded;
@@ -138,6 +139,7 @@ class MatchUiState {
     this.connectionStatus = ConnectionStatus.connected,
     this.opponentConnected = true,
     this.isVoided = false,
+    this.isStartTimedOut = false,
     this.isDisconnectedPermanent = false,
     this.isDisconnectedReplaced = false,
     this.coinsAwarded,
@@ -275,6 +277,7 @@ class MatchUiState {
     ConnectionStatus? connectionStatus,
     bool? opponentConnected,
     bool? isVoided,
+    bool? isStartTimedOut,
     bool? isDisconnectedPermanent,
     bool? isDisconnectedReplaced,
     int? coinsAwarded,
@@ -343,6 +346,7 @@ class MatchUiState {
       connectionStatus: connectionStatus ?? this.connectionStatus,
       opponentConnected: opponentConnected ?? this.opponentConnected,
       isVoided: isVoided ?? this.isVoided,
+      isStartTimedOut: isStartTimedOut ?? this.isStartTimedOut,
       isDisconnectedPermanent:
           isDisconnectedPermanent ?? this.isDisconnectedPermanent,
       isDisconnectedReplaced:

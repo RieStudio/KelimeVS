@@ -1102,4 +1102,10 @@ abstract final class AppStrings {
   static const String profileRemoveFriendConfirm = 'Çıkar';
   static const String profileFriendRemovedToast = 'Arkadaşlıktan çıkarıldı';
   static const String profileRequestDeclinedToast = 'İstek reddedildi';
+
+  // Arkadaş Maçı Bağlantı ve Başlatma Durumları
+  static const String friendlyMatchVoidedNotice = 'Rakip maça bağlanamadı.';
+  static const String connectingToMatch = 'Maça bağlanılıyor...';
+  static const String matchStartTimeoutNotice =
+      'Maça bağlanılamadı. Lütfen tekrar dene.';
 }

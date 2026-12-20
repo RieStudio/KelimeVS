@@ -292,9 +292,36 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
       activeMatchUiStateProvider.select((s) => s.isVoided),
       (prev, next) {
         if (next && !(prev ?? false) && mounted) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => const MatchmakingScreen(forceBotFallback: false),
+          final isFriendly = ref.read(activeMatchUiStateProvider).isFriendly;
+          if (isFriendly) {
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            Navigator.of(context).popUntil((route) => route.isFirst);
+            messenger?.showSnackBar(
+              const SnackBar(
+                content: Text(AppStrings.friendlyMatchVoidedNotice),
+              ),
+            );
+          } else {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) =>
+                    const MatchmakingScreen(forceBotFallback: false),
+              ),
+            );
+          }
+        }
+      },
+    );
+
+    ref.listen<bool>(
+      activeMatchUiStateProvider.select((s) => s.isStartTimedOut),
+      (prev, next) {
+        if (next && !(prev ?? false) && mounted) {
+          final messenger = ScaffoldMessenger.maybeOf(context);
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          messenger?.showSnackBar(
+            const SnackBar(
+              content: Text(AppStrings.matchStartTimeoutNotice),
             ),
           );
         }
@@ -523,46 +550,76 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
                   ),
                   const SizedBox(height: AppDimens.space12),
 
-                  // 3. Soru Kartı
-                  QuestionCard(
-                    text: matchState?.currentQuestion?.text ?? '',
-                  ),
-                  const SizedBox(height: AppDimens.space8),
-
-                  // 4. Cevap Geçmişi Listesi
-                  Expanded(
-                    child: ListView.separated(
-                      controller: _scrollController,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppDimens.space8,
+                  // 3. Soru Kartı veya Bağlantı Bekleme Görünümü
+                  if (mode == MatchSessionMode.online &&
+                      uiState.isLoading &&
+                      matchState == null)
+                    Expanded(
+                      child: Center(
+                        key: const Key('match_connecting_view'),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CircularProgressIndicator(
+                              color: AppColors.primary,
+                            ),
+                            const SizedBox(height: AppDimens.space16),
+                            Text(
+                              AppStrings.connectingToMatch,
+                              style: AppTextStyles.bodyText.copyWith(
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
-                      itemCount: uiState.displayAttempts.length,
-                      separatorBuilder: (context, index) =>
-                          const SizedBox(height: AppDimens.bubbleSpacing),
-                      itemBuilder: (context, index) {
-                        final item = uiState.displayAttempts[index];
-                        final bool showTail = index == 0 ||
-                            uiState.displayAttempts[index - 1].playerId !=
-                                item.playerId;
-                        final itemKey = _attemptKeys.putIfAbsent(
-                          index,
-                          () => GlobalKey(),
-                        );
-                        return KeyedSubtree(
-                          key: itemKey,
-                          child: _AnimatedBubble(
-                            key: ValueKey('${item.playerId}_${item.text}_$index'),
-                            text: item.text,
-                            isMe: item.playerId == uiState.myPlayerId,
-                            isRejected: !item.isCorrect,
-                            showTail: showTail,
-                            viaPowerup: item.viaPowerup,
-                            isHighlighted: _activeHighlightIndex == index,
-                          ),
-                        );
-                      },
+                    )
+                  else ...[
+                    QuestionCard(
+                      text: matchState?.currentQuestion?.text ?? '',
                     ),
-                  ),
+                    const SizedBox(height: AppDimens.space8),
+
+                    // 4. Cevap Geçmişi Listesi
+                    Expanded(
+                      child: ListView.separated(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppDimens.space8,
+                        ),
+                        itemCount: uiState.displayAttempts.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: AppDimens.bubbleSpacing),
+                        itemBuilder: (context, index) {
+                          final item = uiState.displayAttempts[index];
+                          final bool showTail = index == 0 ||
+                              uiState.displayAttempts[index - 1].playerId !=
+                                  item.playerId;
+                          final itemKey = _attemptKeys.putIfAbsent(
+                            index,
+                            () => GlobalKey(),
+                          );
+                          return KeyedSubtree(
+                            key: itemKey,
+                            child: _AnimatedBubble(
+                              key: ValueKey(
+                                '${item.playerId}_${item.text}_$index',
+                              ),
+                              text: item.text,
+                              isMe: item.playerId == uiState.myPlayerId,
+                              isRejected: !item.isCorrect,
+                              showTail: showTail,
+                              viaPowerup: item.viaPowerup,
+                              isHighlighted: _activeHighlightIndex == index,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: AppDimens.space8),
 
                   // 5. Giriş Alanı, Gönder Butonu ve (etkinken) Maç İçi Sabit Banner
