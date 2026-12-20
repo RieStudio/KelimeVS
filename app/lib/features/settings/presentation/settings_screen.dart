@@ -357,7 +357,7 @@ class SettingsScreen extends ConsumerWidget {
                             title: AppStrings.privacyPolicy,
                             trailing: const Icon(
                               Icons.open_in_new,
-                              size: 18,
+                              size: 20,
                               color: AppColors.muted,
                             ),
                             onTap: () => _openExternalLink(
@@ -372,43 +372,16 @@ class SettingsScreen extends ConsumerWidget {
                             color: AppColors.surface,
                           ),
                           _SettingsTile(
-                            key: const Key('settings_terms_of_use'),
-                            icon: Icons.gavel_outlined,
-                            title: AppStrings.termsOfUse,
-                            trailing: const Icon(
-                              Icons.open_in_new,
-                              size: 18,
-                              color: AppColors.muted,
-                            ),
-                            onTap: () => _openExternalLink(
-                              context,
-                              ref,
-                              AppConfig.termsOfUseUrl,
-                            ),
-                          ),
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: AppColors.surface,
-                          ),
-                          _SettingsTile(
                             key: const Key('settings_ad_preference'),
                             icon: Icons.tune_outlined,
                             title: AppStrings.adPreferenceTitle,
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _adPreferenceLabel(legalConsent.adPreference),
-                                  style: AppTextStyles.secondaryText,
-                                ),
-                                const SizedBox(width: AppDimens.space4),
-                                const Icon(
-                                  Icons.chevron_right,
-                                  size: 20,
-                                  color: AppColors.muted,
-                                ),
-                              ],
+                            subtitle: _adPreferenceLabel(
+                              legalConsent.adPreference,
+                            ),
+                            trailing: const Icon(
+                              Icons.chevron_right,
+                              size: 20,
+                              color: AppColors.muted,
                             ),
                             onTap: () => _showAdPreferenceDialog(context, ref),
                           ),
@@ -626,17 +599,17 @@ class _SettingsTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: AppDimens.borderRadiusListCard,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
+          constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: AppDimens.space16,
-              vertical: AppDimens.space6,
+              vertical: AppDimens.space8,
             ),
             child: Row(
               children: [
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     shape: BoxShape.circle,
@@ -648,35 +621,39 @@ class _SettingsTile extends StatelessWidget {
                   alignment: Alignment.center,
                   child: Icon(
                     icon,
-                    size: 17,
+                    size: 20,
                     color: AppColors.ink,
                   ),
                 ),
-              const SizedBox(width: AppDimens.space12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTextStyles.playerName.copyWith(
-                        fontSize: 15,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
+                const SizedBox(width: AppDimens.space12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        style: AppTextStyles.secondaryText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        title,
+                        style: AppTextStyles.playerName.copyWith(
+                          fontSize: 15,
+                          color: AppColors.ink,
+                        ),
                       ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: AppDimens.space4),
+                        Text(
+                          subtitle!,
+                          style: AppTextStyles.secondaryText.copyWith(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppDimens.space8),
+                const SizedBox(width: AppDimens.space8),
                 trailing,
               ],
             ),
@@ -707,12 +684,14 @@ class _SettingsSwitchTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppDimens.space16,
-        vertical: AppDimens.space6,
-      ),
-      child: Row(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppDimens.space16,
+          vertical: AppDimens.space8,
+        ),
+        child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
@@ -765,6 +744,7 @@ class _SettingsSwitchTile extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
+      ),
       ),
     );
   }
