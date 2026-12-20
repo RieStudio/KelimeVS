@@ -23,3 +23,6 @@ admob_ids.json
 node_modules/
 app/android/build/
 
+# Local compliance audit report
+docs/LEGAL_COMPLIANCE_AUDIT.md
+
