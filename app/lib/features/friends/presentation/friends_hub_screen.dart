@@ -929,30 +929,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                                 ),
                                 const SizedBox(width: AppDimens.space10),
                                 Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        friend.nickname,
-                                        style: AppTextStyles.cardTitle.copyWith(
-                                          fontSize: 16,
-                                          color: AppColors.friendInk,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      Text(
-                                        AppStrings.friendsWinsCount(friend.wins),
-                                        style: AppTextStyles.bodyText.copyWith(
-                                          fontSize: 13,
-                                          color: AppColors.friendSubtitle,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
+                                  child: Text(
+                                    friend.nickname,
+                                    style: AppTextStyles.cardTitle.copyWith(
+                                      fontSize: 16,
+                                      color: AppColors.friendInk,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],

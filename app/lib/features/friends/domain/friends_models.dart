@@ -175,20 +175,34 @@ class FriendRequestOut {
   final String id;
   final String toUid;
   final String nickname;
+  final String avatarId;
+  final String? photoUrl;
+  final String frame;
   final int createdAtMs;
 
   const FriendRequestOut({
     required this.id,
     required this.toUid,
     required this.nickname,
+    this.avatarId = AvatarIds.defaultId,
+    this.photoUrl,
+    this.frame = 'classic',
     required this.createdAtMs,
   });
 
   factory FriendRequestOut.fromJson(Map<String, dynamic> json) {
+    final rawFrame = json['frame'] as String?;
+    final frame = (rawFrame != null && rawFrame.trim().isNotEmpty)
+        ? rawFrame.trim()
+        : 'classic';
+
     return FriendRequestOut(
       id: (json['id'] as String?)?.trim() ?? '',
       toUid: (json['toUid'] as String?)?.trim() ?? '',
       nickname: (json['nickname'] as String?)?.trim() ?? '',
+      avatarId: AvatarIds.normalize(json['avatarId'] as String?),
+      photoUrl: PhotoUrlHelper.sanitize(json['photoUrl'] as String?),
+      frame: frame,
       createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
     );
   }
@@ -201,10 +215,14 @@ class FriendRequestOut {
           id == other.id &&
           toUid == other.toUid &&
           nickname == other.nickname &&
+          avatarId == other.avatarId &&
+          photoUrl == other.photoUrl &&
+          frame == other.frame &&
           createdAtMs == other.createdAtMs;
 
   @override
-  int get hashCode => Object.hash(id, toUid, nickname, createdAtMs);
+  int get hashCode =>
+      Object.hash(id, toUid, nickname, avatarId, photoUrl, frame, createdAtMs);
 }
 
 @immutable

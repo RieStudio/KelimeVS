@@ -337,7 +337,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Zeynep'), findsOneWidget);
-      expect(find.text('14 galibiyet'), findsOneWidget);
+      expect(find.textContaining('galibiyet'), findsNothing);
 
       // Satıra dokun -> PublicProfileScreen açılır
       await tester.tap(find.byKey(const ValueKey('friends_hub_row_u_friend_1')));

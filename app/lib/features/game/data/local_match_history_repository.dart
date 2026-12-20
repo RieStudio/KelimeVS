@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/utils/avatar_ids.dart';
+import '../../../core/utils/photo_url_helper.dart';
 import '../domain/history/match_history_entry.dart';
 import '../domain/history/match_history_repository.dart';
 import '../domain/match/match_events.dart';
@@ -204,6 +205,8 @@ abstract final class _MatchHistoryMapper {
       'isFriendly': entry.isFriendly,
       'opponentFrame': entry.opponentFrame,
       'opponentAvatarId': entry.opponentAvatarId,
+      if (entry.opponentPhotoUrl != null)
+        'opponentPhotoUrl': entry.opponentPhotoUrl,
     };
   }
 
@@ -245,6 +248,9 @@ abstract final class _MatchHistoryMapper {
       isFriendly: json['isFriendly'] as bool? ?? false,
       opponentFrame: json['opponentFrame'] as String? ?? 'classic',
       opponentAvatarId: AvatarIds.normalize(json['opponentAvatarId'] as String?),
+      opponentPhotoUrl: PhotoUrlHelper.sanitize(
+        json['opponentPhotoUrl'] as String?,
+      ),
     );
   }
 

@@ -40,6 +40,7 @@ class MatchHistoryEntry {
   final bool isFriendly;
   final String opponentFrame;
   final String opponentAvatarId;
+  final String? opponentPhotoUrl;
 
   const MatchHistoryEntry({
     required this.id,
@@ -60,6 +61,7 @@ class MatchHistoryEntry {
     this.isFriendly = false,
     this.opponentFrame = 'classic',
     this.opponentAvatarId = AvatarIds.defaultId,
+    this.opponentPhotoUrl,
   }) : endReason = endReason ??
             (endType == MatchEndType.forfeit
                 ? (result == MatchResult.win

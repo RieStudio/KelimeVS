@@ -1041,7 +1041,6 @@ abstract final class AppStrings {
   static const String friendsAcceptAction = 'Kabul';
   static const String friendsDeclineSemantic = 'Reddet';
   static const String friendsListSectionTitle = 'Arkadaşlar';
-  static String friendsWinsCount(int wins) => '$wins galibiyet';
   static const String friendsInviteAction = 'Davet et';
   static const String friendsInviteSentToast = 'Davet gönderildi';
   static const String friendsGuestCardMessage =

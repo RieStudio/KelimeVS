@@ -9,7 +9,6 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/utils/avatar_ids.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/player_avatar.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -465,8 +464,11 @@ class _AddFriendScreenState extends ConsumerState<AddFriendScreen> {
                   children: [
                     PlayerAvatar.opponent(
                       name: req.nickname,
-                      avatarId: AvatarIds.defaultId,
+                      frame: req.frame,
+                      avatarId: req.avatarId,
+                      photoUrl: req.photoUrl,
                       size: AppDimens.friendsRowAvatarSize,
+                      includeFramePadding: true,
                     ),
                     const SizedBox(width: AppDimens.space10),
                     Expanded(

@@ -73,6 +73,7 @@ class MatchCard extends StatelessWidget {
                 avatarId: entry.botlaOynandi
                     ? BotAvatarResolver.resolve(entry.opponentName)
                     : entry.opponentAvatarId,
+                photoUrl: entry.botlaOynandi ? null : entry.opponentPhotoUrl,
                 size: AppDimens.avatarList,
                 borderWidth: AppDimens.borderThin,
               ),

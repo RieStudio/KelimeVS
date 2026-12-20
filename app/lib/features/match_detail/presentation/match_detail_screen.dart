@@ -471,6 +471,7 @@ class _MatchDetailScreenState extends ConsumerState<MatchDetailScreen> {
                     avatarId: isBot
                         ? BotAvatarResolver.resolve(oppDisplayName)
                         : widget.match.opponentAvatarId,
+                    photoUrl: isBot ? null : widget.match.opponentPhotoUrl,
                     size: 54,
                     includeFramePadding: true,
                   ),

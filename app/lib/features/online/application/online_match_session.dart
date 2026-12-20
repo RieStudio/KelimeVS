@@ -107,6 +107,7 @@ abstract final class OnlineMatchHistoryMapper {
     String? opponentUid,
     String opponentFrame = 'classic',
     String opponentAvatarId = AvatarIds.defaultId,
+    String? opponentPhotoUrl,
     required int finishedAtMs,
     required Map<String, String> questionTextsById,
     MatchEndReason? endReason,
@@ -154,6 +155,9 @@ abstract final class OnlineMatchHistoryMapper {
       isFriendly: isFriendly,
       opponentFrame: opponentFrame,
       opponentAvatarId: opponentAvatarId,
+      opponentPhotoUrl: PhotoUrlHelper.sanitize(
+        opponentPhotoUrl ?? finalMessage.opponentPhotoUrl,
+      ),
     );
   }
 }
@@ -623,7 +627,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
         : state.opponentName;
     final updatedOpponentFrame = onlineState.opponentFrame;
     final updatedOpponentAvatarId = onlineState.opponentAvatarId;
-    final updatedOpponentPhotoUrl = onlineState.opponentPhotoUrl;
+    final updatedOpponentPhotoUrl =
+        onlineState.opponentPhotoUrl ?? state.opponentPhotoUrl;
 
     final String? nextQText;
     final String? nextQId;
@@ -884,7 +889,8 @@ class OnlineMatchSession extends Notifier<MatchUiState>
               : AppStrings.opponent);
     final resolvedOpponentFrame = finalMsg.opponentFrame;
     final resolvedOpponentAvatarId = finalMsg.opponentAvatarId;
-    final resolvedOpponentPhotoUrl = finalMsg.opponentPhotoUrl;
+    final resolvedOpponentPhotoUrl =
+        finalMsg.opponentPhotoUrl ?? state.opponentPhotoUrl;
     final entry = OnlineMatchHistoryMapper.toHistoryEntry(
       finalMessage: finalMsg,
       matchId: matchId,
@@ -892,6 +898,7 @@ class OnlineMatchSession extends Notifier<MatchUiState>
       opponentUid: finalMsg.opponentUid ?? _opponentUid,
       opponentFrame: resolvedOpponentFrame,
       opponentAvatarId: resolvedOpponentAvatarId,
+      opponentPhotoUrl: resolvedOpponentPhotoUrl,
       finishedAtMs: finishedAtMs,
       questionTextsById: _questionTextCache,
       endReason: endReason,
