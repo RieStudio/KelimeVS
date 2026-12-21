@@ -668,7 +668,8 @@ describe('Account Deletion & Tombstone Compliance (server/)', () => {
     expect(delResA.status).toBe(200);
     expect(await delResA.json()).toEqual({ ok: true, deleted: true });
 
-    // A'nın satırı korunmuş ama details=null; B'nin details alanı hiç etkilenmemiş olmalı
+    // A'nın satırı korunmuş ama reporterUid anonim ('deleted:<id>') ve details=null;
+    // B'nin satırı hiç etkilenmemiş olmalı
     const adminRes = await worker.fetch(
       new Request('http://127.0.0.1/admin/reports?reportedUid=del_rep_target', {
         headers: { Authorization: 'Bearer admin-del-test' },
@@ -677,11 +678,14 @@ describe('Account Deletion & Tombstone Compliance (server/)', () => {
     );
     expect(adminRes.status).toBe(200);
     const adminBody = (await adminRes.json()) as {
-      reports: Array<{ reporterUid: string; reason: string; details: string | null }>;
+      reports: Array<{ id: string; reporterUid: string; reason: string; details: string | null }>;
     };
     expect(adminBody.reports).toHaveLength(2);
-    const rowA = adminBody.reports.find((r) => r.reporterUid === 'del_reporter_a');
+    expect(adminBody.reports.find((r) => r.reporterUid === 'del_reporter_a')).toBeUndefined();
+    const rowA = adminBody.reports.find((r) => r.reporterUid.startsWith('deleted:'));
     const rowB = adminBody.reports.find((r) => r.reporterUid === 'keep_reporter_b');
+    expect(rowA).toBeDefined();
+    expect(rowA?.reporterUid).toBe(`deleted:${rowA?.id}`);
     expect(rowA?.reason).toBe('other');
     expect(rowA?.details).toBeNull();
     expect(rowB?.details).toBe('B kullanicisinin aciklamasi');

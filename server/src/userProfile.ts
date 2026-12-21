@@ -663,6 +663,11 @@ export class UserProfile extends DurableObject<Env> {
         blocked_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS blocked_by_users (
+        blocker_uid TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS powerup_purchases (
         match_id TEXT NOT NULL,
         powerup TEXT NOT NULL,
@@ -1323,6 +1328,7 @@ export class UserProfile extends DurableObject<Env> {
       DELETE FROM processed_matches;
       DELETE FROM user_achievements;
       DELETE FROM blocked_users;
+      DELETE FROM blocked_by_users;
       DELETE FROM powerup_purchases;
       DELETE FROM owned_items;
       DELETE FROM energy_spends;
@@ -3461,17 +3467,67 @@ export class UserProfile extends DurableObject<Env> {
    * Opak kimlik (UUID) ile engeli kaldırır.
    */
   async unblockUser(id: string): Promise<{ ok: true }> {
+    const res = await this.unblockUserWithTarget(id);
+    return { ok: res.ok };
+  }
+
+  /**
+   * Opak kimlik (UUID) ile engeli kaldırır ve varsa kaldırılan hedef UID'yi döner.
+   */
+  async unblockUserWithTarget(id: string): Promise<{ ok: true; removedUid?: string }> {
     this.ensureSchema();
 
     if (this.isDeleted()) {
       throw new Error('account_deleted');
     }
 
+    const existing = this.ctx.storage.sql
+      .exec<{ blocked_uid: string }>(
+        'SELECT blocked_uid FROM blocked_users WHERE id = ? LIMIT 1',
+        id
+      )
+      .toArray();
+    const removedUid = existing.length > 0 ? existing[0].blocked_uid : undefined;
+
     this.ctx.storage.sql.exec(
       'DELETE FROM blocked_users WHERE id = ?',
       id
     );
 
+    return removedUid ? { ok: true, removedUid } : { ok: true };
+  }
+
+  /**
+   * Ters engel indeksi: başka bir kullanıcı bu profili engellediğinde kaydedilir.
+   * Hesap silme (DELETE /me) sırasında karşı tarafın blocked_users kaydını temizlemek için kullanılır.
+   */
+  async addBlockedBy(blockerUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+    const trimmed = blockerUid.trim();
+    if (!trimmed) return { ok: true };
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO blocked_by_users (blocker_uid, created_at) VALUES (?, ?)',
+      trimmed,
+      Date.now()
+    );
+    return { ok: true };
+  }
+
+  /**
+   * Ters engel indeksinden kaydı kaldırır (engel kaldırıldığında çağrılır).
+   */
+  async removeBlockedBy(blockerUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+    this.ctx.storage.sql.exec(
+      'DELETE FROM blocked_by_users WHERE blocker_uid = ?',
+      blockerUid
+    );
     return { ok: true };
   }
 
@@ -9026,6 +9082,50 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   /**
+   * Hesap silme (DELETE /me) sırasında karşı tarafın DO'sundaki silinen kullanıcıya
+   * ait TÜM referansları (arkadaşlık, tüm durumlardaki gelen/giden arkadaş istekleri,
+   * maç istekleri, engel kayıtları, bekleme süreleri ve bellek içi oda davetleri) kalıcı siler.
+   * İdempotenttir.
+   */
+  async purgeDeletedUserReferences(deletedUid: string): Promise<{ readonly ok: true }> {
+    this.ensureSchema();
+    if (this.isDeleted()) {
+      return { ok: true };
+    }
+
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec('DELETE FROM friend_requests_in WHERE from_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec('DELETE FROM friend_requests_out WHERE to_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec(
+        'DELETE FROM friend_request_cooldowns WHERE target_uid = ?',
+        deletedUid
+      );
+      this.ctx.storage.sql.exec('DELETE FROM incoming_requests WHERE from_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec('DELETE FROM outgoing_requests WHERE to_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec(
+        'DELETE FROM match_request_cooldowns WHERE target_uid = ?',
+        deletedUid
+      );
+      this.ctx.storage.sql.exec('DELETE FROM blocked_users WHERE blocked_uid = ?', deletedUid);
+      this.ctx.storage.sql.exec('DELETE FROM blocked_by_users WHERE blocker_uid = ?', deletedUid);
+    });
+
+    for (const [key] of this.sentRoomInvites.entries()) {
+      if (key.startsWith(`${deletedUid}:`)) {
+        this.sentRoomInvites.delete(key);
+      }
+    }
+    for (const [invId, inv] of this.pendingIncomingRoomInvites.entries()) {
+      if (inv.fromUid === deletedUid) {
+        this.pendingIncomingRoomInvites.delete(invId);
+      }
+    }
+
+    return { ok: true };
+  }
+
+  /**
    * Salt okunur RPC: Gönderen tarafın giden istek onarımı için alıcıda aynı id'li
    * bekleyen gelen istek hâlâ var mı kontrol eder.
    */
@@ -9284,7 +9384,8 @@ export class UserProfile extends DurableObject<Env> {
   }
 
   /**
-   * Hesap silme (DELETE /me) öncesi temizlenecek karşı taraf UID listesini döndürür.
+   * Hesap silme (DELETE /me) öncesi temizlenecek tüm karşı taraf UID listesini döndürür
+   * (arkadaşlar, tüm durumlardaki arkadaş istekleri, maç istekleri, engeller, ters engeller, oda davetleri).
    */
   async getFriendCleanupTargets(): Promise<string[]> {
     this.ensureSchema();
@@ -9299,18 +9400,42 @@ export class UserProfile extends DurableObject<Env> {
     for (const r of fRows) targets.add(r.friend_uid);
 
     const inRows = this.ctx.storage.sql
-      .exec<{ from_uid: string }>(
-        "SELECT from_uid FROM friend_requests_in WHERE status = 'pending'"
-      )
+      .exec<{ from_uid: string }>('SELECT from_uid FROM friend_requests_in')
       .toArray();
     for (const r of inRows) targets.add(r.from_uid);
 
     const outRows = this.ctx.storage.sql
-      .exec<{ to_uid: string }>(
-        "SELECT to_uid FROM friend_requests_out WHERE status = 'pending'"
-      )
+      .exec<{ to_uid: string }>('SELECT to_uid FROM friend_requests_out')
       .toArray();
     for (const r of outRows) targets.add(r.to_uid);
+
+    const matchInRows = this.ctx.storage.sql
+      .exec<{ from_uid: string }>('SELECT from_uid FROM incoming_requests')
+      .toArray();
+    for (const r of matchInRows) targets.add(r.from_uid);
+
+    const matchOutRows = this.ctx.storage.sql
+      .exec<{ to_uid: string }>('SELECT to_uid FROM outgoing_requests')
+      .toArray();
+    for (const r of matchOutRows) targets.add(r.to_uid);
+
+    const blockedByRows = this.ctx.storage.sql
+      .exec<{ blocker_uid: string }>('SELECT blocker_uid FROM blocked_by_users')
+      .toArray();
+    for (const r of blockedByRows) targets.add(r.blocker_uid);
+
+    const blockedRows = this.ctx.storage.sql
+      .exec<{ blocked_uid: string }>('SELECT blocked_uid FROM blocked_users')
+      .toArray();
+    for (const r of blockedRows) targets.add(r.blocked_uid);
+
+    for (const key of this.sentRoomInvites.keys()) {
+      const sepIdx = key.indexOf(':');
+      if (sepIdx > 0) targets.add(key.slice(0, sepIdx));
+    }
+    for (const inv of this.pendingIncomingRoomInvites.values()) {
+      if (inv.fromUid) targets.add(inv.fromUid);
+    }
 
     return Array.from(targets);
   }

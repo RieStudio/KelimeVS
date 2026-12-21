@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { hashUidForLog, sanitizeErrorForLog } from './logSanitizer';
 import {
   MatchEngine,
   normalize,
@@ -1526,8 +1527,11 @@ export class MatchRoom extends DurableObject<Env> {
         uid,
       });
     } catch (err) {
-      const errMsg = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
-      console.error(`spendCoins failed for uid ${uid}:`, errMsg);
+      const uidHash = await hashUidForLog(uid);
+      console.error(
+        `spendCoins failed (powerup=extra_time, mid=${this.shortMid()}, uidHash=${uidHash}):`,
+        sanitizeErrorForLog(err, [uid])
+      );
       this.sendToUid(uid, JSON.stringify({
         t: 'powerup_ack',
         powerupType: 'extra_time',
@@ -1750,8 +1754,11 @@ export class MatchRoom extends DurableObject<Env> {
         uid,
       });
     } catch (err) {
-      const errMsg = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
-      console.error(`spendCoins failed for uid ${uid}:`, errMsg);
+      const uidHash = await hashUidForLog(uid);
+      console.error(
+        `spendCoins failed (powerup=give_answer, mid=${this.shortMid()}, uidHash=${uidHash}):`,
+        sanitizeErrorForLog(err, [uid])
+      );
       this.sendToUid(uid, JSON.stringify({
         t: 'powerup_ack',
         powerupType: 'give_answer',
@@ -1975,7 +1982,11 @@ export class MatchRoom extends DurableObject<Env> {
         if (msg.includes('account_deleted')) {
           // Kalıcı hata: silinmiş hesap, tekrar denenmez
         } else {
-          console.error('refundPowerup transient error for uid:', item.uid, err);
+          const uidHash = await hashUidForLog(item.uid);
+          console.error(
+            `refundPowerup transient error (mid=${this.shortMid()}, uidHash=${uidHash}):`,
+            sanitizeErrorForLog(err, [item.uid])
+          );
           remainingRefunds.push(item);
           hasTransientError = true;
         }
@@ -2035,7 +2046,11 @@ export class MatchRoom extends DurableObject<Env> {
         if (msg.includes('account_deleted')) {
           // Kalıcı hata: silinmiş hesap, tekrar denenmez
         } else {
-          console.error('refundEnergy transient error for uid:', err);
+          const uidHash = await hashUidForLog(uid);
+          console.error(
+            `refundEnergy transient error (mid=${this.shortMid()}, uidHash=${uidHash}):`,
+            sanitizeErrorForLog(err, [uid])
+          );
           remainingUids.push(uid);
           hasTransientError = true;
         }

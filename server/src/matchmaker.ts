@@ -18,6 +18,7 @@ import { resolveDisplayName } from './displayName';
 import { DEFAULT_AVATAR_ID, normalizeAvatarId } from './avatars';
 import { normalizeGooglePhotoUrl } from './photoUrl';
 import { isEnergyEnabledForUser, getEnergyCostPerMatch, getEnergyMax } from './energy';
+import { hashUidForLog, sanitizeErrorForLog } from './logSanitizer';
 import type { Env } from './index';
 
 export interface PendingEnergyRefund {
@@ -367,6 +368,13 @@ export class Matchmaker extends DurableObject<Env> {
 
     // Kullanıcının açık arkadaş odasını da temizle
     await this.cancelFriendRoomByHost(uid);
+
+    // Bekleyen enerji iadesi kuyruğundan silinen kullanıcıyı temizle
+    const beforeRefunds = this.pendingEnergyRefunds.length;
+    this.pendingEnergyRefunds = this.pendingEnergyRefunds.filter((r) => r.uid !== uid);
+    if (this.pendingEnergyRefunds.length !== beforeRefunds) {
+      await this.ctx.storage.put('pending_energy_refunds', this.pendingEnergyRefunds);
+    }
 
     const sockets = this.ctx.getWebSockets(uid);
     for (const ws of sockets) {
@@ -1123,7 +1131,13 @@ export class Matchmaker extends DurableObject<Env> {
             nextRetryAt: now + delayMs,
           });
         } else {
-          console.error('Giving up on energy refund after 10 attempts:', item);
+          const uidHash = await hashUidForLog(item.uid);
+          console.error('Giving up on energy refund after 10 attempts:', {
+            uidHash,
+            matchId: item.matchId,
+            amount: item.amount,
+            attempts: item.attempts,
+          });
         }
       }
     }
@@ -1198,7 +1212,11 @@ export class Matchmaker extends DurableObject<Env> {
           ticketRes = await profileStub.issueSoloTicket(item.uid, now);
         }
       } catch (err) {
-        console.error(`issueSoloTicket failed for uid ${item.uid}:`, err);
+        const uidHash = await hashUidForLog(item.uid);
+        console.error(
+          `issueSoloTicket failed (uidHash=${uidHash}):`,
+          sanitizeErrorForLog(err, [item.uid])
+        );
       }
 
       const hasValidTicket = Boolean(

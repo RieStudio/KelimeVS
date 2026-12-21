@@ -716,12 +716,16 @@ describe('Admin unified user-reports endpoints', () => {
       env
     );
     const afterDelBody = (await afterDelReportsRes.json()) as {
-      reports: Array<{ reporterUid: string; reason: string; details: string | null }>;
+      reports: Array<{ id: string; reporterUid: string; reason: string; details: string | null }>;
     };
-    const deletedAuthorRow = afterDelBody.reports.find(
-      (r) => r.reporterUid === 'reporter_del_user'
+    expect(
+      afterDelBody.reports.find((r) => r.reporterUid === 'reporter_del_user')
+    ).toBeUndefined();
+    const deletedAuthorRow = afterDelBody.reports.find((r) =>
+      r.reporterUid.startsWith('deleted:')
     );
     expect(deletedAuthorRow).toBeDefined();
+    expect(deletedAuthorRow?.reporterUid).toBe(`deleted:${deletedAuthorRow?.id}`);
     expect(deletedAuthorRow?.reason).toBe('other');
     expect(deletedAuthorRow?.details).toBeNull();
 

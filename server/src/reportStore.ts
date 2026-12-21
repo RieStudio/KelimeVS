@@ -590,30 +590,61 @@ export class ReportStore extends DurableObject<Env> {
   }
 
   /**
-   * Hesap silme (DELETE /me) akışında, silinen kullanıcının yazdığı serbest metin
-   * açıklamalarını NULL yapar; rapor satırının kendisi ve diğer alanlar korunur.
+   * Hesap silme (DELETE /me) akışında:
+   * 1. Silinen kullanıcının GÖNDERDİĞİ şikayetlerde `reporter_uid` geri çevrilemez
+   *    biçimde anonimleştirilir (`deleted:<reportId>`) ve `details` NULL yapılır.
+   * 2. Silinen kullanıcı HAKKINDAKİ şikayetlerde moderasyon kaydı (90 gün) korunur,
+   *    ancak `reported_nickname` kişisel verisi temizlenir (`''`).
    */
-  async clearDetailsByReporter(reporterUid: string): Promise<{ cleared: number }> {
+  async anonymizeDeletedUser(uid: string): Promise<{
+    readonly anonymizedAsReporter: number;
+    readonly clearedNicknameAsReported: number;
+  }> {
     this.ensureSchema();
 
     return this.runSync(() => {
-      const countRows = this.ctx.storage.sql
+      const reporterCountRows = this.ctx.storage.sql
         .exec<CountRow>(
-          'SELECT COUNT(*) as cnt FROM reports WHERE reporter_uid = ? AND details IS NOT NULL',
-          reporterUid
+          'SELECT COUNT(*) as cnt FROM reports WHERE reporter_uid = ?',
+          uid
         )
         .toArray();
-      const cleared = countRows.length > 0 ? Number(countRows[0].cnt) : 0;
+      const anonymizedAsReporter =
+        reporterCountRows.length > 0 ? Number(reporterCountRows[0].cnt) : 0;
 
-      if (cleared > 0) {
+      if (anonymizedAsReporter > 0) {
         this.ctx.storage.sql.exec(
-          'UPDATE reports SET details = NULL WHERE reporter_uid = ? AND details IS NOT NULL',
-          reporterUid
+          "UPDATE reports SET reporter_uid = 'deleted:' || id, details = NULL WHERE reporter_uid = ?",
+          uid
         );
       }
 
-      return { cleared };
+      const reportedCountRows = this.ctx.storage.sql
+        .exec<CountRow>(
+          "SELECT COUNT(*) as cnt FROM reports WHERE reported_uid = ? AND reported_nickname != ''",
+          uid
+        )
+        .toArray();
+      const clearedNicknameAsReported =
+        reportedCountRows.length > 0 ? Number(reportedCountRows[0].cnt) : 0;
+
+      if (clearedNicknameAsReported > 0) {
+        this.ctx.storage.sql.exec(
+          "UPDATE reports SET reported_nickname = '' WHERE reported_uid = ? AND reported_nickname != ''",
+          uid
+        );
+      }
+
+      return { anonymizedAsReporter, clearedNicknameAsReported };
     });
+  }
+
+  /**
+   * Geriye dönük uyumluluk: silinen raporlayanın hem serbest metnini hem kimliğini anonimleştirir.
+   */
+  async clearDetailsByReporter(reporterUid: string): Promise<{ cleared: number }> {
+    const res = await this.anonymizeDeletedUser(reporterUid);
+    return { cleared: res.anonymizedAsReporter };
   }
 
   /**

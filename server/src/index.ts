@@ -1,4 +1,6 @@
 import { authenticateRequest, authenticateAuth, type AuthEnv, type AuthContext } from './auth';
+import { deleteFirebaseAuthUser } from './firebaseAuthAdmin';
+import { sanitizeErrorForLog } from './logSanitizer';
 import {
   isAdSsvEnabled,
   isValidAdClaimId,
@@ -1606,13 +1608,13 @@ export default {
         });
       }
 
-      // 1. Eşleştirmedeyse kuyruktan çıkar ve açık soketi kapat
+      // 1. Eşleştirmedeyse kuyruktan çıkar, bekleyen enerji iadesini ve açık soketi kapat
       if (env.MATCHMAKER) {
         try {
           const matchmaker = env.MATCHMAKER.get(env.MATCHMAKER.idFromName('global'));
           await matchmaker.removeFromQueue(uid);
         } catch (mmErr) {
-          console.error('Matchmaker removeFromQueue failed:', mmErr);
+          console.error('Matchmaker removeFromQueue failed:', sanitizeErrorForLog(mmErr, [uid]));
         }
       }
 
@@ -1622,26 +1624,41 @@ export default {
           const leaderboardStub = env.LEADERBOARD.get(env.LEADERBOARD.idFromName('global'));
           await leaderboardStub.deleteUserData(uid);
         } catch (lbErr) {
-          console.error('Leaderboard deleteUserData failed:', lbErr);
+          console.error('Leaderboard deleteUserData failed:', sanitizeErrorForLog(lbErr, [uid]));
         }
       }
 
-      // 3. Arkadaşlık ve bekleyen istek karşı taraflarını temizle (en fazla 10 eşzamanlı, hata toleranslı)
+      // 3. Karşı taraflardaki arkadaşlık, tüm arkadaş/maç istekleri, bloklar ve oda davetlerini temizle
+      // (en fazla 10 eşzamanlı, geçici hatada 1 tekrar deneme, idempotent)
       const profileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(uid));
       try {
         const cleanupTargets = await profileStub.getFriendCleanupTargets();
         const BATCH_SIZE = 10;
+        const purgePeer = async (targetUid: string): Promise<void> => {
+          const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
+          const runOnce = async (): Promise<void> => {
+            if (typeof targetStub.purgeDeletedUserReferences === 'function') {
+              await targetStub.purgeDeletedUserReferences(uid);
+            } else {
+              await targetStub.clearRelationshipWith(uid);
+            }
+          };
+          try {
+            await runOnce();
+          } catch {
+            // Geçici DO hatasında bir kez daha dene (idempotent)
+            await runOnce();
+          }
+        };
         for (let i = 0; i < cleanupTargets.length; i += BATCH_SIZE) {
           const batch = cleanupTargets.slice(i, i + BATCH_SIZE);
-          await Promise.allSettled(
-            batch.map(async (targetUid) => {
-              const targetStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
-              await targetStub.clearRelationshipWith(uid);
-            })
-          );
+          await Promise.allSettled(batch.map((targetUid) => purgePeer(targetUid)));
         }
       } catch (friendCleanErr) {
-        console.error('Friend relationship cleanup failed during account deletion:', friendCleanErr);
+        console.error(
+          'Peer relationship cleanup failed during account deletion:',
+          sanitizeErrorForLog(friendCleanErr, [uid])
+        );
       }
 
       // 4. FriendDirectory içindeki kalıcı arkadaş kodunu sil
@@ -1650,15 +1667,19 @@ export default {
           const dirStub = env.FRIEND_DIRECTORY.get(env.FRIEND_DIRECTORY.idFromName('global'));
           await dirStub.deleteByUid(uid);
         } catch (dirErr) {
-          console.error('FriendDirectory deleteByUid failed:', dirErr);
+          console.error('FriendDirectory deleteByUid failed:', sanitizeErrorForLog(dirErr, [uid]));
         }
       }
 
-      // 4b. ReportStore içinde silinen kullanıcının yazdığı serbest metin açıklamalarını temizle
+      // 4b. ReportStore: raporlayan kimliğini/detayını anonimleştir, raporlanan takma adını temizle
       if (env.REPORT_STORE) {
         try {
           const reportStore = env.REPORT_STORE.get(env.REPORT_STORE.idFromName('global'));
-          await reportStore.clearDetailsByReporter(uid);
+          if (typeof reportStore.anonymizeDeletedUser === 'function') {
+            await reportStore.anonymizeDeletedUser(uid);
+          } else {
+            await reportStore.clearDetailsByReporter(uid);
+          }
         } catch {
           // Hesap silmeyi engelleme; serbest metin veya hassas bilgi günlüğe yazılmaz
         }
@@ -1666,6 +1687,9 @@ export default {
 
       // 5. UserProfile DO verilerini temizle ve 24h tombstone kaydı bırak
       await profileStub.deleteProfile(uid);
+
+      // 6. Firebase Auth kullanıcısını sil (mevcut servis hesabı ile; idempotent, hata hesap silmeyi engellemez)
+      await deleteFirebaseAuthUser(uid, env);
 
       return new Response(JSON.stringify({ ok: true, deleted: true }), {
         status: 200,
@@ -1940,6 +1964,18 @@ export default {
           JSON.stringify({ error: 'block_limit_reached', message: 'En fazla 100 oyuncu engelleyebilirsin.' }),
           { status: 400, headers: jsonHeaders }
         );
+      }
+
+      // Ters engel indeksini hedef profilde güncelle (best-effort)
+      try {
+        const blockedTargetStub = env.USER_PROFILE.get(
+          env.USER_PROFILE.idFromName(matchCtx.context.reportedUid)
+        );
+        if (typeof blockedTargetStub.addBlockedBy === 'function') {
+          await blockedTargetStub.addBlockedBy(uid);
+        }
+      } catch {
+        // Best-effort
       }
 
       return new Response(JSON.stringify({ ok: true, id: blockRes.id }), {
@@ -2439,8 +2475,27 @@ export default {
             { status: 410, headers: jsonHeaders }
           );
         }
-        const res = await profileStub.unblockUser(blockId);
-        return new Response(JSON.stringify(res), {
+        const res =
+          typeof profileStub.unblockUserWithTarget === 'function'
+            ? await profileStub.unblockUserWithTarget(blockId)
+            : await profileStub.unblockUser(blockId);
+        const removedUid =
+          'removedUid' in res && typeof res.removedUid === 'string'
+            ? res.removedUid
+            : undefined;
+        if (removedUid) {
+          try {
+            const unblockedTargetStub = env.USER_PROFILE.get(
+              env.USER_PROFILE.idFromName(removedUid)
+            );
+            if (typeof unblockedTargetStub.removeBlockedBy === 'function') {
+              await unblockedTargetStub.removeBlockedBy(uid);
+            }
+          } catch {
+            // Best-effort
+          }
+        }
+        return new Response(JSON.stringify({ ok: res.ok }), {
           status: 200,
           headers: jsonHeaders,
         });
@@ -2649,10 +2704,13 @@ export default {
           );
         }
 
-        // Engelleme sonrası iki yönlü arkadaşlık ve bekleyen istek temizliği (karşı taraf best-effort)
+        // Engelleme sonrası iki yönlü arkadaşlık ve bekleyen istek temizliği + ters engel kaydı (best-effort)
         await callerProfileStub.clearRelationshipWith(targetUid);
         try {
           await targetProfileStub.clearRelationshipWith(callerUid);
+          if (typeof targetProfileStub.addBlockedBy === 'function') {
+            await targetProfileStub.addBlockedBy(callerUid);
+          }
         } catch {
           // Best-effort
         }
@@ -2717,6 +2775,14 @@ export default {
           );
         }
         const res = await callerProfileStub.unblockUserByUid(targetUid);
+        try {
+          const targetProfileStub = env.USER_PROFILE.get(env.USER_PROFILE.idFromName(targetUid));
+          if (typeof targetProfileStub.removeBlockedBy === 'function') {
+            await targetProfileStub.removeBlockedBy(callerUid);
+          }
+        } catch {
+          // Best-effort
+        }
         return new Response(JSON.stringify(res), {
           status: 200,
           headers: jsonHeaders,

@@ -862,15 +862,18 @@ abstract final class AppStrings {
   // İlk Açılış Yasal Onay ve Reklam Tercihi Ekranları
   static const String legalConsentTitle = 'Başlamadan Önce';
   static const String legalConsentInfo =
-      'KelimeVS, oyun hizmetini sunmak, eşleştirme yapmak ve hesabını yönetmek için gerekli temel verileri işler. Ayrıntılı bilgi için Aydınlatma Metni ve Gizlilik Politikası belgesini inceleyebilirsin.';
+      'KelimeVS, oyun deneyimini sunmak ve hesabını yönetmek için temel verilerini işler. Ayrıntılar için Aydınlatma Metni\'ni inceleyebilirsin.';
   static const String legalConsentPrivacyLink =
       'Aydınlatma Metni ve Gizlilik Politikası';
   static const String legalConsentTermsPrefix = '';
   static const String legalConsentTermsLink = 'Kullanım Koşulları';
-  static const String legalConsentTermsSuffix =
-      "'nı okudum ve kabul ediyorum.";
-  static const String legalConsentAgeLabel = '13 yaşını doldurdum.';
-  static const String legalConsentContinue = 'Devam';
+  static const String legalConsentTermsAndAgeSuffix =
+      "'nı okudum, kabul ediyorum ve 13 yaşını doldurdum.";
+  static const String legalConsentPersonalizedAdsLabel =
+      'İlgi alanlarıma uygun kişiselleştirilmiş reklamlar gösterilsin.';
+  static const String legalConsentPersonalizedAdsHint =
+      'İsteğe bağlı · Ayarlar\'dan her zaman değiştirebilirsin.';
+  static const String legalConsentContinue = 'Devam Et';
   static const String adConsentTitle = 'Reklam Tercihin';
   static const String adConsentInfo =
       'KelimeVS ücretsiz kalabilmek için reklam gösterir. Reklam kimliği, ilgi alanlarına daha uygun reklamlar sunmak için kullanılabilir. Tercihini Ayarlar üzerinden her zaman değiştirebilirsin.';

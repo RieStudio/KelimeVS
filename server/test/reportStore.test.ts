@@ -391,9 +391,13 @@ describe('ReportStore Durable Object Tests', () => {
 
     const list = await store.getReports({ reportedUid: 'u_target' });
     expect(list.total).toBe(2);
-    const deletedReporterRow = list.reports.find((r) => r.reporterUid === 'u_deleted');
+    expect(list.reports.find((r) => r.reporterUid === 'u_deleted')).toBeUndefined();
+    const deletedReporterRow = list.reports.find((r) =>
+      r.reporterUid.startsWith('deleted:')
+    );
     const keptReporterRow = list.reports.find((r) => r.reporterUid === 'u_kept');
     expect(deletedReporterRow).toBeDefined();
+    expect(deletedReporterRow?.reporterUid).toBe(`deleted:${deletedReporterRow?.id}`);
     expect(deletedReporterRow?.reason).toBe('other');
     expect(deletedReporterRow?.details).toBeNull();
     expect(keptReporterRow?.details).toBe('Korunacak metin');

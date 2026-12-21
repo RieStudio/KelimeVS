@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/ads/ad_providers.dart';
 import '../../../core/config/legal_documents.dart';
 import '../../../core/legal/legal_consent_provider.dart';
+import '../../../core/legal/legal_consent_state.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
@@ -13,12 +17,13 @@ import '../../../core/widgets/game_checkbox.dart';
 import '../../../core/widgets/kelime_vs_logo.dart';
 import '../../../core/widgets/primary_button.dart';
 
-/// İlk açılış yasal bilgilendirme, Kullanım Koşulları onayı ve 13+ yaş beyanı ekranı.
+/// Tek ekranlı ilk açılış yasal bilgilendirme ve reklam tercihi ekranı.
 ///
 /// - Aydınlatma Metni ve Gizlilik Politikası yalnızca bilgilendirme bağlantısıdır
 ///   (onay kutusuna bağlı değildir).
-/// - "Devam" butonu yalnızca Kullanım Koşulları kabul kutusu ve 13+ yaş beyanı
-///   birlikte işaretlendiğinde aktif olur.
+/// - 1. Kutu (zorunlu): Kullanım Koşulları kabulü ve 13+ yaş beyanı.
+/// - 2. Kutu (isteğe bağlı): Kişiselleştirilmiş reklam izni (işaretlenmezse
+///   kişiselleştirilmemiş reklamlar `npa=1` ile devam eder).
 /// - Sistem geri tuşuyla atlanamaz (`PopScope(canPop: false)`).
 class LegalConsentScreen extends ConsumerStatefulWidget {
   final VoidCallback? onCompleted;
@@ -35,14 +40,17 @@ class LegalConsentScreen extends ConsumerStatefulWidget {
 }
 
 class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
-  bool _termsAccepted = false;
-  bool _ageConfirmed = false;
+  bool _termsAndAgeAccepted = false;
+  bool _personalizedAdsAllowed = false;
   bool _isSaving = false;
   late final TapGestureRecognizer _termsLinkRecognizer;
 
   @override
   void initState() {
     super.initState();
+    final existingPref = ref.read(legalConsentProvider).adPreference;
+    _personalizedAdsAllowed =
+        existingPref == AdPersonalizationPreference.personalized;
     _termsLinkRecognizer = TapGestureRecognizer()
       ..onTap = () => _openExternalUrl(LegalDocuments.termsOfUseUrl);
   }
@@ -53,7 +61,7 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
     super.dispose();
   }
 
-  bool get _canContinue => _termsAccepted && _ageConfirmed && !_isSaving;
+  bool get _canContinue => _termsAndAgeAccepted && !_isSaving;
 
   Future<void> _openExternalUrl(String rawUrl) async {
     final uri = Uri.parse(rawUrl);
@@ -87,8 +95,18 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
     if (!_canContinue) return;
     setState(() => _isSaving = true);
     try {
-      await ref.read(legalConsentProvider.notifier).acceptLegalTerms();
+      final adPreference = _personalizedAdsAllowed
+          ? AdPersonalizationPreference.personalized
+          : AdPersonalizationPreference.nonPersonalized;
+      final notifier = ref.read(legalConsentProvider.notifier);
+      await notifier.acceptLegalTerms();
+      await notifier.setAdPreference(adPreference);
       if (!mounted) return;
+      unawaited(
+        ref
+            .read(adConsentProvider.notifier)
+            .onAdPreferenceChanged(adPreference),
+      );
       widget.onCompleted?.call();
     } finally {
       if (mounted) {
@@ -132,76 +150,72 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
                         ),
                         textAlign: TextAlign.center,
                       ),
+                      const SizedBox(height: AppDimens.space8),
+                      Text(
+                        AppStrings.legalConsentInfo,
+                        style: AppTextStyles.bodyText.copyWith(
+                          color: AppColors.muted,
+                          height: 1.4,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
                       const SizedBox(height: AppDimens.space12),
 
-                      // Bilgilendirme Kartı + Aydınlatma Metni Bağlantısı (kutusuz)
-                      Container(
-                        padding: const EdgeInsets.all(AppDimens.space16),
-                        decoration: BoxDecoration(
-                          color: AppColors.card,
-                          borderRadius: AppDimens.borderRadiusListCard,
-                          border: Border.all(
-                            color: AppColors.mint,
-                            width: AppDimens.borderThin,
+                      // Aydınlatma Metni ve Gizlilik Politikası (kutusuz bilgilendirme linki)
+                      Center(
+                        child: InkWell(
+                          key: const Key('legal_consent_privacy_link'),
+                          onTap: () => _openExternalUrl(
+                            LegalDocuments.privacyPolicyUrl,
+                          ),
+                          borderRadius: AppDimens.borderRadiusFull,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppDimens.space14,
+                              vertical: AppDimens.space8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.card,
+                              borderRadius: AppDimens.borderRadiusFull,
+                              border: Border.all(
+                                color: AppColors.mint,
+                                width: AppDimens.borderThin,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.shield_outlined,
+                                  size: 16,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: AppDimens.space6),
+                                Flexible(
+                                  child: Text(
+                                    AppStrings.legalConsentPrivacyLink,
+                                    style: AppTextStyles.secondaryText.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w800,
+                                      decoration: TextDecoration.underline,
+                                      decorationColor: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: AppDimens.space4),
+                                const Icon(
+                                  Icons.open_in_new,
+                                  size: 14,
+                                  color: AppColors.primary,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              AppStrings.legalConsentInfo,
-                              style: AppTextStyles.bodyText.copyWith(
-                                color: AppColors.ink,
-                                height: 1.45,
-                              ),
-                            ),
-                            const SizedBox(height: AppDimens.space12),
-                            InkWell(
-                              key: const Key('legal_consent_privacy_link'),
-                              onTap: () => _openExternalUrl(
-                                LegalDocuments.privacyPolicyUrl,
-                              ),
-                              borderRadius: BorderRadius.circular(8),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: AppDimens.space6,
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.shield_outlined,
-                                      size: 18,
-                                      color: AppColors.primary,
-                                    ),
-                                    const SizedBox(width: AppDimens.space8),
-                                    Expanded(
-                                      child: Text(
-                                        AppStrings.legalConsentPrivacyLink,
-                                        style: AppTextStyles.bodyText.copyWith(
-                                          color: AppColors.primary,
-                                          fontWeight: FontWeight.w800,
-                                          decoration: TextDecoration.underline,
-                                          decorationColor:
-                                              AppColors.primary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppDimens.space4),
-                                    const Icon(
-                                      Icons.open_in_new,
-                                      size: 16,
-                                      color: AppColors.primary,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
-                      const SizedBox(height: AppDimens.space16),
+                      const SizedBox(height: AppDimens.space20),
 
-                      // Onay Kutuları Kartı (Kullanım Koşulları + 13+ Yaş Beyanı)
+                      // Tek Kart: 1. Zorunlu (Kullanım Koşulları + 13+) & 2. İsteğe Bağlı (Reklam)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppDimens.space12,
@@ -217,19 +231,19 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
                         ),
                         child: Column(
                           children: [
-                            // 1. Kullanım Koşulları kabul kutusu
+                            // 1. Zorunlu: Kullanım Koşulları + 13+
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 GameCheckbox(
                                   key: const Key('legal_consent_terms_checkbox'),
-                                  value: _termsAccepted,
+                                  value: _termsAndAgeAccepted,
                                   semanticLabel:
-                                      '${AppStrings.legalConsentTermsLink}${AppStrings.legalConsentTermsSuffix}',
+                                      '${AppStrings.legalConsentTermsLink}${AppStrings.legalConsentTermsAndAgeSuffix}',
                                   onChanged: _isSaving
                                       ? null
                                       : (val) => setState(
-                                            () => _termsAccepted = val,
+                                            () => _termsAndAgeAccepted = val,
                                           ),
                                 ),
                                 const SizedBox(width: AppDimens.space8),
@@ -243,6 +257,7 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
                                       style: AppTextStyles.bodyText.copyWith(
                                         color: AppColors.ink,
                                         fontWeight: FontWeight.w700,
+                                        height: 1.35,
                                       ),
                                       children: [
                                         TextSpan(
@@ -254,18 +269,18 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
                                             fontWeight: FontWeight.w800,
                                             decoration:
                                                 TextDecoration.underline,
-                                            decorationColor:
-                                                AppColors.primary,
+                                            decorationColor: AppColors.primary,
                                           ),
                                           recognizer: _termsLinkRecognizer,
                                         ),
                                         TextSpan(
                                           text: AppStrings
-                                              .legalConsentTermsSuffix,
+                                              .legalConsentTermsAndAgeSuffix,
                                           style:
                                               AppTextStyles.bodyText.copyWith(
                                             color: AppColors.ink,
                                             fontWeight: FontWeight.w700,
+                                            height: 1.35,
                                           ),
                                         ),
                                       ],
@@ -279,38 +294,59 @@ class _LegalConsentScreenState extends ConsumerState<LegalConsentScreen> {
                               thickness: 1,
                               color: AppColors.surface,
                             ),
-                            // 2. 13 yaşını doldurdum beyanı
+                            // 2. İsteğe bağlı: Kişiselleştirilmiş reklam tercihi
                             GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: _isSaving
                                   ? null
                                   : () => setState(
-                                        () => _ageConfirmed = !_ageConfirmed,
+                                        () => _personalizedAdsAllowed =
+                                            !_personalizedAdsAllowed,
                                       ),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
                                   GameCheckbox(
                                     key: const Key(
-                                      'legal_consent_age_checkbox',
+                                      'legal_consent_ads_checkbox',
                                     ),
-                                    value: _ageConfirmed,
-                                    semanticLabel:
-                                        AppStrings.legalConsentAgeLabel,
+                                    value: _personalizedAdsAllowed,
+                                    semanticLabel: AppStrings
+                                        .legalConsentPersonalizedAdsLabel,
                                     onChanged: _isSaving
                                         ? null
                                         : (val) => setState(
-                                              () => _ageConfirmed = val,
+                                              () =>
+                                                  _personalizedAdsAllowed = val,
                                             ),
                                   ),
                                   const SizedBox(width: AppDimens.space8),
                                   Expanded(
-                                    child: Text(
-                                      AppStrings.legalConsentAgeLabel,
-                                      style: AppTextStyles.bodyText.copyWith(
-                                        color: AppColors.ink,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          AppStrings
+                                              .legalConsentPersonalizedAdsLabel,
+                                          style:
+                                              AppTextStyles.bodyText.copyWith(
+                                            color: AppColors.ink,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.35,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          AppStrings
+                                              .legalConsentPersonalizedAdsHint,
+                                          style: AppTextStyles.secondaryText
+                                              .copyWith(
+                                            fontSize: 12,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],

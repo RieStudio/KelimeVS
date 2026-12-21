@@ -1,3 +1,5 @@
+import 'package:app/core/ads/ad_providers.dart';
+import 'package:app/core/ads/ad_service.dart';
 import 'package:app/core/config/legal_documents.dart';
 import 'package:app/core/legal/legal_consent_provider.dart';
 import 'package:app/core/legal/legal_consent_repository.dart';
@@ -11,12 +13,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('LegalConsentScreen Widget Tests', () {
+  group('LegalConsentScreen (Tek Ekran) Widget Tests', () {
     Widget buildScreen({
       required FakeLegalConsentRepository repo,
+      FakeAdService? fakeAds,
       VoidCallback? onCompleted,
       Future<bool> Function(Uri)? urlLauncher,
     }) {
+      final adService = fakeAds ??
+          FakeAdService(
+            initialAdPreference: AdPersonalizationPreference.unset,
+          );
       return ProviderScope(
         overrides: [
           legalConsentRepositoryProvider.overrideWithValue(repo),
@@ -24,6 +31,10 @@ void main() {
             () => LegalConsentNotifier(
               initialStateOverride: const LegalConsentState(isLoaded: true),
             ),
+          ),
+          adServiceProvider.overrideWithValue(adService),
+          adConsentProvider.overrideWith(
+            () => AdConsentNotifier(isAdsEnabledOverride: () => true),
           ),
         ],
         child: MaterialApp(
@@ -36,26 +47,31 @@ void main() {
     }
 
     testWidgets(
-      'başlangıçta kutular işaretsiz, Devam pasif; Aydınlatma Metni kutusuzdur',
+      'başlangıçta kutular işaretsiz, Devam pasif; zorunlu tek kutuyla aktif olur; Aydınlatma Metni kutusuzdur',
       (tester) async {
         final repo = FakeLegalConsentRepository();
         await tester.pumpWidget(buildScreen(repo: repo));
         await tester.pumpAndSettle();
 
-        // Sadece 2 kutu var (Kullanım Koşulları + 13+ yaş); Aydınlatma Metni kutusuz
+        // 2 kutu var: 1) Zorunlu (Kullanım Koşulları + 13+), 2) İsteğe bağlı (Reklam)
+        // Aydınlatma Metni kutusuzdur
         expect(find.byType(GameCheckbox), findsNWidgets(2));
         expect(
           find.byKey(const Key('legal_consent_privacy_link')),
           findsOneWidget,
         );
 
-        final continueBtn = tester.widget<PrimaryButton>(
-          find.byKey(const Key('legal_consent_continue_button')),
+        expect(
+          tester
+              .widget<PrimaryButton>(
+                find.byKey(const Key('legal_consent_continue_button')),
+              )
+              .onPressed,
+          isNull,
         );
-        expect(continueBtn.onPressed, isNull);
 
-        // Sadece Kullanım Koşulları işaretlenince hâlâ pasif
-        await tester.tap(find.byKey(const Key('legal_consent_terms_checkbox')));
+        // Sadece isteğe bağlı reklam kutusu işaretlenirse Devam hâlâ pasif
+        await tester.tap(find.byKey(const Key('legal_consent_ads_checkbox')));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -66,8 +82,8 @@ void main() {
           isNull,
         );
 
-        // İkinci kutu (13+ yaş) da işaretlenince aktif
-        await tester.tap(find.byKey(const Key('legal_consent_age_checkbox')));
+        // Zorunlu kutu işaretlenince Devam aktif olur
+        await tester.tap(find.byKey(const Key('legal_consent_terms_checkbox')));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -80,27 +96,73 @@ void main() {
       },
     );
 
-    testWidgets('Devam tıklandığında onay servise yazılır ve onCompleted çağrılır',
-        (tester) async {
-      final repo = FakeLegalConsentRepository();
-      var completed = false;
-      await tester.pumpWidget(
-        buildScreen(repo: repo, onCompleted: () => completed = true),
-      );
-      await tester.pumpAndSettle();
+    testWidgets(
+      'reklam kutusu işaretsiz devam edilirse nonPersonalized (npa=1) kaydedilir ve SDK başlar',
+      (tester) async {
+        final repo = FakeLegalConsentRepository();
+        final fakeAds = FakeAdService(
+          initialAdPreference: AdPersonalizationPreference.unset,
+        );
+        var completed = false;
+        await tester.pumpWidget(
+          buildScreen(
+            repo: repo,
+            fakeAds: fakeAds,
+            onCompleted: () => completed = true,
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('legal_consent_terms_checkbox')));
-      await tester.tap(find.byKey(const Key('legal_consent_age_checkbox')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('legal_consent_terms_checkbox')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('legal_consent_continue_button')));
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('legal_consent_continue_button')));
-      await tester.pumpAndSettle();
+        expect(completed, isTrue);
+        expect(repo.stored.acceptedVersion, LegalDocuments.legalDocsVersion);
+        expect(repo.stored.ageConfirmed13Plus, isTrue);
+        expect(repo.stored.acceptedAtUtcIso, isNotNull);
+        expect(
+          repo.stored.adPreference,
+          AdPersonalizationPreference.nonPersonalized,
+        );
+        expect(
+          fakeAds.adPersonalizationPreference,
+          AdPersonalizationPreference.nonPersonalized,
+        );
+        expect(fakeAds.initializeCallCount, 1);
+      },
+    );
 
-      expect(completed, isTrue);
-      expect(repo.stored.acceptedVersion, LegalDocuments.legalDocsVersion);
-      expect(repo.stored.ageConfirmed13Plus, isTrue);
-      expect(repo.stored.acceptedAtUtcIso, isNotNull);
-    });
+    testWidgets(
+      'reklam kutusu işaretli devam edilirse personalized kaydedilir ve SDK başlar',
+      (tester) async {
+        final repo = FakeLegalConsentRepository();
+        final fakeAds = FakeAdService(
+          initialAdPreference: AdPersonalizationPreference.unset,
+        );
+        await tester.pumpWidget(
+          buildScreen(repo: repo, fakeAds: fakeAds),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('legal_consent_terms_checkbox')));
+        await tester.tap(find.byKey(const Key('legal_consent_ads_checkbox')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('legal_consent_continue_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          repo.stored.adPreference,
+          AdPersonalizationPreference.personalized,
+        );
+        expect(
+          fakeAds.adPersonalizationPreference,
+          AdPersonalizationPreference.personalized,
+        );
+        expect(fakeAds.initializeCallCount, 1);
+      },
+    );
 
     testWidgets('Aydınlatma Metni bağlantısı harici URL açar', (tester) async {
       final repo = FakeLegalConsentRepository();

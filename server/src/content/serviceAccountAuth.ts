@@ -22,6 +22,7 @@ export interface ServiceAccountAuthOptions {
   readonly fetchFn?: FetchFunction;
   readonly nowFn?: () => number;
   readonly sleepFn?: (ms: number) => Promise<void>;
+  readonly scope?: string;
 }
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -132,6 +133,7 @@ export class ServiceAccountTokenProvider {
   private readonly fetchFn: FetchFunction;
   private readonly nowFn: () => number;
   private readonly sleepFn: (ms: number) => Promise<void>;
+  private readonly scope: string;
   private readonly diagnosticFlags: {
     readonly hasSecret: boolean;
     readonly hasClientEmail: boolean;
@@ -146,6 +148,7 @@ export class ServiceAccountTokenProvider {
   constructor(serviceAccountB64: string, options?: ServiceAccountAuthOptions) {
     this.diagnosticFlags = inspectSecretB64(serviceAccountB64);
     this.credentials = parseServiceAccountB64(serviceAccountB64);
+    this.scope = options?.scope ?? GOOGLE_SCOPES;
     const injectedFetch = options?.fetchFn;
     this.fetchFn = injectedFetch
       ? ((url: string, init?: RequestInit) => injectedFetch(url, init))
@@ -214,7 +217,7 @@ export class ServiceAccountTokenProvider {
     const header = { alg: 'RS256', typ: 'JWT' };
     const payload = {
       iss: this.credentials.client_email,
-      scope: GOOGLE_SCOPES,
+      scope: this.scope,
       aud: GOOGLE_TOKEN_URL,
       iat: issuedAt,
       exp: expiresAt,
