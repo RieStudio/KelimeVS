@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:app/core/icons/app_icons.dart';
 import 'package:app/core/network/network_status_provider.dart';
 import 'package:app/core/strings/app_strings.dart';
+import 'package:app/core/widgets/friend_seal_icon.dart';
 import 'package:app/features/friend_match/data/friend_match_client.dart';
 import 'package:app/features/friend_match/presentation/friend_host_screen.dart';
 import 'package:app/features/friend_match/presentation/friend_join_screen.dart';
@@ -779,7 +781,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fakeFriendsAccept.acceptedIds, ['req_in_1']);
-      expect(find.byKey(const Key('public_profile_friends_badge')), findsOneWidget);
+      final friendsBadge = find.byKey(const Key('public_profile_friends_badge'));
+      expect(friendsBadge, findsOneWidget);
+      final sealIconFinder = find.descendant(
+        of: friendsBadge,
+        matching: find.byType(FriendSealIcon),
+      );
+      expect(sealIconFinder, findsOneWidget);
+      expect(tester.widget<FriendSealIcon>(sealIconFinder).size, 26);
+      expect(
+        find.descendant(of: friendsBadge, matching: find.byIcon(Icons.check)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: friendsBadge, matching: find.byType(AppIcon)),
+        findsNothing,
+      );
 
       final fakeFriendsDecline = _FakeFriendsNotifier(
         const FriendsState(status: FriendsStatus.ready),
@@ -826,7 +843,22 @@ void main() {
         profileService: profileService,
       );
 
-      expect(find.byKey(const Key('public_profile_friends_badge')), findsOneWidget);
+      final friendsBadge = find.byKey(const Key('public_profile_friends_badge'));
+      expect(friendsBadge, findsOneWidget);
+      final sealIconFinder = find.descendant(
+        of: friendsBadge,
+        matching: find.byType(FriendSealIcon),
+      );
+      expect(sealIconFinder, findsOneWidget);
+      expect(tester.widget<FriendSealIcon>(sealIconFinder).size, 26);
+      expect(
+        find.descendant(of: friendsBadge, matching: find.byIcon(Icons.check)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: friendsBadge, matching: find.byType(AppIcon)),
+        findsNothing,
+      );
 
       // Üç nokta menüsü -> Arkadaşlıktan Çıkar
       await tester.tap(find.byKey(const Key('public_profile_more_button')));

@@ -12,6 +12,7 @@ import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/display_name_resolver.dart';
 import '../../../core/widgets/app_icon_button.dart';
+import '../../../core/widgets/friend_seal_icon.dart';
 import '../../../core/widgets/player_avatar.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/secondary_button.dart';
@@ -595,11 +596,7 @@ class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen> {
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                AppIcon(
-                  AppIcons.check,
-                  size: 20,
-                  color: AppColors.friendInk,
-                ),
+                FriendSealIcon(size: 26),
                 SizedBox(width: AppDimens.space8),
                 Text(
                   AppStrings.profileFriendsBadgeLabel,
