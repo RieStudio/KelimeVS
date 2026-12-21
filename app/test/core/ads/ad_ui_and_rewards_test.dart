@@ -30,6 +30,18 @@ class _FakeNetworkNotifier extends NetworkStatusNotifier {
   NetworkState build() => NetworkState(status: initialStatus);
 }
 
+class _MutableNetworkNotifier extends NetworkStatusNotifier {
+  final NetworkStatus initialStatus;
+  _MutableNetworkNotifier(this.initialStatus);
+
+  @override
+  NetworkState build() => NetworkState(status: initialStatus);
+
+  void setStatus(NetworkStatus status) {
+    state = NetworkState(status: status);
+  }
+}
+
 class _TestAdConsentNotifier extends AdConsentNotifier {
   final AdConsentState _state;
   _TestAdConsentNotifier(this._state) : super(isAdsEnabledOverride: () => true);
@@ -301,6 +313,64 @@ void main() {
 
       expect(find.byKey(const Key('mock_match_route')), findsOneWidget);
       expect(find.byKey(const Key('fake_banner_ad_widget')), findsNothing);
+    });
+
+    testWidgets(
+        'banner fail sonrası kilit çözülür ve offline->online geçişinde yeniden istek atılır',
+        (tester) async {
+      final fakeAd = FakeAdService(
+        initialBannerLoaded: false,
+        simulateBannerLoadSuccess: false,
+      );
+      final networkController = _MutableNetworkNotifier(NetworkStatus.online);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            legalConsentProvider.overrideWith(
+              () => LegalConsentNotifier(
+                initialStateOverride: LegalConsentState.accepted(),
+              ),
+            ),
+            adServiceProvider.overrideWithValue(fakeAd),
+            networkStatusProvider.overrideWith(() => networkController),
+            adConsentProvider.overrideWith(
+              () => _TestAdConsentNotifier(
+                const AdConsentState(
+                  isConsentChecked: true,
+                  canRequestAds: true,
+                  isSdkInitialized: true,
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: Center(child: Text('Ana Ekran')),
+              bottomNavigationBar: AdBannerSlot(
+                isVisibleForTab: true,
+                isAdsEnabledOverride: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // İlk yükleme başarısız oldu
+      expect(fakeAd.loadBannerCallCount, greaterThanOrEqualTo(1));
+      expect(find.byKey(const Key('ad_banner_slot_container')), findsNothing);
+
+      // Ağ kopup tekrar geldiğinde kilidin temizlenip yeniden yükleme tetiklendiğini doğrula
+      fakeAd.simulateBannerLoadSuccess = true;
+      final callsBeforeReconnect = fakeAd.loadBannerCallCount;
+      networkController.setStatus(NetworkStatus.offline);
+      await tester.pump();
+      networkController.setStatus(NetworkStatus.online);
+      await tester.pumpAndSettle();
+
+      expect(fakeAd.loadBannerCallCount, greaterThan(callsBeforeReconnect));
+      expect(find.byKey(const Key('ad_banner_slot_container')), findsOneWidget);
     });
   });
 

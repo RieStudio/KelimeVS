@@ -187,6 +187,21 @@ class _FakeAdService implements AdService {
   }
 
   @override
+  bool get isBannerLoading => false;
+
+  @override
+  bool get isInMatchBannerLoading => false;
+
+  @override
+  bool get isInMatchBannerReady => false;
+
+  @override
+  Future<void> retryBannerIfNeeded({
+    required String adUnitId,
+    int? width,
+  }) async {}
+
+  @override
   Future<void> resetCachedAds() async {}
 
   @override

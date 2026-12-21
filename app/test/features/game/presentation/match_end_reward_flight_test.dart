@@ -73,6 +73,21 @@ class _FakeReadyAdService implements AdService {
   @override
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable => _status;
 
+  @override
+  bool get isBannerLoading => false;
+
+  @override
+  bool get isInMatchBannerLoading => false;
+
+  @override
+  bool get isInMatchBannerReady => _inMatchBannerLoaded.value;
+
+  @override
+  Future<void> retryBannerIfNeeded({
+    required String adUnitId,
+    int? width,
+  }) async {}
+
   AdPersonalizationPreference _adPreference =
       AdPersonalizationPreference.personalized;
 

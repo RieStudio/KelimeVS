@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../theme/app_colors.dart';
-import '../../theme/app_dimens.dart';
 import '../../config/ad_config.dart';
 import '../../legal/legal_consent_provider.dart';
 import '../../legal/legal_consent_state.dart';
 import '../../network/network_status_provider.dart';
+import '../../theme/app_colors.dart';
+import '../../theme/app_dimens.dart';
 import '../ad_providers.dart';
+import '../ads_log.dart';
 
 /// MainShell alt gezinme çubuğunun üzerinde yer alan paylaşımlı adaptive banner alanı.
 ///
@@ -30,30 +31,65 @@ class AdBannerSlot extends ConsumerStatefulWidget {
 }
 
 class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
+  int? _inFlightWidth;
   int? _lastRequestedWidth;
   AdPersonalizationPreference? _lastRequestedPreference;
 
   bool get _isAdsEnabled =>
       widget.isAdsEnabledOverride ?? AdConfig.isAdsEnabled;
 
+  void _resetLock() {
+    _inFlightWidth = null;
+    _lastRequestedWidth = null;
+  }
+
   void _maybeLoadBanner(
     int widthPx,
-    AdPersonalizationPreference preference,
-  ) {
+    AdPersonalizationPreference preference, {
+    bool forceRetry = false,
+  }) {
     if (widthPx <= 0 || preference == AdPersonalizationPreference.unset) return;
-    if (_lastRequestedWidth == widthPx &&
+
+    final adService = ref.read(adServiceProvider);
+    if (_inFlightWidth == widthPx || adService.isBannerLoading) {
+      adsLog('AdBannerSlot skipped reason=loading_lock width=$widthPx');
+      return;
+    }
+
+    if (!forceRetry &&
+        _lastRequestedWidth == widthPx &&
         _lastRequestedPreference == preference) {
       return;
     }
+
+    _inFlightWidth = widthPx;
     _lastRequestedWidth = widthPx;
     _lastRequestedPreference = preference;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        ref.read(adServiceProvider).loadBanner(
+      if (!mounted) {
+        _inFlightWidth = null;
+        return;
+      }
+      final service = ref.read(adServiceProvider);
+      final future = forceRetry
+          ? service.retryBannerIfNeeded(
               adUnitId: AdConfig.bannerAdUnitId,
               width: widthPx,
-            ),
+            )
+          : service.loadBanner(
+              adUnitId: AdConfig.bannerAdUnitId,
+              width: widthPx,
+            );
+      unawaited(
+        future.whenComplete(() {
+          if (!mounted) return;
+          _inFlightWidth = null;
+          // Yükleme başarısız veya dispose edildiyse kilit genişliğini sıfırla
+          if (!service.isBannerLoadedListenable.value) {
+            _lastRequestedWidth = null;
+          }
+        }),
       );
     });
   }
@@ -64,6 +100,23 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
       return const SizedBox.shrink();
     }
 
+    // Ağ offline -> online geçişinde kilidi temizleyip tek yeniden deneme tetikle
+    ref.listen<NetworkState>(networkStatusProvider, (prev, next) {
+      if (prev?.status == NetworkStatus.offline &&
+          next.status == NetworkStatus.online) {
+        _resetLock();
+        final consent = ref.read(adConsentProvider);
+        final legal = ref.read(legalConsentProvider);
+        if (consent.isSdkInitialized &&
+            consent.canRequestAds &&
+            legal.isAdPreferenceSelected &&
+            !ref.read(adServiceProvider).isBannerLoadedListenable.value) {
+          final widthPx = MediaQuery.sizeOf(context).width.truncate();
+          _maybeLoadBanner(widthPx, legal.adPreference, forceRetry: true);
+        }
+      }
+    });
+
     final networkStatus = ref.watch(networkStatusProvider).status;
     final consent = ref.watch(adConsentProvider);
     final legalConsent = ref.watch(legalConsentProvider);
@@ -71,6 +124,9 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
         !legalConsent.isAdPreferenceSelected ||
         !consent.isSdkInitialized ||
         !consent.canRequestAds) {
+      if (networkStatus == NetworkStatus.offline) {
+        _resetLock();
+      }
       return const SizedBox.shrink();
     }
 
@@ -79,7 +135,6 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
     return ValueListenableBuilder<bool>(
       valueListenable: adService.isBannerLoadedListenable,
       builder: (context, isLoaded, _) {
-        // Banner yüklenememişse veya tercih değişimiyle dispose edilmişse yeniden yükle
         if (!isLoaded) {
           final widthPx = MediaQuery.sizeOf(context).width.truncate();
           _maybeLoadBanner(widthPx, legalConsent.adPreference);

@@ -44,7 +44,7 @@ abstract final class AdConfig {
   /// Klavye açıkken üst çubuk + oyuncu kartları + soru kartı + giriş alanı + okunabilir
   /// cevap geçmişi alanı korunduktan sonra maç içi banner'ın (50 + 12 = 62 px)
   /// sığabilmesi için gereken en düşük mantıksal ekran yüksekliği (dp).
-  static const double inMatchBannerMinScreenHeight = 760.0;
+  static const double inMatchBannerMinScreenHeight = 700.0;
 
   // Hem boolean hem string tanımlamalarını güvenli karşılayan kontrol
   static const bool _rawBoolEnabled = bool.fromEnvironment('ADMOB_ENABLED', defaultValue: true);

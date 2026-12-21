@@ -7,6 +7,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/ads/ad_providers.dart';
 import '../../../core/ads/ad_service.dart';
+import '../../../core/ads/ads_log.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/network/network_status_provider.dart';
@@ -101,6 +102,22 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _suppressionNotifier.suppress();
+        // Yedek tek ön yükleme: eşleştirme ekranında başlamadıysa veya düştüyse tek sefer dene
+        final adsEnabled = widget.isAdsEnabledOverride ?? AdConfig.isAdsEnabled;
+        if (adsEnabled &&
+            ref.read(networkStatusProvider).status != NetworkStatus.offline) {
+          final consent = ref.read(adConsentProvider);
+          if (consent.isSdkInitialized &&
+              consent.canRequestAds &&
+              !_adService.isInMatchBannerReady &&
+              !_adService.isInMatchBannerLoading) {
+            unawaited(
+              _adService.loadInMatchBanner(
+                adUnitId: AdConfig.bannerAdUnitId,
+              ),
+            );
+          }
+        }
         final mode = ref.read(activeMatchSessionModeProvider);
         if (mode == MatchSessionMode.bot) {
           final current = ref.read(matchControllerProvider);
@@ -162,19 +179,33 @@ class _MatchScreenState extends ConsumerState<MatchScreen>
     if (existing != null) return existing;
 
     final adsEnabled = widget.isAdsEnabledOverride ?? AdConfig.isAdsEnabled;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     bool decision = false;
-    if (adsEnabled &&
-        ref.read(networkStatusProvider).status != NetworkStatus.offline) {
+    String reason;
+
+    if (!adsEnabled) {
+      reason = 'disabled';
+    } else if (ref.read(networkStatusProvider).status ==
+        NetworkStatus.offline) {
+      reason = 'offline';
+    } else {
       final consent = ref.read(adConsentProvider);
-      final screenHeight = MediaQuery.sizeOf(context).height;
-      if (consent.isSdkInitialized &&
-          consent.canRequestAds &&
-          screenHeight >= AdConfig.inMatchBannerMinScreenHeight &&
-          _adService.isInMatchBannerLoadedListenable.value &&
-          _adService.buildInMatchBannerWidget() != null) {
+      if (!consent.isSdkInitialized || !consent.canRequestAds) {
+        reason = 'sdk_not_ready';
+      } else if (screenHeight < AdConfig.inMatchBannerMinScreenHeight) {
+        reason = 'height_lt_min';
+      } else if (!_adService.isInMatchBannerReady) {
+        reason = 'not_loaded';
+      } else {
         decision = true;
+        reason = 'shown';
       }
     }
+
+    adsLog(
+      'inMatchBanner decision=$decision reason=$reason '
+      'height=${screenHeight.truncate()}',
+    );
     _showInMatchBanner = decision;
     return decision;
   }

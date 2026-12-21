@@ -24,7 +24,9 @@ import 'pending_ad_claim_store.dart';
 
 /// Testlerde override edilebilen reklam servisi sağlayıcısı.
 final adServiceProvider = Provider<AdService>((ref) {
-  return GoogleMobileAdsService();
+  return GoogleMobileAdsService(
+    isOnline: () => ref.read(networkStatusProvider).status != NetworkStatus.offline,
+  );
 });
 
 final adRewardsApiClientProvider = Provider<AdRewardsApiClient>((ref) {
@@ -42,17 +44,33 @@ final pendingAdClaimStoreProvider = Provider<PendingAdClaimStore>((ref) {
 /// Reklam onay ve başlatma durumunu yöneten Riverpod Notifier.
 class AdConsentNotifier extends Notifier<AdConsentState> {
   static const Duration _retryCooldown = Duration(seconds: 15);
+
+  /// İlk kurulumda UMP hatası/timeout sonrası otomatik kurtarma aralıkları (sn).
+  static const List<int> umpRetryDelaysSeconds = <int>[20, 60];
+
   final bool Function()? isAdsEnabledOverride;
+  final DateTime Function() _now;
   bool _isInitializing = false;
   DateTime? _lastAttemptAt;
+  Timer? _umpRetryTimer;
+  int _umpRetryAttempt = 0;
 
-  AdConsentNotifier({this.isAdsEnabledOverride});
+  AdConsentNotifier({
+    this.isAdsEnabledOverride,
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
 
   bool get _isAdsEnabled =>
       isAdsEnabledOverride != null ? isAdsEnabledOverride!() : AdConfig.isAdsEnabled;
 
   @override
-  AdConsentState build() => const AdConsentState();
+  AdConsentState build() {
+    ref.onDispose(() {
+      _umpRetryTimer?.cancel();
+      _umpRetryTimer = null;
+    });
+    return const AdConsentState();
+  }
 
   /// Kill-switch kapalıysa veya reklam tercihi henüz seçilmediyse SDK'yı hiç çağırmaz.
   Future<void> initialize({bool force = false}) async {
@@ -72,7 +90,7 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
       );
       return;
     }
-    final now = DateTime.now();
+    final now = _now();
     if (!force &&
         _lastAttemptAt != null &&
         now.difference(_lastAttemptAt!) < _retryCooldown) {
@@ -80,28 +98,62 @@ class AdConsentNotifier extends Notifier<AdConsentState> {
       return;
     }
 
+    _umpRetryTimer?.cancel();
+    _umpRetryTimer = null;
     _isInitializing = true;
     _lastAttemptAt = now;
     try {
       final service = ref.read(adServiceProvider);
       service.setAdPersonalizationPreference(legalConsent.adPreference);
       final result = await service.initialize();
+      if (!ref.mounted) return;
       state = result;
-      if (result.isSdkInitialized && AdConfig.rewardedAdUnitId.isNotEmpty) {
-        adsLog('AdConsentNotifier triggering preloadRewarded');
-        unawaited(
-          service.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId),
-        );
+      if (result.isSdkInitialized) {
+        _umpRetryAttempt = 0;
+        if (AdConfig.rewardedAdUnitId.isNotEmpty) {
+          adsLog('AdConsentNotifier triggering preloadRewarded');
+          unawaited(
+            service.preloadRewarded(adUnitId: AdConfig.rewardedAdUnitId),
+          );
+        } else {
+          adsLog(
+            'AdConsentNotifier preloadRewarded skipped: rewardedIdEmpty=true',
+          );
+        }
       } else {
         adsLog(
-          'AdConsentNotifier preloadRewarded skipped: '
-          'isSdkInitialized=${result.isSdkInitialized} '
-          'rewardedIdEmpty=${AdConfig.rewardedAdUnitId.isEmpty}',
+          'AdConsentNotifier preloadRewarded skipped: isSdkInitialized=false',
         );
+        if (!result.canRequestAds) {
+          _scheduleUmpRetry();
+        }
       }
     } finally {
       _isInitializing = false;
     }
+  }
+
+  void _scheduleUmpRetry() {
+    if (!ref.mounted || !_isAdsEnabled || state.isSdkInitialized) return;
+    if (_umpRetryAttempt >= umpRetryDelaysSeconds.length) {
+      adsLog(
+        'ump retry exhausted maxAttempts=${umpRetryDelaysSeconds.length}',
+      );
+      return;
+    }
+    final delaySec = umpRetryDelaysSeconds[_umpRetryAttempt];
+    _umpRetryAttempt++;
+    adsLog('ump retry scheduled attempt=$_umpRetryAttempt delaySec=$delaySec');
+    _umpRetryTimer?.cancel();
+    _umpRetryTimer = Timer(Duration(seconds: delaySec), () {
+      _umpRetryTimer = null;
+      if (!ref.mounted || state.isSdkInitialized || _isInitializing) return;
+      if (ref.read(networkStatusProvider).status == NetworkStatus.offline) {
+        return;
+      }
+      if (!ref.read(legalConsentProvider).isAdPreferenceSelected) return;
+      unawaited(initialize(force: true));
+    });
   }
 
   /// Reklam kişiselleştirme tercihi değiştiğinde önbellekteki reklamları

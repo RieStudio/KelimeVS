@@ -197,9 +197,17 @@ class _MainShellState extends ConsumerState<MainShell>
       _processPendingSoloMatches();
       unawaited(ref.read(adRewardControllerProvider.notifier).retryPendingClaim());
       if (ref.read(networkStatusProvider).status != NetworkStatus.offline &&
-          ref.read(legalConsentProvider).isAdPreferenceSelected &&
-          !ref.read(adConsentProvider).isSdkInitialized) {
-        unawaited(ref.read(adConsentProvider.notifier).initialize());
+          ref.read(legalConsentProvider).isAdPreferenceSelected) {
+        final consent = ref.read(adConsentProvider);
+        if (!consent.isSdkInitialized) {
+          unawaited(ref.read(adConsentProvider.notifier).initialize());
+        } else if (consent.canRequestAds && AdConfig.bannerAdUnitId.isNotEmpty) {
+          unawaited(
+            ref.read(adServiceProvider).retryBannerIfNeeded(
+                  adUnitId: AdConfig.bannerAdUnitId,
+                ),
+          );
+        }
       }
       unawaited(ref.read(adRewardControllerProvider.notifier).preloadIfReady());
     }
@@ -242,6 +250,17 @@ class _MainShellState extends ConsumerState<MainShell>
 
   void _onNetworkRestored() {
     _initAds();
+    final consent = ref.read(adConsentProvider);
+    if (ref.read(legalConsentProvider).isAdPreferenceSelected &&
+        consent.isSdkInitialized &&
+        consent.canRequestAds &&
+        AdConfig.bannerAdUnitId.isNotEmpty) {
+      unawaited(
+        ref.read(adServiceProvider).retryBannerIfNeeded(
+              adUnitId: AdConfig.bannerAdUnitId,
+            ),
+      );
+    }
     ref.read(profileProvider.notifier).syncWithServer();
     ref.invalidate(leaderboardNotifierProvider);
     ref.read(matchReconcilerProvider).reconcile();

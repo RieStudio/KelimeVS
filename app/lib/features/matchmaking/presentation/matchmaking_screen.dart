@@ -134,6 +134,7 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _suppressionNotifier.suppress();
+        _preloadInMatchBanner();
       }
     });
 
@@ -373,10 +374,12 @@ class _MatchmakingScreenState extends ConsumerState<MatchmakingScreen>
     if (ref.read(networkStatusProvider).status == NetworkStatus.offline) return;
     final consent = ref.read(adConsentProvider);
     if (!consent.isSdkInitialized || !consent.canRequestAds) return;
+    final service = ref.read(adServiceProvider);
+    if (service.isInMatchBannerReady || service.isInMatchBannerLoading) return;
     unawaited(
-      ref.read(adServiceProvider).loadInMatchBanner(
-            adUnitId: AdConfig.bannerAdUnitId,
-          ),
+      service.loadInMatchBanner(
+        adUnitId: AdConfig.bannerAdUnitId,
+      ),
     );
   }
 

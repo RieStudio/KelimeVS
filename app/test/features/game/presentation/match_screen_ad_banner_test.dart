@@ -276,7 +276,7 @@ void main() {
     expect(find.byKey(const Key('in_match_banner_slot')), findsNothing);
   });
 
-  testWidgets('düşük yükseklikli ekranda (<760 dp) banner otomatik gizlenir',
+  testWidgets('düşük yükseklikli ekranda (<700 dp, örn. 699 dp) banner otomatik gizlenir',
       (tester) async {
     final fakeAd = FakeAdService(initialInMatchBannerLoaded: true);
 
@@ -284,12 +284,86 @@ void main() {
       buildMatchHost(
         fakeAdService: fakeAd,
         uiState: _activeMatchUiState(),
-        screenSize: const Size(360, 680),
+        screenSize: const Size(360, 699),
       ),
     );
     await tester.pump();
 
     expect(find.byKey(const Key('in_match_banner_slot')), findsNothing);
+  });
+
+  testWidgets('360x700 ve 360x740 ekranlarda klavye açık/kapalı banner taşmadan görünür',
+      (tester) async {
+    for (final size in const [Size(360, 700), Size(360, 740)]) {
+      for (final insetBottom in const [0.0, 260.0]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeAd = FakeAdService(initialInMatchBannerLoaded: true);
+        await tester.pumpWidget(
+          buildMatchHost(
+            fakeAdService: fakeAd,
+            uiState: _activeMatchUiState(),
+            screenSize: size,
+            viewInsets: EdgeInsets.only(bottom: insetBottom),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const Key('in_match_banner_slot')), findsOneWidget);
+        expect(find.byKey(const Key('answer_input_box')), findsOneWidget);
+      }
+    }
+  });
+
+  testWidgets('MatchScreen.initState banner hazır değilken tek yedek loadInMatchBanner tetikler',
+      (tester) async {
+    final fakeAd = FakeAdService(initialInMatchBannerLoaded: false);
+
+    await tester.pumpWidget(
+      buildMatchHost(
+        fakeAdService: fakeAd,
+        uiState: _activeMatchUiState(),
+      ),
+    );
+    await tester.pump();
+
+    expect(fakeAd.loadInMatchBannerCallCount, 1);
+  });
+
+  testWidgets('MatchmakingScreen arama başlarken erken ve tek sefer loadInMatchBanner çağırır',
+      (tester) async {
+    final fakeAd = FakeAdService(initialInMatchBannerLoaded: false);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          adServiceProvider.overrideWithValue(fakeAd),
+          networkStatusProvider.overrideWith(_OnlineNetworkNotifier.new),
+          adConsentProvider.overrideWith(
+            () => _TestAdConsentNotifier(
+              const AdConsentState(
+                isConsentChecked: true,
+                canRequestAds: true,
+                isSdkInitialized: true,
+              ),
+            ),
+          ),
+          profileProvider.overrideWith(_TestProfileNotifier.new),
+        ],
+        child: const MaterialApp(
+          home: MatchmakingScreen(forceBotFallback: true),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(fakeAd.loadInMatchBannerCallCount, 1);
   });
 
   testWidgets('ads kapalıyken banner hiç çizilmez', (tester) async {

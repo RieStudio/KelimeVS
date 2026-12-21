@@ -77,6 +77,15 @@ abstract interface class AdService {
   ValueListenable<bool> get isInMatchBannerLoadedListenable;
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable;
 
+  /// Ana ekran banner reklamı şu an yükleniyor mu?
+  bool get isBannerLoading;
+
+  /// Maç içi banner reklamı şu an yükleniyor mu?
+  bool get isInMatchBannerLoading;
+
+  /// Maç içi banner reklamı gösterilmeye hazır mı (geçici AdWidget üretmeden)?
+  bool get isInMatchBannerReady;
+
   /// Geçerli reklam kişiselleştirme tercihi.
   AdPersonalizationPreference get adPersonalizationPreference;
 
@@ -94,6 +103,10 @@ abstract interface class AdService {
 
   /// Paylaşımlı adaptive banner'ı yükler/önbellekler (MainShell).
   Future<void> loadBanner({required String adUnitId, required int width});
+
+  /// Ağ geri geldiğinde veya uygulama ön plana dönünce (en az 15 sn aralıkla)
+  /// banner yüklü değilse deneme sayacını sıfırlayıp tek bir yeniden yükleme tetikler.
+  Future<void> retryBannerIfNeeded({required String adUnitId, int? width});
 
   /// Banner widget'ını döndürür (yüklü değilse null).
   Widget? buildBannerWidget();
@@ -117,13 +130,30 @@ abstract interface class AdService {
   Future<bool> showRewarded({String? userId, String? customData});
 }
 
+/// Testlerde gerçek `BannerAd.load` çağrısını sarmalamak için yükleyici imzası.
+typedef BannerAdLoader = Future<void> Function({
+  required String adUnitId,
+  required AdSize size,
+  required AdRequest request,
+  required void Function(BannerAd? ad) onLoaded,
+  required void Function(int code, String domain, String message) onFailed,
+});
+
 /// Gerçek `google_mobile_ads` ve UMP implementasyonu.
 class GoogleMobileAdsService implements AdService {
   static const Duration _umpTimeout = Duration(seconds: 8);
   static const Duration _rewardedLoadTimeout = Duration(seconds: 30);
   static const int _maxBackoffSeconds = 32;
 
+  /// Banner yeniden deneme aralıkları (sn): en fazla 4 deneme (15, 30, 60, 120 sn).
+  static const List<int> bannerRetryDelaysSeconds = <int>[15, 30, 60, 120];
+
+  /// Ağ geri dönüşü / ön plana dönüş yeniden tetiklemeleri için en az bekleme süresi.
+  static const Duration externalBannerRetryMinInterval = Duration(seconds: 15);
+
   final bool Function() _isAdsEnabled;
+  final bool Function() _isOnline;
+  final DateTime Function() _now;
   final Future<void> Function(RequestConfiguration config) _updateRequestConfig;
   final Future<void> Function(ConsentRequestParameters params)
       _requestConsentInfoUpdate;
@@ -133,6 +163,8 @@ class GoogleMobileAdsService implements AdService {
       _getPrivacyOptionsStatus;
   final Future<void> Function() _initializeMobileAds;
   final Future<void> Function() _showPrivacyOptionsForm;
+  final Future<AdSize?> Function(int width) _resolveAdaptiveBannerSize;
+  final BannerAdLoader? bannerLoaderOverride;
 
   final ValueNotifier<bool> _isBannerLoaded = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _isInMatchBannerLoaded = ValueNotifier<bool>(false);
@@ -141,7 +173,11 @@ class GoogleMobileAdsService implements AdService {
 
   BannerAd? _bannerAd;
   int? _bannerWidth;
+  String? _lastBannerAdUnitId;
   bool _isBannerLoading = false;
+  int _bannerRetryAttempt = 0;
+  Timer? _bannerRetryTimer;
+  DateTime? _lastExternalBannerRetryAt;
   BannerAd? _inMatchBannerAd;
   bool _isInMatchBannerLoading = false;
   bool _sdkReady = false;
@@ -155,6 +191,8 @@ class GoogleMobileAdsService implements AdService {
 
   GoogleMobileAdsService({
     bool Function()? isAdsEnabled,
+    bool Function()? isOnline,
+    DateTime Function()? now,
     Future<void> Function(RequestConfiguration config)? updateRequestConfig,
     Future<void> Function(ConsentRequestParameters params)?
         requestConsentInfoUpdate,
@@ -163,7 +201,11 @@ class GoogleMobileAdsService implements AdService {
     Future<PrivacyOptionsRequirementStatus> Function()? getPrivacyOptionsStatus,
     Future<void> Function()? initializeMobileAds,
     Future<void> Function()? showPrivacyOptionsForm,
+    Future<AdSize?> Function(int width)? resolveAdaptiveBannerSize,
+    this.bannerLoaderOverride,
   })  : _isAdsEnabled = isAdsEnabled ?? (() => AdConfig.isAdsEnabled),
+        _isOnline = isOnline ?? (() => true),
+        _now = now ?? DateTime.now,
         _updateRequestConfig =
             updateRequestConfig ?? MobileAds.instance.updateRequestConfiguration,
         _requestConsentInfoUpdate =
@@ -177,7 +219,9 @@ class GoogleMobileAdsService implements AdService {
         _initializeMobileAds =
             initializeMobileAds ?? _defaultInitializeMobileAds,
         _showPrivacyOptionsForm =
-            showPrivacyOptionsForm ?? _defaultShowPrivacyOptionsForm;
+            showPrivacyOptionsForm ?? _defaultShowPrivacyOptionsForm,
+        _resolveAdaptiveBannerSize = resolveAdaptiveBannerSize ??
+            AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize;
 
   static Future<void> _defaultInitializeMobileAds() async {
     final status = await MobileAds.instance.initialize();
@@ -197,6 +241,16 @@ class GoogleMobileAdsService implements AdService {
   @override
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable =>
       _rewardedStatus;
+
+  @override
+  bool get isBannerLoading => _isBannerLoading;
+
+  @override
+  bool get isInMatchBannerLoading => _isInMatchBannerLoading;
+
+  @override
+  bool get isInMatchBannerReady =>
+      _inMatchBannerAd != null && _isInMatchBannerLoaded.value;
 
   @override
   AdPersonalizationPreference get adPersonalizationPreference => _adPreference;
@@ -378,41 +432,81 @@ class GoogleMobileAdsService implements AdService {
   Future<void> loadBanner({required String adUnitId, required int width}) async {
     if (!_isAdsEnabled() ||
         !_sdkReady ||
+        !_isOnline() ||
         _adPreference == AdPersonalizationPreference.unset ||
         adUnitId.isEmpty ||
         width <= 0) {
-      adsLog(
-        'loadBanner skipped: enabled=${_isAdsEnabled()} sdkReady=$_sdkReady '
-        'adPref=${_adPreference.name} id=(${maskAdUnitId(adUnitId)}) width=$width',
-      );
+      final reason = !_isAdsEnabled()
+          ? 'disabled'
+          : !_sdkReady
+              ? 'sdk_not_ready'
+              : !_isOnline()
+                  ? 'offline'
+                  : _adPreference == AdPersonalizationPreference.unset
+                      ? 'ad_pref_unset'
+                      : 'invalid_args';
+      adsLog('loadBanner skipped reason=$reason width=$width');
       return;
     }
     if (_bannerAd != null && _bannerWidth == width && _isBannerLoaded.value) {
       return;
     }
     if (_isBannerLoading && _bannerWidth == width) {
+      adsLog('loadBanner skipped reason=loading_lock width=$width');
       return;
     }
 
+    _bannerRetryTimer?.cancel();
+    _bannerRetryTimer = null;
     _isBannerLoading = true;
     _bannerWidth = width;
+    _lastBannerAdUnitId = adUnitId;
 
     try {
-      final size =
-          await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(width);
+      AdSize? size = await _resolveAdaptiveBannerSize(width);
       if (size == null) {
-        _isBannerLoading = false;
-        return;
+        adsLog(
+          'banner adaptive size null, fallback=AdSize.banner width=$width',
+        );
+        size = AdSize.banner;
       }
 
       await _bannerAd?.dispose();
       _bannerAd = null;
       _isBannerLoaded.value = false;
 
+      final request = buildAdRequest();
+      if (bannerLoaderOverride != null) {
+        await bannerLoaderOverride!(
+          adUnitId: adUnitId,
+          size: size,
+          request: request,
+          onLoaded: (loaded) {
+            adsDebugLog('banner onAdLoaded (${size!.width}x${size.height})');
+            _isBannerLoading = false;
+            _bannerRetryAttempt = 0;
+            _bannerRetryTimer?.cancel();
+            _bannerRetryTimer = null;
+            _bannerAd = loaded;
+            _isBannerLoaded.value = true;
+          },
+          onFailed: (code, domain, message) {
+            adsLog(
+              'banner onAdFailedToLoad code=$code domain=$domain msg=$message',
+            );
+            _isBannerLoading = false;
+            _bannerAd = null;
+            _isBannerLoaded.value = false;
+            _scheduleBannerRetry();
+          },
+        );
+        return;
+      }
+
       final banner = BannerAd(
         adUnitId: adUnitId,
         size: size,
-        request: buildAdRequest(),
+        request: request,
         listener: BannerAdListener(
           onAdLoaded: (ad) {
             final loaded = ad as BannerAd;
@@ -420,6 +514,9 @@ class GoogleMobileAdsService implements AdService {
               'banner onAdLoaded (${loaded.size.width}x${loaded.size.height})',
             );
             _isBannerLoading = false;
+            _bannerRetryAttempt = 0;
+            _bannerRetryTimer?.cancel();
+            _bannerRetryTimer = null;
             _bannerAd = loaded;
             _isBannerLoaded.value = true;
           },
@@ -432,6 +529,7 @@ class GoogleMobileAdsService implements AdService {
             _isBannerLoading = false;
             _bannerAd = null;
             _isBannerLoaded.value = false;
+            _scheduleBannerRetry();
           },
         ),
       );
@@ -442,7 +540,88 @@ class GoogleMobileAdsService implements AdService {
       _isBannerLoading = false;
       _bannerAd = null;
       _isBannerLoaded.value = false;
+      _scheduleBannerRetry();
     }
+  }
+
+  void _scheduleBannerRetry() {
+    final unitId = _lastBannerAdUnitId;
+    final width = _bannerWidth;
+    if (unitId == null ||
+        unitId.isEmpty ||
+        width == null ||
+        width <= 0 ||
+        !_isAdsEnabled() ||
+        !_sdkReady ||
+        !_isOnline() ||
+        _adPreference == AdPersonalizationPreference.unset) {
+      return;
+    }
+    if (_bannerRetryAttempt >= bannerRetryDelaysSeconds.length) {
+      adsLog(
+        'banner retry exhausted maxAttempts=${bannerRetryDelaysSeconds.length}',
+      );
+      return;
+    }
+    final delaySec = bannerRetryDelaysSeconds[_bannerRetryAttempt];
+    _bannerRetryAttempt++;
+    adsLog(
+      'banner retry scheduled attempt=$_bannerRetryAttempt delaySec=$delaySec',
+    );
+    _bannerRetryTimer?.cancel();
+    _bannerRetryTimer = Timer(Duration(seconds: delaySec), () {
+      _bannerRetryTimer = null;
+      if (!_isAdsEnabled() ||
+          !_sdkReady ||
+          !_isOnline() ||
+          _adPreference == AdPersonalizationPreference.unset ||
+          _isBannerLoaded.value ||
+          _isBannerLoading) {
+        return;
+      }
+      final retryUnitId = _lastBannerAdUnitId;
+      final retryWidth = _bannerWidth;
+      if (retryUnitId == null ||
+          retryUnitId.isEmpty ||
+          retryWidth == null ||
+          retryWidth <= 0) {
+        return;
+      }
+      unawaited(loadBanner(adUnitId: retryUnitId, width: retryWidth));
+    });
+  }
+
+  @override
+  Future<void> retryBannerIfNeeded({
+    required String adUnitId,
+    int? width,
+  }) async {
+    if (!_isAdsEnabled() ||
+        !_sdkReady ||
+        !_isOnline() ||
+        _adPreference == AdPersonalizationPreference.unset ||
+        _isBannerLoaded.value ||
+        _isBannerLoading) {
+      return;
+    }
+    final effectiveWidth = width ?? _bannerWidth ?? 0;
+    final effectiveUnitId =
+        adUnitId.isNotEmpty ? adUnitId : (_lastBannerAdUnitId ?? '');
+    if (effectiveWidth <= 0 || effectiveUnitId.isEmpty) return;
+
+    final now = _now();
+    if (_lastExternalBannerRetryAt != null &&
+        now.difference(_lastExternalBannerRetryAt!) <
+            externalBannerRetryMinInterval) {
+      adsLog('banner external retry skipped reason=throttle');
+      return;
+    }
+    _lastExternalBannerRetryAt = now;
+    _bannerRetryTimer?.cancel();
+    _bannerRetryTimer = null;
+    _bannerRetryAttempt = 0;
+    adsLog('banner external retry triggered width=$effectiveWidth');
+    await loadBanner(adUnitId: effectiveUnitId, width: effectiveWidth);
   }
 
   @override
@@ -458,6 +637,9 @@ class GoogleMobileAdsService implements AdService {
 
   @override
   Future<void> disposeBanner() async {
+    _bannerRetryTimer?.cancel();
+    _bannerRetryTimer = null;
+    _bannerRetryAttempt = 0;
     _isBannerLoading = false;
     _bannerWidth = null;
     _isBannerLoaded.value = false;
@@ -737,11 +919,14 @@ class FakeAdService implements AdService {
   int initializeCallCount = 0;
   int showPrivacyOptionsCallCount = 0;
   int loadBannerCallCount = 0;
+  int retryBannerIfNeededCallCount = 0;
   int loadInMatchBannerCallCount = 0;
   int disposeInMatchBannerCallCount = 0;
   int preloadRewardedCallCount = 0;
   int showRewardedCallCount = 0;
   int resetCachedAdsCallCount = 0;
+  bool fakeBannerLoading = false;
+  bool fakeInMatchBannerLoading = false;
   AdPersonalizationPreference _adPreference;
   String? lastShowUserId;
   String? lastShowCustomData;
@@ -797,6 +982,15 @@ class FakeAdService implements AdService {
   ValueListenable<AdRewardedLoadStatus> get rewardedStatusListenable =>
       _rewardedStatus;
 
+  @override
+  bool get isBannerLoading => fakeBannerLoading;
+
+  @override
+  bool get isInMatchBannerLoading => fakeInMatchBannerLoading;
+
+  @override
+  bool get isInMatchBannerReady => _isInMatchBannerLoaded.value;
+
   void setBannerLoaded(bool value) {
     _isBannerLoaded.value = value;
   }
@@ -828,6 +1022,18 @@ class FakeAdService implements AdService {
     loadBannerCallCount++;
     callLog.add('loadBanner:$adUnitId:$width');
     _isBannerLoaded.value = simulateBannerLoadSuccess;
+  }
+
+  @override
+  Future<void> retryBannerIfNeeded({
+    required String adUnitId,
+    int? width,
+  }) async {
+    retryBannerIfNeededCallCount++;
+    callLog.add('retryBannerIfNeeded:$adUnitId:${width ?? 0}');
+    if (!_isBannerLoaded.value && !fakeBannerLoading) {
+      await loadBanner(adUnitId: adUnitId, width: width ?? 360);
+    }
   }
 
   @override

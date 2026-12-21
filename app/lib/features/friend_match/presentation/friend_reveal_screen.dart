@@ -80,11 +80,15 @@ class _FriendMatchRevealScreenState
         if (AdConfig.isAdsEnabled &&
             ref.read(networkStatusProvider).status != NetworkStatus.offline) {
           final consent = ref.read(adConsentProvider);
-          if (consent.isSdkInitialized && consent.canRequestAds) {
+          final adService = ref.read(adServiceProvider);
+          if (consent.isSdkInitialized &&
+              consent.canRequestAds &&
+              !adService.isInMatchBannerReady &&
+              !adService.isInMatchBannerLoading) {
             unawaited(
-              ref.read(adServiceProvider).loadInMatchBanner(
-                    adUnitId: AdConfig.bannerAdUnitId,
-                  ),
+              adService.loadInMatchBanner(
+                adUnitId: AdConfig.bannerAdUnitId,
+              ),
             );
           }
         }
