@@ -55,6 +55,11 @@
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>
         </intent>
+        <!-- Required by url_launcher to open Google Play Store -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="market"/>
+        </intent>
         <!-- Required by url_launcher to open email client -->
         <intent>
             <action android:name="android.intent.action.SENDTO"/>

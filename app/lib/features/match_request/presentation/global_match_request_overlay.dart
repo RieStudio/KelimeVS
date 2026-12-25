@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/update/app_update_notifier.dart';
 import '../../achievements/presentation/achievement_notification_overlay.dart';
 import '../../friend_match/presentation/friend_reveal_screen.dart';
 import '../../profile/application/profile_notifier.dart';
@@ -95,6 +96,9 @@ class _GlobalMatchRequestOverlayState
   }
 
   void _handleMatchedEvent(MatchedEvent event) {
+    if (ref.read(appUpdateProvider).isLocked) {
+      return;
+    }
     if (_lastNavigatedMatchId == event.matchId) {
       return; // Aynı maç için mükerrer tetikleme önleme
     }
@@ -316,10 +320,13 @@ class _GlobalMatchRequestOverlayState
     final requestsState = ref.watch(matchRequestsProvider);
     final presenceState = ref.watch(presenceControllerProvider);
     final hasNickname = ref.watch(profileProvider.select((p) => p.hasNickname));
+    final isUpdateLocked = ref.watch(appUpdateProvider.select((s) => s.isLocked));
     final inlineHandledUid = ref.watch(inlineHandledRematchOpponentUidProvider);
 
-    // Bastırma kuralı: Kullanıcı meşgulken (maçta, kuyrukta, odada vs.) veya onboarding'de banner/çip gösterilmez.
-    final isSuppressed = presenceState == UserPresenceState.busy || !hasNickname;
+    // Bastırma kuralı: Kullanıcı meşgulken (maçta, kuyrukta, odada vs.), onboarding'de veya
+    // zorunlu güncelleme kilidi aktifken banner/çip gösterilmez.
+    final isSuppressed =
+        presenceState == UserPresenceState.busy || !hasNickname || isUpdateLocked;
 
     final incoming = requestsState.incoming;
     final outgoing = requestsState.outgoing;

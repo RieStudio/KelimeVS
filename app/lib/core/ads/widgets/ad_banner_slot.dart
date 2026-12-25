@@ -9,6 +9,7 @@ import '../../legal/legal_consent_state.dart';
 import '../../network/network_status_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
+import '../../update/app_update_notifier.dart';
 import '../ad_providers.dart';
 import '../ads_log.dart';
 
@@ -110,6 +111,7 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
         if (consent.isSdkInitialized &&
             consent.canRequestAds &&
             legal.isAdPreferenceSelected &&
+            !ref.read(appUpdateProvider).isLocked &&
             !ref.read(adServiceProvider).isBannerLoadedListenable.value) {
           final widthPx = MediaQuery.sizeOf(context).width.truncate();
           _maybeLoadBanner(widthPx, legal.adPreference, forceRetry: true);
@@ -120,11 +122,13 @@ class _AdBannerSlotState extends ConsumerState<AdBannerSlot> {
     final networkStatus = ref.watch(networkStatusProvider).status;
     final consent = ref.watch(adConsentProvider);
     final legalConsent = ref.watch(legalConsentProvider);
-    if (networkStatus == NetworkStatus.offline ||
+    final isUpdateLocked = ref.watch(appUpdateProvider.select((s) => s.isLocked));
+    if (isUpdateLocked ||
+        networkStatus == NetworkStatus.offline ||
         !legalConsent.isAdPreferenceSelected ||
         !consent.isSdkInitialized ||
         !consent.canRequestAds) {
-      if (networkStatus == NetworkStatus.offline) {
+      if (networkStatus == NetworkStatus.offline || isUpdateLocked) {
         _resetLock();
       }
       return const SizedBox.shrink();

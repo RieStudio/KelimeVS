@@ -21,6 +21,7 @@ import 'core/theme/app_dimens.dart';
 import 'core/theme/app_text_styles.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/font_licenses.dart';
+import 'core/update/app_update_notifier.dart';
 import 'core/widgets/app_widgets.dart';
 import 'core/widgets/avatar_frame_registry.dart';
 import 'features/auth/application/auth_notifier.dart';
@@ -39,6 +40,7 @@ import 'features/profile/presentation/onboarding_nickname_screen.dart';
 import 'features/profile/presentation/profile_screen.dart';
 import 'features/store/application/store_notifier.dart';
 import 'features/store/presentation/store_screen.dart';
+import 'features/update/presentation/force_update_screen.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -90,11 +92,14 @@ class KelimeVSApp extends ConsumerWidget {
         networkState.status == NetworkStatus.offline &&
         !isSuppressed;
 
+    final routeTracker = ref.watch(rootRouteTrackerProvider);
+
     return MaterialApp(
       title: 'KelimeVS',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       navigatorKey: rootNavigatorKey,
+      navigatorObservers: [routeTracker],
       builder: (context, child) {
         Widget appWidget = child ?? const SizedBox.shrink();
 
@@ -175,6 +180,7 @@ class _MainShellState extends ConsumerState<MainShell>
       if (mounted) {
         VisualFrameRegistry.precacheFrames(context);
         unawaited(ref.read(feedbackServiceProvider).preload());
+        unawaited(ref.read(appUpdateProvider.notifier).checkOnColdStart());
         if (ref.read(networkStatusProvider).status == NetworkStatus.online) {
           _initAds();
         }
@@ -192,11 +198,13 @@ class _MainShellState extends ConsumerState<MainShell>
     }
     if (state == AppLifecycleState.resumed) {
       ref.read(networkStatusProvider.notifier).onAppResumed();
+      unawaited(ref.read(appUpdateProvider.notifier).onAppResumed());
       _reconcilePendingMatches();
       ref.read(profileProvider.notifier).retryPendingNicknameSync();
       _processPendingSoloMatches();
       unawaited(ref.read(adRewardControllerProvider.notifier).retryPendingClaim());
-      if (ref.read(networkStatusProvider).status != NetworkStatus.offline &&
+      if (!ref.read(appUpdateProvider).isLocked &&
+          ref.read(networkStatusProvider).status != NetworkStatus.offline &&
           ref.read(legalConsentProvider).isAdPreferenceSelected) {
         final consent = ref.read(adConsentProvider);
         if (!consent.isSdkInitialized) {
@@ -359,7 +367,13 @@ class _MainShellState extends ConsumerState<MainShell>
       );
     }
 
-    // Yasal onay ve reklam kişiselleştirme kapıları (hem yeni hem mevcut kullanıcılar)
+    // Zorunlu Google Play güncelleme kilidi (yalnızca bellekte tutulur)
+    final isUpdateLocked = ref.watch(appUpdateProvider.select((s) => s.isLocked));
+    if (isUpdateLocked) {
+      return const ForceUpdateScreen();
+    }
+
+    // Yasal onay/reklam kişiselleştirme kapıları (hem yeni hem mevcut kullanıcılar)
     final legalConsent = ref.watch(legalConsentProvider);
     if (!legalConsent.isLoaded) {
       return const Scaffold(

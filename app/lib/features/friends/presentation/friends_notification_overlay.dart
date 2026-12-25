@@ -11,6 +11,7 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/update/app_update_notifier.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/app_pressable.dart';
 import '../../../core/widgets/player_avatar.dart';
@@ -78,8 +79,9 @@ class _FriendsNotificationOverlayState
   void _onLiveFriendRequest(FriendRequestIn request) {
     if (!mounted) return;
     final presence = ref.read(presenceControllerProvider);
-    if (presence == UserPresenceState.busy) {
-      // Meşgul ekranlarda banner bastırılır; istek sessizce rozete düşer.
+    if (presence == UserPresenceState.busy ||
+        ref.read(appUpdateProvider).isLocked) {
+      // Meşgul ekranlarda veya zorunlu güncelleme kilidinde banner bastırılır; istek sessizce rozete düşer.
       return;
     }
 
@@ -159,7 +161,8 @@ class _FriendsNotificationOverlayState
   @override
   Widget build(BuildContext context) {
     final presence = ref.watch(presenceControllerProvider);
-    final isBusy = presence == UserPresenceState.busy;
+    final isUpdateLocked = ref.watch(appUpdateProvider.select((s) => s.isLocked));
+    final isBusy = presence == UserPresenceState.busy || isUpdateLocked;
     final invites = ref.watch(roomInvitesProvider);
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -172,7 +175,8 @@ class _FriendsNotificationOverlayState
       _lastSoundedInviteId = activeInvite.inviteId;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (ref.read(presenceControllerProvider) != UserPresenceState.busy) {
+        if (ref.read(presenceControllerProvider) != UserPresenceState.busy &&
+            !ref.read(appUpdateProvider).isLocked) {
           _playFeedback(GameSoundEvent.opponentFound);
         }
       });

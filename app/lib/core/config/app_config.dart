@@ -29,5 +29,16 @@ abstract final class AppConfig {
 
   /// Destek e-postası varsayılan konu başlığı.
   static const String supportSubject = 'KelimeVS Destek';
+
+  /// Android paket kimliği.
+  static const String androidPackageName = 'com.kelimevs.app';
+
+  /// Google Play uygulama içi mağaza derin bağlantısı.
+  static const String playStoreMarketUrl =
+      'market://details?id=$androidPackageName';
+
+  /// Google Play web yedek bağlantısı.
+  static const String playStoreWebUrl =
+      'https://play.google.com/store/apps/details?id=$androidPackageName';
 }
 

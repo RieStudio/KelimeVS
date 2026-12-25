@@ -11,6 +11,7 @@ import '../../../core/strings/app_strings.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimens.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/update/app_update_notifier.dart';
 import '../../../core/utils/display_name_resolver.dart';
 import '../../../core/widgets/app_icon_button.dart';
 import '../../../core/widgets/coin_pill.dart';
@@ -117,6 +118,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!mounted || _calendarDismissedThisSession || _isCalendarDialogOpen) {
       return false;
     }
+    if (ref.read(appUpdateProvider).isLocked) return false;
     final profile = ref.read(profileProvider);
     if (!profile.isLoaded || !profile.hasNickname) return false;
     final cal = profile.dailyCalendar;
@@ -141,6 +143,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         _calendarAutoOpenTimer?.isActive == true) {
       return false;
     }
+    if (ref.read(appUpdateProvider).isLocked) return false;
     final profile = ref.read(profileProvider);
     if (!profile.isLoaded || !profile.hasNickname || profile.isGuest) {
       return false;
@@ -289,6 +292,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         if (mounted) _scheduleDailyCalendarIfEligible();
       });
     });
+
+    ref.listen<bool>(
+      appUpdateProvider.select((s) => s.isLocked),
+      (previous, isLocked) {
+        if (isLocked) {
+          _calendarAutoOpenTimer?.cancel();
+          _calendarAutoOpenTimer = null;
+        }
+      },
+    );
 
     ref.listen<NetworkState>(networkStatusProvider, (previous, next) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

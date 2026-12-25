@@ -1110,4 +1110,13 @@ abstract final class AppStrings {
   static const String connectingToMatch = 'Maça bağlanılıyor...';
   static const String matchStartTimeoutNotice =
       'Maça bağlanılamadı. Lütfen tekrar dene.';
+
+  // Zorunlu Uygulama Güncellemesi
+  static const String forceUpdateTitle = 'Güncelleme Gerekli';
+  static const String forceUpdateMessage =
+      'KelimeVS\'nin yeni sürümü hazır. Oyuna devam etmek için lütfen uygulamayı güncelle.';
+  static const String forceUpdateButton = 'Şimdi Güncelle';
+  static const String forceUpdateChecking = 'Kontrol ediliyor...';
+  static const String forceUpdateStoreError =
+      'Google Play Store açılamadı. Lütfen mağazadan manuel olarak güncelle.';
 }
